@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="833" viewBox="0 0 1000 833" role="img" aria-labelledby="title description">
+<title id="title">Two quantization lifecycles</title>
+<desc id="description">The configuration selects calibration-based or weight-only processing. Calibration-based: Prepare calibration. Normalize supported samples into calibration batches Then Capture first inputs. Stop at the first language layer and cache its inputs Then Quantize layer subsets. Collect statistics, solve, and replay as the processor requires Then Finalize model. Drain packing work and mark the in-memory model quantized Weight-only: Select conversion. Use a configuration that selects the weight-only lifecycle Then Walk weight targets. Materialize eligible modules without calibration forwards Then Convert and pack. Convert each target directly from its source weights Then Finalize model. Complete the selected format without activation statistics The lanes are alternatives. A later save() exports the model; it is not a quantization resume checkpoint.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="831" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">Two quantization lifecycles</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">The configuration selects calibration-based or weight-only processing.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Calibration-based</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="234" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Prepare</tspan><tspan x="56.0" dy="26">calibration</tspan></text>
+<text x="56.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Normalize</tspan><tspan x="56.0" dy="25">supported</tspan><tspan x="56.0" dy="25">samples into</tspan><tspan x="56.0" dy="25">calibration</tspan><tspan x="56.0" dy="25">batches</tspan></text>
+<path d="M251.0 281.0 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="234" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Capture first</tspan><tspan x="294.0" dy="26">inputs</tspan></text>
+<text x="294.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Stop at the</tspan><tspan x="294.0" dy="25">first language</tspan><tspan x="294.0" dy="25">layer and cache</tspan><tspan x="294.0" dy="25">its inputs</tspan></text>
+<path d="M489.0 281.0 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="234" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Quantize</tspan><tspan x="532.0" dy="26">layer subsets</tspan></text>
+<text x="532.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Collect</tspan><tspan x="532.0" dy="25">statistics,</tspan><tspan x="532.0" dy="25">solve, and</tspan><tspan x="532.0" dy="25">replay as the</tspan><tspan x="532.0" dy="25">processor</tspan><tspan x="532.0" dy="25">requires</tspan></text>
+<path d="M727.0 281.0 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="234" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Finalize</tspan><tspan x="770.0" dy="26">model</tspan></text>
+<text x="770.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Drain packing</tspan><tspan x="770.0" dy="25">work and mark</tspan><tspan x="770.0" dy="25">the in-memory</tspan><tspan x="770.0" dy="25">model quantized</tspan></text>
+<text x="40" y="444" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Weight-only</tspan></text>
+<rect x="40.0" y="460" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="492" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Select</tspan><tspan x="56.0" dy="26">conversion</tspan></text>
+<text x="56.0" y="557" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Use a</tspan><tspan x="56.0" dy="25">configuration</tspan><tspan x="56.0" dy="25">that selects</tspan><tspan x="56.0" dy="25">the weight-only</tspan><tspan x="56.0" dy="25">lifecycle</tspan></text>
+<path d="M251.0 564.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="460" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="294.0" y="492" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Walk weight</tspan><tspan x="294.0" dy="26">targets</tspan></text>
+<text x="294.0" y="557" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Materialize</tspan><tspan x="294.0" dy="25">eligible</tspan><tspan x="294.0" dy="25">modules without</tspan><tspan x="294.0" dy="25">calibration</tspan><tspan x="294.0" dy="25">forwards</tspan></text>
+<path d="M489.0 564.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="460" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="532.0" y="492" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Convert and</tspan><tspan x="532.0" dy="26">pack</tspan></text>
+<text x="532.0" y="557" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Convert each</tspan><tspan x="532.0" dy="25">target directly</tspan><tspan x="532.0" dy="25">from its source</tspan><tspan x="532.0" dy="25">weights</tspan></text>
+<path d="M727.0 564.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="460" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="770.0" y="492" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Finalize</tspan><tspan x="770.0" dy="26">model</tspan></text>
+<text x="770.0" y="557" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Complete the</tspan><tspan x="770.0" dy="25">selected format</tspan><tspan x="770.0" dy="25">without</tspan><tspan x="770.0" dy="25">activation</tspan><tspan x="770.0" dy="25">statistics</tspan></text>
+<path d="M40 711 H960" stroke="#e2e8f0"/>
+<text x="40" y="741" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">The lanes are alternatives. A later save() exports the model; it is not a quantization</tspan><tspan x="40" dy="25">resume checkpoint.</tspan></text>
+</g></svg>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="809" viewBox="0 0 1000 809" role="img" aria-labelledby="title description">
+<title id="title">Architecture-specific calibration</title>
+<desc id="description">Model definitions control media preparation, decoder targets, and expert coverage. Multimodal input capture: Select supported inputs. Check the definition&#x27;s accepted sample and media formats Then Prepare model inputs. Use that model&#x27;s processor or custom preparation Then Capture language inputs. Run model-specific hooks up to the first language layer Then Apply decoder plan. Quantize declared projections while excluded modules stay dense Optional MoE coverage: Choose routing policy. Select a supported top-k override or expert replay bypass Then Collect expert inputs. Use model lifecycle hooks to broaden calibration coverage Then Restore normal routing. Restore patched forwards or top-k when the context exits The lanes are independent calibration concerns, not a required combination. Media support varies by definition; temporary routing changes do not set inference policy.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="807" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">Architecture-specific calibration</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">Model definitions control media preparation, decoder targets, and expert coverage.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Multimodal input capture</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="260" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Select</tspan><tspan x="56.0" dy="26">supported</tspan><tspan x="56.0" dy="26">inputs</tspan></text>
+<text x="56.0" y="287" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Check the</tspan><tspan x="56.0" dy="25">definition&#x27;s</tspan><tspan x="56.0" dy="25">accepted sample</tspan><tspan x="56.0" dy="25">and media</tspan><tspan x="56.0" dy="25">formats</tspan></text>
+<path d="M251.0 294.0 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="260" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Prepare model</tspan><tspan x="294.0" dy="26">inputs</tspan></text>
+<text x="294.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Use that</tspan><tspan x="294.0" dy="25">model&#x27;s</tspan><tspan x="294.0" dy="25">processor or</tspan><tspan x="294.0" dy="25">custom</tspan><tspan x="294.0" dy="25">preparation</tspan></text>
+<path d="M489.0 294.0 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="260" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Capture</tspan><tspan x="532.0" dy="26">language</tspan><tspan x="532.0" dy="26">inputs</tspan></text>
+<text x="532.0" y="287" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Run</tspan><tspan x="532.0" dy="25">model-specific</tspan><tspan x="532.0" dy="25">hooks up to the</tspan><tspan x="532.0" dy="25">first language</tspan><tspan x="532.0" dy="25">layer</tspan></text>
+<path d="M727.0 294.0 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="260" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Apply decoder</tspan><tspan x="770.0" dy="26">plan</tspan></text>
+<text x="770.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Quantize</tspan><tspan x="770.0" dy="25">declared</tspan><tspan x="770.0" dy="25">projections</tspan><tspan x="770.0" dy="25">while excluded</tspan><tspan x="770.0" dy="25">modules stay</tspan><tspan x="770.0" dy="25">dense</tspan></text>
+<text x="40" y="470" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Optional MoE coverage</tspan></text>
+<rect x="40.0" y="486" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="518" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Choose routing</tspan><tspan x="56.0" dy="26">policy</tspan></text>
+<text x="56.0" y="583" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Select a supported</tspan><tspan x="56.0" dy="25">top-k override or</tspan><tspan x="56.0" dy="25">expert replay bypass</tspan></text>
+<path d="M330.3333333333333 565.5 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="357.3333333333333" y="486" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="373.3333333333333" y="518" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Collect expert</tspan><tspan x="373.3333333333333" dy="26">inputs</tspan></text>
+<text x="373.3333333333333" y="583" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Use model lifecycle</tspan><tspan x="373.3333333333333" dy="25">hooks to broaden</tspan><tspan x="373.3333333333333" dy="25">calibration coverage</tspan></text>
+<path d="M647.6666666666666 565.5 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="674.6666666666666" y="486" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="690.6666666666666" y="518" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Restore normal</tspan><tspan x="690.6666666666666" dy="26">routing</tspan></text>
+<text x="690.6666666666666" y="583" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Restore patched</tspan><tspan x="690.6666666666666" dy="25">forwards or top-k when</tspan><tspan x="690.6666666666666" dy="25">the context exits</tspan></text>
+<path d="M40 687 H960" stroke="#e2e8f0"/>
+<text x="40" y="717" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">The lanes are independent calibration concerns, not a required combination. Media support</tspan><tspan x="40" dy="25">varies by definition; temporary routing changes do not set inference policy.</tspan></text>
+</g></svg>

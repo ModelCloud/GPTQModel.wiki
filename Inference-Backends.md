@@ -1,5 +1,27 @@
 # Inference Backends
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts](#concepts)
+- [Loading and selecting a backend](#loading-and-selecting-a-backend)
+- [Complete BACKEND enum reference](#complete-backend-enum-reference)
+- [Hardware, dependency, and format requirements](#hardware-dependency-and-format-requirements)
+- [How AUTO selection works](#how-auto-selection-works)
+- [Packing, conversion, and runtime initialization](#packing-conversion-and-runtime-initialization)
+- [Runtime cache lifetime](#runtime-cache-lifetime)
+- [Pitfalls and diagnosis](#pitfalls-and-diagnosis)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 GPTQModel separates the **quantization method**, the **checkpoint format**, and the **inference backend**. A method describes how the weights were quantized; a format describes the tensors stored on disk; a backend selects the implementation that consumes those tensors. Choosing a different backend does not, by itself, turn an AWQ checkpoint into GPTQ or change its quantization quality.
@@ -7,6 +29,25 @@ GPTQModel separates the **quantization method**, the **checkpoint format**, and 
 This reference describes the source at commit [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Hardware gates below are implementation requirements, not general claims about what an architecture could theoretically execute. In particular, Machete is **Hopper-only**, Swordfish checks specific Blackwell targets, and W4A NVFP4 has its own different capability floor.
 
 Use `BACKEND.AUTO` for normal local loading unless a particular kernel is required. AUTO selects the first compatible kernel in a declaration-derived ordering. It does **not** benchmark the model or guarantee the fastest backend for every batch size, prompt length, or device.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Backend selection boundaries. Local selection and external engines enforce different contracts.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/inference-backends.svg)
+
+**Reading the diagram:** Alternative routes. Format-specific loader branches can precede local selection; AUTO is priority-based, not benchmarking. MLX has its own conversion route.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Local AUTO:** Method and format → Rank declarations → Validate candidates → Select a valid class.
+- **Explicit local backend:** Named BACKEND → Validate selection → Initialize or reject.
+- **vLLM or SGLang:** Engine requested → Check engine format → Engine initialization → Engine generation.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/inference-backends.svg)
+<!-- workflow:end -->
 
 ## Concepts
 
@@ -20,6 +61,8 @@ Use `BACKEND.AUTO` for normal local loading unless a particular kernel is requir
 | Profile | `PROFILE.AUTO = "auto"`, `FAST = "fast"`, `LOW_MEMORY = "low_memory"` | A separate loading/runtime strategy selector, not a checkpoint format or backend name. |
 
 Portable device declarations are still subject to operator and dtype availability. `DEVICE.ALL` means the class declares a general implementation; it is not evidence that every PyTorch operation used by that class is implemented on every installed accelerator runtime.
+
+In particular, native AWQ and QQQ declarations that mention ROCm are not proof of CUDA/PTX kernel portability. Check the method-specific [AWQ](AWQ) and [QQQ](QQQ) runtime caveats before choosing a native backend.
 
 ## Loading and selecting a backend
 
@@ -54,6 +97,7 @@ def load(
         adapter_sha256: Optional[str] = None,
         **kwargs,
 ):
+    ...
 ```
 
 String names can be normalized by `normalize_backend`. Prefer method-specific enum members in new code: `GPTQ_TORCH` or `AWQ_TORCH` is less ambiguous than the legacy `TORCH` spelling. In generic local qlinear selection, explicit selection is a requirement, not a hint: a failed hardware, format, dtype, or dependency check raises an error instead of silently choosing a different backend. Model-level loader branches can take a different path before this selector runs; the native Q1_0 GGUF FAST profile described below is one such exception.
@@ -200,6 +244,8 @@ The engine extras carry their own Torch/Transformers pins; use a dedicated envir
 
 | Checkpoint / path | Loader behavior |
 | --- | --- |
+| Serialized Marlin, local loader | AUTO becomes GPTQ_MARLIN or AWQ_MARLIN according to the method. Explicit local selection must match that backend, or use MLX conversion. A class declaring Marlin-format support does not bypass this loader restriction. |
+| Serialized BitBLAS, local loader | AUTO becomes GPTQ_BITBLAS or AWQ_BITBLAS according to the method. Explicit local selection must match that backend, or use MLX conversion. |
 | EXL3 | Accepts AUTO, EXL3_EXLLAMA_V3, EXL3_TORCH, or MLX. In this branch, AUTO chooses native ExLlama v3 when `torch.cuda.is_available()` is true and the selector family is CUDA/ROCm; otherwise it chooses Torch. This branch does not probe native-extension build success before choosing the native backend, so an extension failure is not an automatic retry with Torch. Native EXL3 loading requires CUDA/HIP and a matching selector family. |
 | bitsandbytes | Accepts AUTO, BITSANDBYTES, or MLX. AUTO becomes BITSANDBYTES in this branch. The local class declares CPU and CUDA, 4/8-bit. |
 | Native GGUF Q1_0 | Loader restricts selection to AUTO, GGUF_TORCH, GGUF_TRITON, or MLX. A generic GGUF class's broad bit list is not sufficient to override this qtype-level rule. |
@@ -208,7 +254,7 @@ The engine extras carry their own Torch/Transformers pins; use a dedicated envir
 | vLLM | External-loader format allowlist: GPTQ and GEMM. Runtime support also depends on the installed vLLM version and its own kernels. |
 | SGLang | External-loader format allowlist: GPTQ, GPTQ_V2, GEMM, and MARLIN. Engine initialization and generation are delegated to the SGLang integration. |
 
-The external-engine paths return a wrapper with `qlinear_kernel=None`. They do not use generic local qlinear selection, and selecting them does not promise that the external engine implements every GPTQModel local format. See [Serving](Serving).
+The external-engine paths return a wrapper with `qlinear_kernel=None` before the local Marlin/BitBLAS restrictions above. They use their own format allowlists, not generic local qlinear selection; selecting them does not promise that the engine implements every GPTQModel local format. See [Serving](Serving).
 
 ### Profiles and native Q1_0 GGUF loading
 
@@ -258,6 +304,7 @@ def select_quant_linear(
         adapter: Optional[Adapter] = None,
         is_sharded: bool = False,
 ) -> Union[Type[BaseQuantLinear], List[Type[BaseQuantLinear]]]:
+    ...
 ```
 
 The selector performs the following operations:
@@ -316,7 +363,7 @@ Runtime initialization can allocate workspace, prepack tiles, shuffle scales/zer
 
 The helper is not a global model cache and is not a disk checkpoint cache. Its source documents invalidation on state-dict load, device/dtype movement, and training transitions in the classes that own packed-weight caches. Inference tensors can be mutated inside `InferenceMode` without a normal version counter; callers that do so must call the module's `clear_weight_cache()` explicitly. Kernel-specific buffers and initialization rules still apply; the helper does not rebuild a private runtime ABI automatically.
 
-For kernel development, distinguish permitted packed quantized state from a dense or expanded weight cache. The repository's storage policy forbids retaining expanded/dequantized weights between operations; an implementation using temporary dequantization must release it after its consuming operation. Inspect a backend's actual memory behavior rather than assuming that `persistent=False` means it occupies no memory. W4A's current implementation retains additional hardware operands, so checkpoint INT4 size alone is not a runtime memory estimate.
+For kernel development, distinguish permitted packed quantized state from a dense or expanded weight cache. The repository's storage policy forbids retaining expanded/dequantized weights between operations; an implementation using temporary dequantization must release it after its consuming operation. Inspect a backend's actual memory behavior rather than assuming that `persistent=False` means it occupies no memory. W4A's retained full-layer INT4-to-E4M3 expansion is a current [storage-policy limitation](Kernel-Backends-Reference#w4a-kernels-and-constraints), not an exemption; checkpoint INT4 size alone is not a runtime memory estimate.
 
 ## Pitfalls and diagnosis
 

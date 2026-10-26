@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="834" viewBox="0 0 1000 834" role="img" aria-labelledby="title description">
+<title id="title">Calibrated W4 weights and dynamic A8 execution</title>
+<desc id="description">Weight preparation and native inference have different responsibilities. Weight preparation: Collect Gram statistics. Calibration supplies the per-module input Hessian Then Damp and factor. Prepare the inverse-Hessian factor for error compensation Then Quantize 4-bit weights. Round in 128-column blocks with Hessian error updates Then Pack QQQ state. Store B, s_channel, and s_group when groups are enabled Native QQQ forward: Use FP16 working input. Remember the original dtype; flatten activation rows Then Quantize rows to INT8. Use a per-row absmax divided by 127 for activation scales Then Run packed W4A8 GEMM. qqq_gemm consumes INT8 inputs, packed B, and scales Then Restore output contract. Apply bias or adapter when present; restore shape and dtype Independent preparation and execution concerns; neither uses model rotation. QQQ_TORCH and MLX have separate execution paths.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="832" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">Calibrated W4 weights and dynamic A8 execution</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">Weight preparation and native inference have different responsibilities.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Weight preparation</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Collect Gram</tspan><tspan x="56.0" dy="26">statistics</tspan></text>
+<text x="56.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Calibration</tspan><tspan x="56.0" dy="25">supplies the</tspan><tspan x="56.0" dy="25">per-module</tspan><tspan x="56.0" dy="25">input Hessian</tspan></text>
+<path d="M251.0 268.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Damp and</tspan><tspan x="294.0" dy="26">factor</tspan></text>
+<text x="294.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Prepare the</tspan><tspan x="294.0" dy="25">inverse-Hessian</tspan><tspan x="294.0" dy="25">factor for</tspan><tspan x="294.0" dy="25">error</tspan><tspan x="294.0" dy="25">compensation</tspan></text>
+<path d="M489.0 268.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Quantize</tspan><tspan x="532.0" dy="26">4-bit weights</tspan></text>
+<text x="532.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Round in</tspan><tspan x="532.0" dy="25">128-column</tspan><tspan x="532.0" dy="25">blocks with</tspan><tspan x="532.0" dy="25">Hessian error</tspan><tspan x="532.0" dy="25">updates</tspan></text>
+<path d="M727.0 268.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Pack QQQ</tspan><tspan x="770.0" dy="26">state</tspan></text>
+<text x="770.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Store B,</tspan><tspan x="770.0" dy="25">s_channel, and</tspan><tspan x="770.0" dy="25">s_group when</tspan><tspan x="770.0" dy="25">groups are</tspan><tspan x="770.0" dy="25">enabled</tspan></text>
+<text x="40" y="419" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Native QQQ forward</tspan></text>
+<rect x="40.0" y="435" width="206.0" height="235" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Use FP16</tspan><tspan x="56.0" dy="26">working input</tspan></text>
+<text x="56.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Remember the</tspan><tspan x="56.0" dy="25">original dtype;</tspan><tspan x="56.0" dy="25">flatten</tspan><tspan x="56.0" dy="25">activation rows</tspan></text>
+<path d="M251.0 552.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="435" width="206.0" height="235" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="294.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Quantize rows</tspan><tspan x="294.0" dy="26">to INT8</tspan></text>
+<text x="294.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Use a per-row</tspan><tspan x="294.0" dy="25">absmax divided</tspan><tspan x="294.0" dy="25">by 127 for</tspan><tspan x="294.0" dy="25">activation</tspan><tspan x="294.0" dy="25">scales</tspan></text>
+<path d="M489.0 552.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="435" width="206.0" height="235" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="532.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Run packed</tspan><tspan x="532.0" dy="26">W4A8 GEMM</tspan></text>
+<text x="532.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">qqq_gemm</tspan><tspan x="532.0" dy="25">consumes INT8</tspan><tspan x="532.0" dy="25">inputs, packed</tspan><tspan x="532.0" dy="25">B, and scales</tspan></text>
+<path d="M727.0 552.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="435" width="206.0" height="235" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="770.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Restore</tspan><tspan x="770.0" dy="26">output</tspan><tspan x="770.0" dy="26">contract</tspan></text>
+<text x="770.0" y="558" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Apply bias or</tspan><tspan x="770.0" dy="25">adapter when</tspan><tspan x="770.0" dy="25">present;</tspan><tspan x="770.0" dy="25">restore shape</tspan><tspan x="770.0" dy="25">and dtype</tspan></text>
+<path d="M40 712 H960" stroke="#e2e8f0"/>
+<text x="40" y="742" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">Independent preparation and execution concerns; neither uses model rotation. QQQ_TORCH and</tspan><tspan x="40" dy="25">MLX have separate execution paths.</tspan></text>
+</g></svg>

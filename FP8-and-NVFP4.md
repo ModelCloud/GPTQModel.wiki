@@ -1,5 +1,26 @@
 # FP8 and NVFP4
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts](#concepts)
+- [FP8 usage and configuration](#fp8-usage-and-configuration)
+- [FP8 weight implementation](#fp8-weight-implementation)
+- [Native FP8 and FP4 checkpoint sources](#native-fp8-and-fp4-checkpoint-sources)
+- [GPTQ W4A-FP8 and W4A-NVFP4](#gptq-w4a-fp8-and-w4a-nvfp4)
+- [Activation mathematics and kernels](#activation-mathematics-and-kernels)
+- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 GPTQModel has several distinct floating-point quantization paths. They differ in what is stored in the checkpoint, whether activations are quantized, and which runtime is required. The word “FP8” alone is not enough to choose a configuration or backend.
@@ -15,6 +36,26 @@ GPTQModel has several distinct floating-point quantization paths. They differ in
 The W4A paths do **not** save FP8 or FP4 weight checkpoints. They execute native GPTQ INT4 weights through floating tensor-core operands at runtime. Conversely, `FP8Config` is not a switch for the GPTQ W4A activation stream.
 
 This page describes [source revision dc9421a5b708b0b26bb3481be6104b35738f2a3e](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Choose the floating-point quantization path. Weight format, source decoding and activation policy are different choices.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/fp8-and-nvfp4.svg)
+
+**Reading the diagram:** These lanes are alternatives, not a conversion chain. W4A stores INT4 weights, not FP8/NVFP4 weights. Native-source and hardware support remain layout-specific.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Weight-only FP8 export:** Configure FP8 weights → Pack original weights → Save FP8 checkpoint.
+- **GPTQ with a W4A policy:** Set activation policy → Calibrate and solve → Save INT4 weights → Run encoded activations.
+- **Native source inference:** Inspect source metadata → Map source tensors → Use the source runtime.
+- **Native FP8 re-quantization:** Choose a fresh target → Decode module weights → Calibrate target weights.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/fp8-and-nvfp4.svg)
+<!-- workflow:end -->
 
 ## Concepts
 
@@ -359,13 +400,15 @@ model = GPTQModel.load(
     dtype=torch.bfloat16,
 )
 model.quantize([
-    "Representative calibration text from the intended inference domain.",
-    "A second representative text for the new INT4 quantization pass.",
+    "This example document contains several complete sentences about the kinds "
+    "of questions and explanations that the model will encounter during deployment.",
+    "Use many real documents from the intended domain for an actual run, keeping "
+    "the calibration corpus separate from the data used to evaluate quality.",
 ])
 model.save("/path/to/new-gptq-model")
 ```
 
-This does not recover the original pre-FP8 weights. The quantizer receives the source checkpoint's reconstructed weights. Requantization and direct inference of that source are different operations.
+This does not recover the original pre-FP8 weights. The quantizer receives the source checkpoint's reconstructed weights. Requantization and direct inference of that source are different operations. These strings illustrate the API, not a sufficient calibration corpus; dataset preparation removes samples with at most `calibration_data_min_length` tokens (default `10`).
 
 ### FP8 forward wrapper and scale conversion
 
@@ -420,13 +463,15 @@ qcfg = GPTQConfig(
 )
 model = GPTQModel.load("/path/to/supported-llama-model", quantize_config=qcfg)
 model.quantize([
-    "Representative calibration text for the activation-aware GPTQ replay.",
-    "Another representative calibration sample for the intended domain.",
+    "This example document contains several complete sentences about the kinds "
+    "of questions and explanations that the model will encounter during deployment.",
+    "Use many real documents from the intended domain for an actual run, keeping "
+    "the calibration corpus separate from the data used to evaluate quality.",
 ])
 model.save("/path/to/gptq-w4afp8-model")
 ```
 
-Unlike FP8 weight-only packing, this is a calibrated GPTQ solve with activation policy replay and a saved encoded-stream contract. Loading the saved model with `AUTO` binds the matching W4A backend through `backend_for_activation()`. Explicitly requesting a different backend raises an error rather than silently discarding the activation policy. An ordinary GPTQ checkpoint without this policy is not automatically assigned W4A execution merely because the backend supports GPTQ packing.
+Unlike FP8 weight-only packing, this is a calibrated GPTQ solve with activation policy replay and a saved encoded-stream contract. Replace the illustrative strings with a representative corpus whose tokenized samples survive the minimum-length filter. Loading the saved model with `AUTO` binds the matching W4A backend through `backend_for_activation()`. Explicitly requesting a different backend raises an error rather than silently discarding the activation policy. An ordinary GPTQ checkpoint without this policy is not automatically assigned W4A execution merely because the backend supports GPTQ packing.
 
 For an explicit FP8-attention / NVFP4-MLP split:
 

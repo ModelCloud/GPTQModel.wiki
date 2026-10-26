@@ -1,10 +1,53 @@
 # Loading and Inference
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts](#concepts)
+- [`GPTQModel.load`](#gptqmodelload)
+- [How quantized-checkpoint detection works](#how-quantized-checkpoint-detection-works)
+- [Explicit loader entry points](#explicit-loader-entry-points)
+- [GGUF identifier normalization](#gguf-identifier-normalization)
+- [Tokenizers and generation](#tokenizers-and-generation)
+- [Loading adapters safely](#loading-adapters-safely)
+- [Environment variables and inference controls](#environment-variables-and-inference-controls)
+- [Requirements and compatibility boundaries](#requirements-and-compatibility-boundaries)
+- [Pitfalls and troubleshooting](#pitfalls-and-troubleshooting)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
 This reference describes source revision [`dc9421a5`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Loading intents and dispatch. Checkpoint detection distinguishes dense, source, and saved quantized models.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/loading-and-inference.svg)
+
+**Reading the diagram:** Alternative intents, not sequential phases. Detected quantized inputs normally take from_quantized even when QuantizeConfig is supplied; native-float source exceptions are documented in the page.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Dense inference:** Dense checkpoint → No QuantizeConfig → HF model placement → Native generation.
+- **Prepare quantization:** Source checkpoint → Supply QuantizeConfig → from_pretrained → Ready to quantize.
+- **Saved quantized model:** Recognized metadata → from_quantized → Initialize runtime → Runtime generation.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/loading-and-inference.svg)
+<!-- workflow:end -->
 
 ## Concepts
 
@@ -38,6 +81,7 @@ def load(
         adapter_sha256: Optional[str] = None,
         **kwargs,
 ):
+    ...
 ```
 
 ### Parameters
@@ -163,6 +207,7 @@ def from_pretrained(
         trust_remote_code: bool = False,
         **model_init_kwargs,
 ) -> BaseQModel:
+    ...
 ```
 
 This public method normalizes GGUF arguments and the dtype alias, loads `AutoConfig`, resolves the model definition through `check_and_get_model_definition()`, and delegates to its loader. It can redirect to `from_quantized()` when metadata already identifies supported quantization; it is not a forced-dense switch.
@@ -188,6 +233,7 @@ def from_quantized(
         adapter_sha256: Optional[str] = None,
         **kwargs,
 ) -> BaseQModel:
+    ...
 ```
 
 Notice the public `device` annotation differs from `load()` and there is no explicit `profile` argument. The model-definition implementation also has `dtype: [str | torch.dtype] = "auto"`. These are the source signatures, not an assertion that all annotation combinations are supported by every runtime.
@@ -239,9 +285,11 @@ The public backend enum is `gptqmodel.utils.backend.BACKEND`, re-exported by `gp
 | `EXL3_TORCH` | `exl3_torch` | Torch EXL3 implementation. |
 | `VLLM` | `vllm` | External vLLM runtime. |
 | `SGLANG` | `sglang` | External SGLang runtime. |
-| `MLX` | `mlx` | External MLX path. |
+| `MLX` | `mlx` | Checkpoint conversion into an MLX runtime, not Torch MPS execution. |
 
 This is not the complete kernel/alias matrix; use [Kernel Backends Reference](Kernel-Backends-Reference) for that reference. Hardware capability, bit width, group size, symmetry, activation ordering, dtype, and checkpoint layout affect compatibility. `AUTO` does not mean “Marlin on every machine.”
+
+Model loading can impose narrower rules than a kernel class's declared formats. In particular, serialized Marlin/BitBLAS checkpoints select the matching method-specific backend on the local Torch path, with MLX handled separately. See [format-specific loader branches](Inference-Backends#format-specific-loader-branches) before substituting a backend solely from the class tables.
 
 All `PROFILE` enum values are:
 
@@ -285,6 +333,7 @@ The helper patches Transformers GGUF compatibility as needed. GGUF support, nati
 
 ```python
 def generate(self, inputs=None, **kwargs):
+    ...
 ```
 
 Generation is wrapped in `torch.inference_mode()`. When absent from kwargs, `pad_token_id` is filled from the tokenizer. Dispatch differs by execution path:
@@ -367,6 +416,7 @@ See [EoRA](EoRA) for generating quantization-error recovery adapters and [Infere
 TRUTHFUL = {"1", "true", "yes", "on", "y"}
 
 def env_flag(name: str, default: str | bool | None = "0") -> bool:
+    ...
 ```
 
 Values are stripped and lowercased; an unset variable uses the supplied default (`None` means false). A variable present with an empty or unrecognized value is false. Not every module uses this parser: numeric Torch-kernel switches below use `int(...)`, so use `0`/`1` rather than `yes`/`no` there.

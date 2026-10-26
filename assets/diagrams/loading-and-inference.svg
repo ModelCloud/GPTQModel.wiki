@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1104" viewBox="0 0 1000 1104" role="img" aria-labelledby="title description">
+<title id="title">Loading intents and dispatch</title>
+<desc id="description">Checkpoint detection distinguishes dense, source, and saved quantized models. Dense inference: Dense checkpoint. Start with a non-quantized source model Then No QuantizeConfig. GPTQModel.load with quantize_config=None Then HF model placement. from_pretrained uses the requested device_map Then Native generation. The wrapper generates without quantization preparation Prepare quantization: Source checkpoint. Start with a supported source model Then Supply QuantizeConfig. Choose the intended quantization method and settings Then from_pretrained. Prepare source weights and quantization placement Then Ready to quantize. model.quantize is a separate, method-specific operation Saved quantized model: Recognized metadata. Supported quantization metadata or standalone config Then from_quantized. Read the saved method, format, and quantization contract Then Initialize runtime. Validate and load the selected native backend or engine Then Runtime generation. Use generation arguments supported by that runtime Alternative intents, not sequential phases. Detected quantized inputs normally take from_quantized even when QuantizeConfig is supplied; native-float source exceptions are documented in the page.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="1102" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">Loading intents and dispatch</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">Checkpoint detection distinguishes dense, source, and saved quantized models.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Dense inference</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Dense</tspan><tspan x="56.0" dy="26">checkpoint</tspan></text>
+<text x="56.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Start with a</tspan><tspan x="56.0" dy="25">non-quantized</tspan><tspan x="56.0" dy="25">source model</tspan></text>
+<path d="M251.0 268.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">No QuantizeCo</tspan><tspan x="294.0" dy="26">nfig</tspan></text>
+<text x="294.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">GPTQModel.load</tspan><tspan x="294.0" dy="25">with quantize_c</tspan><tspan x="294.0" dy="25">onfig=None</tspan></text>
+<path d="M489.0 268.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">HF model</tspan><tspan x="532.0" dy="26">placement</tspan></text>
+<text x="532.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">from_pretrained</tspan><tspan x="532.0" dy="25">uses the</tspan><tspan x="532.0" dy="25">requested</tspan><tspan x="532.0" dy="25">device_map</tspan></text>
+<path d="M727.0 268.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Native</tspan><tspan x="770.0" dy="26">generation</tspan></text>
+<text x="770.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">The wrapper</tspan><tspan x="770.0" dy="25">generates</tspan><tspan x="770.0" dy="25">without</tspan><tspan x="770.0" dy="25">quantization</tspan><tspan x="770.0" dy="25">preparation</tspan></text>
+<text x="40" y="419" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Prepare quantization</tspan></text>
+<rect x="40.0" y="435" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Source</tspan><tspan x="56.0" dy="26">checkpoint</tspan></text>
+<text x="56.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Start with a</tspan><tspan x="56.0" dy="25">supported</tspan><tspan x="56.0" dy="25">source model</tspan></text>
+<path d="M251.0 539.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="435" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="294.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Supply Quanti</tspan><tspan x="294.0" dy="26">zeConfig</tspan></text>
+<text x="294.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Choose the</tspan><tspan x="294.0" dy="25">intended</tspan><tspan x="294.0" dy="25">quantization</tspan><tspan x="294.0" dy="25">method and</tspan><tspan x="294.0" dy="25">settings</tspan></text>
+<path d="M489.0 539.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="435" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="532.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">from_pretrain</tspan><tspan x="532.0" dy="26">ed</tspan></text>
+<text x="532.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Prepare source</tspan><tspan x="532.0" dy="25">weights and</tspan><tspan x="532.0" dy="25">quantization</tspan><tspan x="532.0" dy="25">placement</tspan></text>
+<path d="M727.0 539.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="435" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="770.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Ready to</tspan><tspan x="770.0" dy="26">quantize</tspan></text>
+<text x="770.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">model.quantize</tspan><tspan x="770.0" dy="25">is a separate,</tspan><tspan x="770.0" dy="25">method-specific</tspan><tspan x="770.0" dy="25">operation</tspan></text>
+<text x="40" y="690" font-size="19" font-weight="700" fill="#7e22ce"><tspan x="40" dy="0">Saved quantized model</tspan></text>
+<rect x="40.0" y="706" width="206.0" height="209" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="56.0" y="738" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Recognized</tspan><tspan x="56.0" dy="26">metadata</tspan></text>
+<text x="56.0" y="803" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Supported</tspan><tspan x="56.0" dy="25">quantization</tspan><tspan x="56.0" dy="25">metadata or</tspan><tspan x="56.0" dy="25">standalone</tspan><tspan x="56.0" dy="25">config</tspan></text>
+<path d="M251.0 810.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="706" width="206.0" height="209" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="294.0" y="738" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">from_quantize</tspan><tspan x="294.0" dy="26">d</tspan></text>
+<text x="294.0" y="803" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Read the saved</tspan><tspan x="294.0" dy="25">method, format,</tspan><tspan x="294.0" dy="25">and</tspan><tspan x="294.0" dy="25">quantization</tspan><tspan x="294.0" dy="25">contract</tspan></text>
+<path d="M489.0 810.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="706" width="206.0" height="209" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="532.0" y="738" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Initialize</tspan><tspan x="532.0" dy="26">runtime</tspan></text>
+<text x="532.0" y="803" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Validate and</tspan><tspan x="532.0" dy="25">load the</tspan><tspan x="532.0" dy="25">selected native</tspan><tspan x="532.0" dy="25">backend or</tspan><tspan x="532.0" dy="25">engine</tspan></text>
+<path d="M727.0 810.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="706" width="206.0" height="209" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="770.0" y="738" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Runtime</tspan><tspan x="770.0" dy="26">generation</tspan></text>
+<text x="770.0" y="803" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Use generation</tspan><tspan x="770.0" dy="25">arguments</tspan><tspan x="770.0" dy="25">supported by</tspan><tspan x="770.0" dy="25">that runtime</tspan></text>
+<path d="M40 957 H960" stroke="#e2e8f0"/>
+<text x="40" y="987" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">Alternative intents, not sequential phases. Detected quantized inputs normally take</tspan><tspan x="40" dy="25">from_quantized even when QuantizeConfig is supplied; native-float source exceptions are</tspan><tspan x="40" dy="25">documented in the page.</tspan></text>
+</g></svg>

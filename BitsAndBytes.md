@@ -1,5 +1,26 @@
 # BitsAndBytes
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts](#concepts)
+- [Configuration reference](#configuration-reference)
+- [Installation and backend requirements](#installation-and-backend-requirements)
+- [Usage](#usage)
+- [Torch implementation internals](#torch-implementation-internals)
+- [MLX quantization and inference](#mlx-quantization-and-inference)
+- [Pitfalls and troubleshooting](#pitfalls-and-troubleshooting)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 GPTQModel supports BitsAndBytes weight-only checkpoints with four-bit **FP4** or **NF4** weights and eight-bit **INT8** weights. `BitsAndBytesConfig` selects the quantization representation; `BACKEND.BITSANDBYTES` executes it through the BitsAndBytes package on supported CPU/CUDA installations. Apple Silicon has a separate packed MLX execution route.
@@ -7,6 +28,25 @@ GPTQModel supports BitsAndBytes weight-only checkpoints with four-bit **FP4** or
 This is a distinct quantization method, not a four-bit GPTQ packing variant. Its codebooks, block maxima, nested statistics, and state tensors must stay together. A nominal bit width alone does not identify a compatible checkpoint.
 
 This page describes [source revision dc9421a5](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). GPTQModel's `BitsAndBytesConfig` is its own configuration class; it is not `transformers.BitsAndBytesConfig` and does not accept an interchangeable set of constructor arguments.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Persist the state that each BnB format needs. Four-bit codebooks and rowwise INT8 have different checkpoint contracts.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/bitsandbytes.svg)
+
+**Reading the diagram:** The packing lanes are alternatives and do not consume calibration data. block_size is not GPTQ group_size; INT8 does not use FP4/NF4 codebook state.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **FP4 or NF4 packing:** Choose codebook and block → Quantize weight blocks → Persist four-bit state.
+- **INT8 packing:** Select rowwise INT8 → Scale and round rows → Persist INT8 state.
+- **Checkpoint loading:** Validate format metadata → Restore packed payload → Select a valid runtime.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/bitsandbytes.svg)
+<!-- workflow:end -->
 
 ## Concepts
 
@@ -183,7 +223,7 @@ loaded = GPTQModel.load(
 )
 ```
 
-The source must be an unquantized, supported HF model. This method uses the weight-only lifecycle, not GPTQ Hessian/error-feedback quantization. `quantize()` accepts `calibration=None`; optional calibration-dependent preprocessing is a separate concern.
+The source must be an unquantized, supported HF model. This method uses the weight-only lifecycle, not GPTQ Hessian/error-feedback quantization. Call `quantize()` without calibration; a supplied calibration dataset is ignored. Configured preprocessing is planned without forward passes, and optional smoothing acts on weight blocks. This lifecycle rejects adapter/EoRA generation, GPTAQ, and FOEM rather than adding a calibration pass for them.
 
 For rowwise INT8, replace the config with:
 

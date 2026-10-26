@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1054" viewBox="0 0 1000 1054" role="img" aria-labelledby="title description">
+<title id="title">Backend selection boundaries</title>
+<desc id="description">Local selection and external engines enforce different contracts. Local AUTO: Method and format. Use the checkpoint contract and requested device targets Then Rank declarations. Positive SUPPORTS_FORMATS priorities define candidate order Then Validate candidates. Check bits, groups, dtype, devices, and runtime requirements Then Select a valid class. Normal single-select returns the first compatible kernel Explicit local backend: Named BACKEND. Normalize the backend name for the quantization method Then Validate selection. Apply the requested backend&#x27;s format and hardware checks Then Initialize or reject. Incompatible selection raises instead of promising AUTO vLLM or SGLang: Engine requested. Choose VLLM or SGLANG rather than a local qlinear kernel Then Check engine format. The loader applies the engine-specific format allowlist Then Engine initialization. Delegate model loading to the installed engine Then Engine generation. The wrapper uses the engine adapter, not local qlinear Alternative routes. Format-specific loader branches can precede local selection; AUTO is priority-based, not benchmarking. MLX has its own conversion route.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="1052" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">Backend selection boundaries</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">Local selection and external engines enforce different contracts.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Local AUTO</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="234" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Method and</tspan><tspan x="56.0" dy="26">format</tspan></text>
+<text x="56.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Use the</tspan><tspan x="56.0" dy="25">checkpoint</tspan><tspan x="56.0" dy="25">contract and</tspan><tspan x="56.0" dy="25">requested</tspan><tspan x="56.0" dy="25">device targets</tspan></text>
+<path d="M251.0 281.0 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="234" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Rank</tspan><tspan x="294.0" dy="26">declarations</tspan></text>
+<text x="294.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Positive SUPPOR</tspan><tspan x="294.0" dy="25">TS_FORMATS</tspan><tspan x="294.0" dy="25">priorities</tspan><tspan x="294.0" dy="25">define</tspan><tspan x="294.0" dy="25">candidate order</tspan></text>
+<path d="M489.0 281.0 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="234" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Validate</tspan><tspan x="532.0" dy="26">candidates</tspan></text>
+<text x="532.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Check bits,</tspan><tspan x="532.0" dy="25">groups, dtype,</tspan><tspan x="532.0" dy="25">devices, and</tspan><tspan x="532.0" dy="25">runtime</tspan><tspan x="532.0" dy="25">requirements</tspan></text>
+<path d="M727.0 281.0 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="234" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Select a</tspan><tspan x="770.0" dy="26">valid class</tspan></text>
+<text x="770.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Normal</tspan><tspan x="770.0" dy="25">single-select</tspan><tspan x="770.0" dy="25">returns the</tspan><tspan x="770.0" dy="25">first</tspan><tspan x="770.0" dy="25">compatible</tspan><tspan x="770.0" dy="25">kernel</tspan></text>
+<text x="40" y="444" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Explicit local backend</tspan></text>
+<rect x="40.0" y="460" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="492" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Named BACKEND</tspan></text>
+<text x="56.0" y="531" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Normalize the backend</tspan><tspan x="56.0" dy="25">name for the</tspan><tspan x="56.0" dy="25">quantization method</tspan></text>
+<path d="M330.3333333333333 539.5 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="357.3333333333333" y="460" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="373.3333333333333" y="492" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Validate selection</tspan></text>
+<text x="373.3333333333333" y="531" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Apply the requested</tspan><tspan x="373.3333333333333" dy="25">backend&#x27;s format and</tspan><tspan x="373.3333333333333" dy="25">hardware checks</tspan></text>
+<path d="M647.6666666666666 539.5 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="674.6666666666666" y="460" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="690.6666666666666" y="492" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Initialize or</tspan><tspan x="690.6666666666666" dy="26">reject</tspan></text>
+<text x="690.6666666666666" y="557" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Incompatible selection</tspan><tspan x="690.6666666666666" dy="25">raises instead of</tspan><tspan x="690.6666666666666" dy="25">promising AUTO</tspan></text>
+<text x="40" y="665" font-size="19" font-weight="700" fill="#7e22ce"><tspan x="40" dy="0">vLLM or SGLang</tspan></text>
+<rect x="40.0" y="681" width="206.0" height="209" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="56.0" y="713" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Engine</tspan><tspan x="56.0" dy="26">requested</tspan></text>
+<text x="56.0" y="778" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Choose VLLM or</tspan><tspan x="56.0" dy="25">SGLANG rather</tspan><tspan x="56.0" dy="25">than a local</tspan><tspan x="56.0" dy="25">qlinear kernel</tspan></text>
+<path d="M251.0 785.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="681" width="206.0" height="209" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="294.0" y="713" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Check engine</tspan><tspan x="294.0" dy="26">format</tspan></text>
+<text x="294.0" y="778" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">The loader</tspan><tspan x="294.0" dy="25">applies the</tspan><tspan x="294.0" dy="25">engine-specific</tspan><tspan x="294.0" dy="25">format</tspan><tspan x="294.0" dy="25">allowlist</tspan></text>
+<path d="M489.0 785.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="681" width="206.0" height="209" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="532.0" y="713" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Engine initia</tspan><tspan x="532.0" dy="26">lization</tspan></text>
+<text x="532.0" y="778" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Delegate model</tspan><tspan x="532.0" dy="25">loading to the</tspan><tspan x="532.0" dy="25">installed</tspan><tspan x="532.0" dy="25">engine</tspan></text>
+<path d="M727.0 785.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="681" width="206.0" height="209" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="770.0" y="713" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Engine</tspan><tspan x="770.0" dy="26">generation</tspan></text>
+<text x="770.0" y="778" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">The wrapper</tspan><tspan x="770.0" dy="25">uses the engine</tspan><tspan x="770.0" dy="25">adapter, not</tspan><tspan x="770.0" dy="25">local qlinear</tspan></text>
+<path d="M40 932 H960" stroke="#e2e8f0"/>
+<text x="40" y="962" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">Alternative routes. Format-specific loader branches can precede local selection; AUTO is</tspan><tspan x="40" dy="25">priority-based, not benchmarking. MLX has its own conversion route.</tspan></text>
+</g></svg>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="758" viewBox="0 0 1000 758" role="img" aria-labelledby="title description">
+<title id="title">From definition to execution plans</title>
+<desc id="description">A selected model definition supplies both target and capture views. Quantization target view: Select definition. MODEL_MAP dispatches on the checkpoint&#x27;s model_type Then Resolve effective tree. Apply a method override or eligible autodetection if needed Then Build simple plan. Expand experts; remove dense, capture-only, and excluded leaves Then Process target subsets. Resolve layer-relative paths in the declared execution order Capture and planning view: Use the same tree. Read the selected definition&#x27;s effective_module_tree Then Build full plan. Retain dense entries; request capture-only parents when needed Then Prepare capture. Use model hooks and the ordered plan for replay and scaling The lanes are separate views of one definition. A full-plan entry is not automatically a quantization target; skipped weights remain dense.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="756" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">From definition to execution plans</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">A selected model definition supplies both target and capture views.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Quantization target view</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="235" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Select</tspan><tspan x="56.0" dy="26">definition</tspan></text>
+<text x="56.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">MODEL_MAP</tspan><tspan x="56.0" dy="25">dispatches on</tspan><tspan x="56.0" dy="25">the</tspan><tspan x="56.0" dy="25">checkpoint&#x27;s</tspan><tspan x="56.0" dy="25">model_type</tspan></text>
+<path d="M251.0 281.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="235" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Resolve</tspan><tspan x="294.0" dy="26">effective</tspan><tspan x="294.0" dy="26">tree</tspan></text>
+<text x="294.0" y="287" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Apply a method</tspan><tspan x="294.0" dy="25">override or</tspan><tspan x="294.0" dy="25">eligible</tspan><tspan x="294.0" dy="25">autodetection</tspan><tspan x="294.0" dy="25">if needed</tspan></text>
+<path d="M489.0 281.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="235" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Build simple</tspan><tspan x="532.0" dy="26">plan</tspan></text>
+<text x="532.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Expand experts;</tspan><tspan x="532.0" dy="25">remove dense,</tspan><tspan x="532.0" dy="25">capture-only,</tspan><tspan x="532.0" dy="25">and excluded</tspan><tspan x="532.0" dy="25">leaves</tspan></text>
+<path d="M727.0 281.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="235" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Process</tspan><tspan x="770.0" dy="26">target</tspan><tspan x="770.0" dy="26">subsets</tspan></text>
+<text x="770.0" y="287" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Resolve</tspan><tspan x="770.0" dy="25">layer-relative</tspan><tspan x="770.0" dy="25">paths in the</tspan><tspan x="770.0" dy="25">declared</tspan><tspan x="770.0" dy="25">execution order</tspan></text>
+<text x="40" y="445" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Capture and planning view</tspan></text>
+<rect x="40.0" y="461" width="285.3333333333333" height="133" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Use the same tree</tspan></text>
+<text x="56.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Read the selected</tspan><tspan x="56.0" dy="25">definition&#x27;s</tspan><tspan x="56.0" dy="25">effective_module_tree</tspan></text>
+<path d="M330.3333333333333 527.5 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="357.3333333333333" y="461" width="285.3333333333333" height="133" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="373.3333333333333" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Build full plan</tspan></text>
+<text x="373.3333333333333" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Retain dense entries;</tspan><tspan x="373.3333333333333" dy="25">request capture-only</tspan><tspan x="373.3333333333333" dy="25">parents when needed</tspan></text>
+<path d="M647.6666666666666 527.5 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="674.6666666666666" y="461" width="285.3333333333333" height="133" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="690.6666666666666" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Prepare capture</tspan></text>
+<text x="690.6666666666666" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Use model hooks and</tspan><tspan x="690.6666666666666" dy="25">the ordered plan for</tspan><tspan x="690.6666666666666" dy="25">replay and scaling</tspan></text>
+<path d="M40 636 H960" stroke="#e2e8f0"/>
+<text x="40" y="666" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">The lanes are separate views of one definition. A full-plan entry is not automatically a</tspan><tspan x="40" dy="25">quantization target; skipped weights remain dense.</tspan></text>
+</g></svg>

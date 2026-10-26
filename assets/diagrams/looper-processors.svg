@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="808" viewBox="0 0 1000 808" role="img" aria-labelledby="title description">
+<title id="title">Repeat layers and subsets</title>
+<desc id="description">ModuleLooper schedules work while each processor defines its operations. Outer scope: each layer: Stage layer. Materialize the layer and prepare its cached inputs Then Run processor subsets. Execute each processor&#x27;s ordered subset plans Then Propagate outputs. Carry replay outputs into the next layer&#x27;s input caches Then Finalize layer work. Queue packing and cleanup; drain when safety requires it Inner scope: each subset: Preprocess targets. Create algorithm tasks for the eligible named modules Then Capture if required. Attach hooks and forward the cached calibration batches Then Process targets. Solve or transform using the processor&#x27;s collected state Then Replay if required. Forward reconstructed weights according to execution flags These are nested scopes, not consecutive lanes: repeat subsets inside each processor and layer. Native capture merges subsets; processor flags can skip capture or replay.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="806" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">Repeat layers and subsets</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">ModuleLooper schedules work while each processor defines its operations.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Outer scope: each layer</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Stage layer</tspan></text>
+<text x="56.0" y="235" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Materialize the</tspan><tspan x="56.0" dy="25">layer and</tspan><tspan x="56.0" dy="25">prepare its</tspan><tspan x="56.0" dy="25">cached inputs</tspan></text>
+<path d="M251.0 268.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Run processor</tspan><tspan x="294.0" dy="26">subsets</tspan></text>
+<text x="294.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Execute each</tspan><tspan x="294.0" dy="25">processor&#x27;s</tspan><tspan x="294.0" dy="25">ordered subset</tspan><tspan x="294.0" dy="25">plans</tspan></text>
+<path d="M489.0 268.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Propagate</tspan><tspan x="532.0" dy="26">outputs</tspan></text>
+<text x="532.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Carry replay</tspan><tspan x="532.0" dy="25">outputs into</tspan><tspan x="532.0" dy="25">the next</tspan><tspan x="532.0" dy="25">layer&#x27;s input</tspan><tspan x="532.0" dy="25">caches</tspan></text>
+<path d="M727.0 268.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Finalize</tspan><tspan x="770.0" dy="26">layer work</tspan></text>
+<text x="770.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Queue packing</tspan><tspan x="770.0" dy="25">and cleanup;</tspan><tspan x="770.0" dy="25">drain when</tspan><tspan x="770.0" dy="25">safety requires</tspan><tspan x="770.0" dy="25">it</tspan></text>
+<text x="40" y="419" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Inner scope: each subset</tspan></text>
+<rect x="40.0" y="435" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Preprocess</tspan><tspan x="56.0" dy="26">targets</tspan></text>
+<text x="56.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Create</tspan><tspan x="56.0" dy="25">algorithm tasks</tspan><tspan x="56.0" dy="25">for the</tspan><tspan x="56.0" dy="25">eligible named</tspan><tspan x="56.0" dy="25">modules</tspan></text>
+<path d="M251.0 539.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="435" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="294.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Capture if</tspan><tspan x="294.0" dy="26">required</tspan></text>
+<text x="294.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Attach hooks</tspan><tspan x="294.0" dy="25">and forward the</tspan><tspan x="294.0" dy="25">cached</tspan><tspan x="294.0" dy="25">calibration</tspan><tspan x="294.0" dy="25">batches</tspan></text>
+<path d="M489.0 539.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="435" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="532.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Process</tspan><tspan x="532.0" dy="26">targets</tspan></text>
+<text x="532.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Solve or</tspan><tspan x="532.0" dy="25">transform using</tspan><tspan x="532.0" dy="25">the processor&#x27;s</tspan><tspan x="532.0" dy="25">collected state</tspan></text>
+<path d="M727.0 539.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="435" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="770.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Replay if</tspan><tspan x="770.0" dy="26">required</tspan></text>
+<text x="770.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Forward</tspan><tspan x="770.0" dy="25">reconstructed</tspan><tspan x="770.0" dy="25">weights</tspan><tspan x="770.0" dy="25">according to</tspan><tspan x="770.0" dy="25">execution flags</tspan></text>
+<path d="M40 686 H960" stroke="#e2e8f0"/>
+<text x="40" y="716" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">These are nested scopes, not consecutive lanes: repeat subsets inside each processor and</tspan><tspan x="40" dy="25">layer. Native capture merges subsets; processor flags can skip capture or replay.</tspan></text>
+</g></svg>

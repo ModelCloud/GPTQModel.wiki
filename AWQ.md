@@ -1,5 +1,28 @@
 # AWQ
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts](#concepts)
+- [Usage](#usage)
+- [Configuration reference](#configuration-reference)
+- [Implementation and looper integration](#implementation-and-looper-integration)
+- [The `quantization/awq/` package](#the-quantizationawq-package)
+- [Saved formats and packing](#saved-formats-and-packing)
+- [AWQ inference kernels](#awq-inference-kernels)
+- [Native AWQ runtime helpers](#native-awq-runtime-helpers)
+- [Pitfalls and troubleshooting](#pitfalls-and-troubleshooting)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 AWQ is GPTQModel's activation-aware weight-quantization method. It uses calibration activations to search for channel scales that reduce the reconstruction error of low-bit weights, folds those scales into adjacent operations, optionally clips weight groups, and packs the resulting weights for inference. Activations are not converted to INT4 by this procedure: a 4-bit AWQ checkpoint is a weight-only quantized model whose computation dtype depends on the selected inference kernel.
@@ -12,9 +35,29 @@ Three choices must be kept separate:
 | Checkpoint format | `FORMAT.GEMM`, `FORMAT.GEMV`, `FORMAT.GEMV_FAST`, `FORMAT.LLM_AWQ` | How integer weights, scales, and zero points are stored. |
 | Inference backend | For example, `BACKEND.AWQ_MARLIN`, `BACKEND.AWQ_GEMM_TRITON`, `BACKEND.AWQ_TORCH` | Which implementation consumes a compatible packed checkpoint. Selecting Marlin inference does not require quantizing into a Marlin checkpoint. |
 
+Here, **weight-only** describes inference storage: activations remain floating point. It does not mean calibration-free quantization. `AWQConfig` requires calibration; an [RTN configuration](GPTQ#quantize-without-calibration-using-rtn) exporting an AWQ layout instead uses the separate weight-only lifecycle and does not run AWQ's activation-aware scale/clip search.
+
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
 This page describes the implementation at [source revision `dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPTQModel version.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Scale search versus sparse-coverage fallback. AWQ chooses a per-module route inside a calibrated layer pass.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/awq.svg)
+
+**Reading the diagram:** These are alternative module paths within AWQ, not calibration-free RTN. Clipping defaults on; fallback does not invoke the generic RTN processor.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Normal calibration coverage:** Capture scaling groups → Search 20 ratios → Fold scales → Quantize and pack.
+- **Fallback selected:** Check coverage → Skip scale and clip → Quantize and pack.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/awq.svg)
+<!-- workflow:end -->
 
 ## Concepts
 
@@ -539,7 +582,7 @@ Its validator resolves `group_size=-1` to `K` and then accepts only normalized g
 
 GEMV_FAST uses the decode kernel only for rank-3 input with `batch_size < 8` and `n_tokens == 1`. Other shapes, including flattened rank-2 input, use the prefill entry point. Its fast packer requires `K % 64 == 0` and `N % 4 == 0` for its reshapes; these constraints are additional to the generic class metadata. Runtime preparation makes weights, scales, offsets, and bias contiguous and resident on the execution device. `LLMAwqLinear` uses that same execution logic with the `scaled_zeros` buffer.
 
-**ROCm caveat:** GEMV and GEMV_FAST class metadata lists ROCm, but these forwards call the shared AWQ native extension, whose current loader has `requires_cuda=True` and CUDA-specific sources/headers. Metadata alone is not evidence of a usable HIP runtime. For ROCm deployments, GEMM-format checkpoints with validated Triton or portable Torch execution avoid depending on that CUDA-only extension. Do not advertise native GEMV/fast support solely from `SUPPORTS_DEVICES`.
+**ROCm caveat:** GEMV and GEMV_FAST class metadata lists ROCm, but these forwards call the shared AWQ native extension, whose sources contain CUDA-specific headers and inline PTX. The loader's `requires_cuda=True` checks Torch's CUDA-facing device API, which ROCm also uses; that flag alone does not establish NVIDIA-only support or HIP compatibility. For ROCm deployments, GEMM-format checkpoints with validated Triton or portable Torch execution avoid relying on these native kernels. Do not advertise native GEMV/fast support solely from `SUPPORTS_DEVICES`.
 
 ### Marlin and Machete
 
@@ -605,7 +648,7 @@ def awq_fast_gemv_forward_decode(input, qweight, scales, qzeros, m, n, k, group_
 
 These are internal packed-tensor interfaces, not a calibration API. Their argument order is significant: qlinear callers arrange their stored buffers to match these wrappers.
 
-The JIT sources are `gptqmodel_ext/awq/torch_bind.cpp`, `quantization/gemm_cuda_gen.cu`, `quantization/gemv_cuda.cu`, `gemm_fast_cuda_entry.cu`, and `gemv_fast_cuda_entry.cu` under that extension directory. Include-path discovery requires `cusparse.h`. The loader sets `requires_cuda=True`: a CUDA-enabled Torch/toolchain and suitable CUDA headers/compiler are required to build this runtime. A working Torch installation without CUDA development headers is not enough. This path is not a portable ROCm extension.
+The JIT sources are `gptqmodel_ext/awq/torch_bind.cpp`, `quantization/gemm_cuda_gen.cu`, `quantization/gemv_cuda.cu`, `gemm_fast_cuda_entry.cu`, and `gemv_fast_cuda_entry.cu` under that extension directory. Include-path discovery checks for `cusparse.h`. The loader sets `requires_cuda=True`; on NVIDIA, building these kernels requires CUDA-enabled Torch and a suitable CUDA development toolchain, not just runtime libraries. The shared loader has ROCm-aware build handling, but that does not make this extension's CUDA-specific kernels portable. See the ROCm caveat above.
 
 | Environment variable | Role |
 | --- | --- |

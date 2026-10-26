@@ -1,5 +1,30 @@
 # Hugging Face Integration
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Integration layers and ownership](#integration-layers-and-ownership)
+- [Loading through GPTQModel and Transformers](#loading-through-gptqmodel-and-transformers)
+- [Config, dtype, tokenizer, and remote-code compatibility](#config-dtype-tokenizer-and-remote-code-compatibility)
+- [GGUF artifacts hosted on the Hub](#gguf-artifacts-hosted-on-the-hub)
+- [Hub download and ModelScope integration](#hub-download-and-modelscope-integration)
+- [Stable `hf_` kernel packing API](#stable-hf_-kernel-packing-api)
+- [Local Hugging Face kernel ports](#local-hugging-face-kernel-ports)
+- [Bundled MiniMax M2 Hugging Face implementation](#bundled-minimax-m2-hugging-face-implementation)
+- [PEFT LoRA training and adapter interchange](#peft-lora-training-and-adapter-interchange)
+- [Saving and uploading to the Hub](#saving-and-uploading-to-the-hub)
+- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 GPTQModel integrates with the Hugging Face ecosystem at several distinct levels: model/configuration/tokenizer loading, Transformers and Optimum quantized-layer selection and packing, checkpoint serialization, PEFT adapter interoperability, and local replacements for optional Hub kernels. These layers should not be confused: a checkpoint being hosted on the Hub does not imply that every Transformers backend can execute its packing format.
@@ -11,6 +36,24 @@ pip install 'gptqmodel[hf]' peft
 ```
 
 Backend availability still depends on hardware and optional dependencies. Selecting a CUDA kernel in Transformers does not make it usable on CPU, ROCm, or Apple silicon. See [Loading and Inference](Loading-and-Inference), [Inference Backends](Inference-Backends), and [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility).
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Hugging Face integration boundaries. Transformers loading and Hub publication use different entry points.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/huggingface-integration.svg)
+
+**Reading the diagram:** Independent concerns, not consecutive lanes. Forwarded Transformers push_to_hub is not GPTQModel's quantized writer; Hub hosting does not guarantee runtime compatibility.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Transformers loading:** Import gptqmodel → Read checkpoint config → Choose method backend → AutoModel loading.
+- **Publish a local artifact:** GPTQModel writer → Check artifact contents → Reload for verification → Upload with Hub client.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/huggingface-integration.svg)
+<!-- workflow:end -->
 
 ## Integration layers and ownership
 
@@ -296,7 +339,7 @@ def hf_check_best_packing_format(
     ...
 ```
 
-Feasibility returns `False` for unsupported contracts, but malformed format/method/backend arguments raise `ValueError`. Supply shape arguments to check actual layer divisibility. Use `repack=True` for kernels that accept an already-packed checkpoint and convert in `post_init()` rather than implementing raw-weight packing; Marlin and ExllamaV2 are examples. Best-format selection ranks available kernels by declared priority and deterministically breaks format-name ties; it is not a runtime microbenchmark of your model.
+Feasibility returns `False` for unsupported contracts, but argument normalization happens before that probe: unknown format/method/backend names raise `ValueError`, and a backend argument with an unsupported type raises `TypeError`. Supply shape arguments to check actual layer divisibility. Use `repack=True` for kernels that accept an already-packed checkpoint and convert in `post_init()` rather than implementing raw-weight packing; Marlin and ExllamaV2 are examples. Best-format selection ranks available kernels by declared priority and deterministically breaks format-name ties; it is not a runtime microbenchmark of your model.
 
 The Transformers-facing selector also has an explicit stable signature:
 
@@ -401,7 +444,7 @@ For ExllamaV2 repacking, defer initialization until scratch is available:
 from gptqmodel.utils.exllamav2 import ScratchSpace
 from gptqmodel.utils.packing import hf_post_init, hf_repack_layer
 
-target = hf_repack_layer(source, backend="exllama_v2", device="cuda:1", post_init=False)
+target = hf_repack_layer(source, backend="gptq_exllama_v2", device="cuda:1", post_init=False)
 hf_post_init(target, scratch_space=ScratchSpace(target.temp_dq_size(), dev="cuda:1"))
 ```
 

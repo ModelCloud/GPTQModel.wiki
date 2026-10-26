@@ -1,5 +1,25 @@
 # EXL3 (ExLlamaV3)
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts](#concepts)
+- [Usage and configuration](#usage-and-configuration)
+- [Backend and platform requirements](#backend-and-platform-requirements)
+- [Implementation internals](#implementation-internals)
+- [MI350X quantization lifecycle measurements](#mi350x-quantization-lifecycle-measurements)
+- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 EXL3 is GPTQModel's integration of the ExLlamaV3 trellis-quantized weight format. It is a separate quantization method and checkpoint format, not a GPTQ packing option:
@@ -16,6 +36,24 @@ EXL3 is GPTQModel's integration of the ExLlamaV3 trellis-quantized weight format
 Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPTQModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
 
 This page describes the implementation in [source revision dc9421a5b708b0b26bb3481be6104b35738f2a3e](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![From captured inputs to EXL3 trellises. Calibration replay and checkpoint loading are separate concerns.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/exl3.svg)
+
+**Reading the diagram:** The public quantization entry point requires CUDA/HIP and calibration. Torch/MLX inference does not enable CPU/MLX quantization through that entry point.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Per-layer, per-subset solve:** Capture selected modules → Solve EXL3 trellises → Replay solved weights → Finalize EXL3 modules.
+- **Load an EXL3 artifact:** Read EXL3 configuration → Rebuild packed modules → Run the selected runtime.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/exl3.svg)
+<!-- workflow:end -->
 
 ## Concepts
 
@@ -79,20 +117,22 @@ model = GPTQModel.load("/path/to/dense-model", quantize_config=qcfg)
 
 # Supply representative text or the dataset form supported by prepare_dataset.
 calibration = [
-    "A representative calibration document containing ordinary model inputs.",
-    "Another representative document from the intended deployment domain.",
+    "This example document contains several complete sentences about the kinds "
+    "of questions and explanations that the model will encounter during deployment.",
+    "Use many real documents from the intended domain for an actual run, keeping "
+    "the calibration corpus separate from the data used to evaluate quality.",
 ]
 model.quantize(calibration, batch_size=1)
 model.save("/path/to/exl3-model")
 ```
 
-The short dataset above illustrates the call shape, not a calibration-quality recommendation. EXL3 requires calibration; the processor rejects a missing dataset and also rejects a module for which no activation samples were collected. See [Quantization Lifecycle](Quantization-Lifecycle) for dataset preparation and sequencing.
+The short dataset above illustrates the call shape, not a calibration-quality recommendation. Dataset preparation removes samples with at most `calibration_data_min_length` tokens (default `10`); use sufficiently long, representative inputs. EXL3 requires calibration; the processor rejects a missing dataset and also rejects a module for which no activation samples were collected. See [Quantization Lifecycle](Quantization-Lifecycle) for dataset preparation and sequencing.
 
 On ROCm, PyTorch uses the `cuda` device type for HIP tensors too. A ROCm device is consequently specified as `"cuda:0"` in this example. Both the PyTorch runtime and the EXL3 extension must support the installed accelerator stack.
 
 ### EXL3Config reference
 
-The following are the fields declared by `EXL3Config` itself. Shared controls such as `device`, `dynamic`, `lm_head`, offload, rotation, metadata, and preprocessing are inherited; see [QuantizeConfig Reference](QuantizeConfig-Reference).
+The following are the fields declared by `EXL3Config` itself. Shared controls such as `device`, `dynamic`, `lm_head`, offload, and metadata are inherited from `BaseQuantizeConfig`; see [QuantizeConfig Reference](QuantizeConfig-Reference). Unlike `FP8Config`, `GGUFConfig`, and `BitsAndBytesConfig`, EXL3 does not inherit the `PreProcessorConfig` constructor fields (`preprocessors`, `smoother`, `smooth`). Keep the inherited `rotation` field unset: the loader accepts shared model-rotation metadata only for GPTQ/GPTQ_V2 checkpoints. EXL3's internal sign/Hadamard transforms are part of its own format, not that shared rotation workflow.
 
 | Field | Declared type | Default | Behavior |
 | --- | --- | --- | --- |
@@ -349,7 +389,7 @@ EXL3 and [VPTQ](VPTQ) both use calibration/Hessian information and nonuniform we
 
 ## MI350X quantization lifecycle measurements
 
-[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/main/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
+[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
 
 | Measured item | Recorded value |
 | --- | --- |

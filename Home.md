@@ -1,22 +1,56 @@
 # GPTQModel Documentation
 
+<!-- navigation:start -->
+<details>
+<summary>On this page</summary>
+
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Find your starting point](#find-your-starting-point)
+- [Getting started](#getting-started)
+- [Quantization methods](#quantization-methods)
+- [Using a quantized model](#using-a-quantized-model)
+- [Platform support](#platform-support)
+- [Internals](#internals)
+- [Documentation scope](#documentation-scope)
+
+</details>
+<!-- navigation:end -->
+
 GPTQModel is an extensible platform for LLM quantization, calibration, validation, and deployment across diverse hardware accelerators. This wiki is the full documentation site: it covers the concepts behind quantization, every supported quantization method, the complete `QuantizeConfig` surface, the quantize→save→load→inference lifecycle, every inference kernel backend, and the internals needed to extend the project.
 
 New here? Read **[What is Quantization?](What-Is-Quantization)** for the concepts (W4A16, group size, symmetric vs asymmetric), then **[Installation and Quickstart](Installation-and-Quickstart)** for a runnable end-to-end workflow.
 
-```python
-from gptqmodel import GPTQModel, QuantizeConfig
+<!-- workflow:start -->
+## Workflow at a glance
 
-# 1. Load a dense model and quantize it
-model = GPTQModel.load("meta-llama/Llama-3.2-1B-Instruct",
-                       QuantizeConfig(bits=4, group_size=128))
-model.quantize(calibration_dataset)          # list of {"input_ids": ...}
-model.save("./Llama-3.2-1B-Instruct-gptq-4bit")
+![From source model to deployment. Choose a preparation path, then save, reload, evaluate, and deploy.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/home.svg)
 
-# 2. Load the quantized checkpoint and generate
-model = GPTQModel.load("./Llama-3.2-1B-Instruct-gptq-4bit")
-out = model.generate("The capital of France is")
-```
+**Reading the diagram:** The first two lanes are alternatives; both continue into the final lane. Existing quantized models start at Reload. Resume checkpoints are separate from inference exports.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Prepare a quantized model — calibration-based methods:** Load source + config → Prepare calibration → Quantize.
+- **Prepare a quantized model — calibration-free methods:** Load source + config → Read source weights → Convert and pack.
+- **After either preparation path:** Save → Reload → Evaluate → Generate or serve.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/home.svg)
+<!-- workflow:end -->
+
+## Find your starting point
+
+| I want to… | Start here | Continue with |
+| --- | --- | --- |
+| Understand W4A16, W8A8, groups, and scales | [What is Quantization?](What-Is-Quantization) | [Methods](#quantization-methods) · [Configuration](QuantizeConfig-Reference) |
+| Quantize my first model | [Installation and Quickstart](Installation-and-Quickstart) | [Quantization Lifecycle](Quantization-Lifecycle) · [Evaluation](Evaluation) |
+| Load an existing quantized model | [Loading and Inference](Loading-and-Inference) | [Inference Backends](Inference-Backends) · [Serving](Serving) |
+| Choose hardware or solve a compatibility error | [Checkpoint Formats](Checkpoint-Formats-and-Compatibility) | [Kernel Reference](Kernel-Backends-Reference) · [Troubleshooting](Troubleshooting-and-FAQ) |
+| Reduce memory use or resume interrupted work | [Memory, Offload, and Multi-GPU](Memory-Offload-and-Multi-GPU) | [Checkpoint and resume lifecycle](Quantization-Lifecycle#9-checkpoints-and-continuationresume) |
+| Add a model, method, or kernel | [Developer Guide](Developer-Guide) | [Model Definitions](Model-Definitions-and-Module-Tree) · [Looper Processors](Looper-Processors) |
+
+**Keep three choices separate:** the **method** computes a quantized representation, the **format** defines its saved tensors, and the **backend** executes it. Changing a backend is not a new quantization method. Calibration is required by some methods, not all.
 
 ## Getting started
 
@@ -29,12 +63,12 @@ out = model.generate("The capital of France is")
 
 - [GPTQ, GPTQv2, GPTAQ, and RTN](GPTQ) — the core Hessian/OBQ family.
 - [AWQ](AWQ) — activation-aware weight quantization with scale/clip search.
-- [QQQ](QQQ) — rotation-based quantization with quadratic quality.
+- [QQQ](QQQ) — Hessian-compensated 4-bit weights and dynamic INT8 activations; no automatic model rotation.
 - [VPTQ](VPTQ) — vector-quantized weights with learned codebooks.
 - [ParoQuant](ParoQuant) — pairwise rotation quantization with optimized Givens rotations.
 - [EXL3 (ExLlamaV3)](EXL3) — fractional bit-width quantization for the exllamav3 ecosystem.
 - [FP8 and NVFP4](FP8-and-NVFP4) — FP8 weight formats, W4A-FP8 and NVFP4 activation paths.
-- [GGUF](GGUF) — llama.cpp-compatible ggml block types and GGUF checkpoints.
+- [GGUF](GGUF) — GGML block types, GPTQModel checkpoint directories, and eligible `.gguf` import paths; not a standalone `.gguf` exporter.
 - [BitsAndBytes](BitsAndBytes) — NF4/FP4/INT8 bitsandbytes quantization.
 - [EoRA (Eigenspace Low-Rank Adapter)](EoRA) — post-quantization accuracy recovery adapters.
 - [Rotations, Smoothing, and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning) — Hadamard/random rotations, SmoothQuant-style smoothing, FOEM, GAR, and post-quant norm refinement.
@@ -64,4 +98,8 @@ out = model.generate("The capital of France is")
 
 ---
 
-*Documentation verified against GPTQModel 7.7.0 (`dc9421a`). [GitHub repository](https://github.com/ModelCloud/GPTQModel) · [PyPI](https://pypi.org/project/gptqmodel/)*
+## Documentation scope
+
+These pages describe [GPTQModel 7.7.0 at source revision `dc9421a`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
+
+The workflow diagrams are SVGs with text alternatives. Each lane follows its arrows from left to right; the caption identifies alternatives, independent concerns, or nested loops. They complement the API references rather than replacing their validation rules.

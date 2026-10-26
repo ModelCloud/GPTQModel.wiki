@@ -1,5 +1,31 @@
 # Developer Guide
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts and ownership boundaries](#concepts-and-ownership-boundaries)
+- [Repository layout](#repository-layout)
+- [Set up a development environment](#set-up-a-development-environment)
+- [Mandatory contribution rules](#mandatory-contribution-rules)
+- [Add a quantization method](#add-a-quantization-method)
+- [Add an inference backend](#add-an-inference-backend)
+- [Add a model definition](#add-a-model-definition)
+- [Running tests](#running-tests)
+- [Formatting and lint](#formatting-and-lint)
+- [GitHub Actions and release infrastructure](#github-actions-and-release-infrastructure)
+- [Pitfalls and review checklist](#pitfalls-and-review-checklist)
+- [Maintaining this wiki](#maintaining-this-wiki)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 GPTQModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
@@ -7,6 +33,25 @@ GPTQModel separates model architecture descriptions, quantization algorithms, th
 This guide describes the source tree at revision [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e), whose `gptqmodel/version.py` declares `7.7.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
 
 Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors](Looper-Processors), [QuantizeConfig Reference](QuantizeConfig-Reference), and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). This page explains how to extend those systems and what must be validated before a change is ready.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Contribution paths and contracts. Choose the extension boundary and validate the contracts it changes.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/developer-guide.svg)
+
+**Reading the diagram:** Lanes are independent contribution concerns; a change may span several. Calibration is method-dependent, not universal.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Quantization method:** Normalize configuration → Implement the processor → Pack and finalize → Validate the round trip.
+- **Inference backend:** Declare support → Implement packed compute → Check independent oracle → Audit persistent state.
+- **Model architecture:** Describe the module tree → Register the definition → Exercise the layer flow → Compare to the baseline.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/developer-guide.svg)
+<!-- workflow:end -->
 
 ## Concepts and ownership boundaries
 
@@ -94,11 +139,14 @@ python -m pip check
 | --- | --- |
 | `test` | `pytest>=9.1.1`, `pytest-timeout>=2.4.0`, `parameterized>=0.9.0`. |
 | `quality` | `ruff==0.14.2`. |
+| `eval` | `Evalution>=0.0.17`; required by the task-evaluation helper and evaluation-backed model tests. |
 | `bitblas` | `bitblas==0.1.0.post1`. |
 | `hf` | `optimum>=2.3.0`. |
 | `triton` | `triton>=3.8.0` for Python `<3.15`. |
 | `mlx` | `mlx>=0.32.4`; `mlx_lm>=0.31.3` for Python `<3.11`, otherwise `>=0.32.2`. Use Apple Silicon for MLX runtime validation. |
 | `vllm`, `sglang` | External engines with their own PyTorch/Transformers dependency constraints; `pyproject.toml` explicitly recommends dedicated environments. |
+
+The `test` extra supplies the test runner, not every integration dependency. For Evalution-backed tests, include `eval` in the editable install, for example `python -m pip install -e '.[test,quality,eval]'`; add only the runtime extras needed for the path under test.
 
 For CUDA JIT contributions, an installed CUDA-enabled PyTorch wheel is not a replacement for a working compiler/toolkit and required headers. The shared JIT flag helpers select C++20 for Torch versions at least 2.14 and C++17 for older versions; the compiler must support the selected standard. For ROCm, use the compatible HIP/PyTorch toolchain and inspect the source-specific support checks. A CUDA device declaration does not automatically imply HIP support. For example, the AWQ GEMM packing helper selects the portable Torch packer on ROCm, XPU, NPU, CPU, and weight-only paths because the native AWQ GEMM extension is CUDA-specific.
 
@@ -521,9 +569,26 @@ The default dispatched unit runner is self-hosted infrastructure; copying the wo
 
 Before submitting, provide the intended behavior, affected method/format/backend/model contracts, reproduction, tests/hardware/dtypes, numerical and storage evidence where required, and any unsupported paths. Preserve credits/license notices and update user documentation for new public functionality.
 
+## Maintaining this wiki
+
+The wiki is a separate Git repository: `https://github.com/ModelCloud/GPTQModel.wiki.git`. Work against the source revision declared on [Home](Home); update version-scoped claims and source links together when refreshing for a new release. Do not turn a support declaration into an unqualified hardware guarantee.
+
+Workflow definitions live in [`.tools/diagrams.json`](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/.tools/diagrams.json). The [SVG renderer](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/.tools/render_diagrams.py) uses only Python's standard library. Edit the definitions rather than hand-editing generated SVGs. Preserve the distinction between alternative paths, independent concerns, and nested scopes.
+
+From the wiki checkout, regenerate visuals and page contents:
+
+```bash
+python3 .tools/render_diagrams.py
+python3 .tools/update_navigation.py
+python3 .tools/validate_wiki.py
+git diff --check
+```
+
+Before publishing, check Markdown links and anchors, SVG XML and text bounds, examples, and source paths. View representative diagrams at normal page width and inspect the published images after pushing. The SVGs contain accessible titles/descriptions; every embedding includes alt text and a collapsible text alternative.
+
 ## Source files
 
-- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/main/AGENTS.md)
+- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/AGENTS.md)
 - `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`
 - `.agents/skills/gptqmodel-tokenizer-normalization/SKILL.md`
 - `gptqmodel/__init__.py`, `gptqmodel/version.py`, `gptqmodel/extension.py`

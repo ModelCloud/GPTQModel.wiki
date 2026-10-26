@@ -1,5 +1,27 @@
 # Serving (OpenAI Server, vLLM, SGLang)
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Installation and version boundaries](#installation-and-version-boundaries)
+- [Built-in OpenAI-like HTTP server](#built-in-openai-like-http-server)
+- [External-runtime checkpoint compatibility](#external-runtime-checkpoint-compatibility)
+- [vLLM integration](#vllm-integration)
+- [SGLang integration](#sglang-integration)
+- [Tokenizer, OpenAI, and environment compatibility notes](#tokenizer-openai-and-environment-compatibility-notes)
+- [Implementation map](#implementation-map)
+- [Pitfalls and operational checklist](#pitfalls-and-operational-checklist)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 GPTQModel has three distinct serving/inference integration paths:
@@ -13,6 +35,25 @@ GPTQModel has three distinct serving/inference integration paths:
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPTQModel kernel is not automatically supported by either external engine.
 
 This page follows source revision [`dc9421a5`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Three separate serving paths. Choose the local HTTP shim or an in-process engine adapter.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/serving.svg)
+
+**Reading the diagram:** Lanes are alternatives. The HTTP shim is not an engine frontend; legacy SGLang Runtime accepts text only.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Built-in HTTP shim:** Receive chat request → Render and tokenize → Native generation → Return text choices.
+- **vLLM adapter:** Normalize prompts → Build SamplingParams → Call LLM.generate → Return CPU token rows.
+- **SGLang Engine adapter:** Validate inputs → Normalize sampling → Call Engine.generate → Extract generated text.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/serving.svg)
+<!-- workflow:end -->
 
 ## Installation and version boundaries
 
@@ -300,9 +341,10 @@ The engine adapter has signature `vllm_generate(model, **kwargs)` and runs under
 | Both `prompts` and `input_ids` | Error. |
 | `input_ids` containing strings | Error. |
 | `attention_mask` with token prompts | Must match rows and token lengths; false entries are removed. Removing every token from a row is an error. |
+| `attention_mask` with raw text prompts | Ignored by the vLLM input normalizer; tokenize first and pass `input_ids` when masking is required. |
 | `use_tqdm`, `lora_request`, `priority`, `tokenization_kwargs`, `mm_processor_kwargs` | Forwarded to `LLM.generate()`. Actual support depends on the installed engine. |
 
-`BaseQModel.generate(inputs=...)` translates strings to `prompts`, tensors to `input_ids`, and merges mappings before calling this adapter. Higher-rank tensor masks are normalized by the wrapper first.
+`BaseQModel.generate(inputs=...)` translates strings to `prompts`, tensors to `input_ids`, and merges mappings before calling this adapter. Higher-rank tensor masks are normalized by the wrapper first. The wrapper also supplies its attached tokenizer's pad ID when no non-`None` `pad_token_id` was given; the adapter's fallback below applies only when that value is still `None`.
 
 Results are flattened in request/output order. Each row is `result.prompt_token_ids + output.token_ids`. Rows are right-padded to equal length using the explicit `pad_token_id`, then the engine tokenizer's pad ID, then EOS ID, then `0`. The returned tensor is CPU `torch.long`; no results gives shape `(0, 0)`. Attention-masked prompt padding is removed before engine generation, so returned prompt lengths need not equal the original padded tensor width.
 

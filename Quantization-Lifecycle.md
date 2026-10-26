@@ -1,5 +1,34 @@
 # Quantization Lifecycle
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts and ownership](#concepts-and-ownership)
+- [Public entry point](#public-entry-point)
+- [End-to-end call graph](#end-to-end-call-graph)
+- [1. Entry validation and preparation](#1-entry-validation-and-preparation)
+- [2. Calibration data ingestion](#2-calibration-data-ingestion)
+- [3. `ModuleLooper` setup and initial input capture](#3-modulelooper-setup-and-initial-input-capture)
+- [4. Layer planning and execution: `stage_layer.py`](#4-layer-planning-and-execution-stage_layerpy)
+- [5. Subset planning, coverage, and processing: `stage_subset.py`](#5-subset-planning-coverage-and-processing-stage_subsetpy)
+- [6. Cached forward replay: `forward_executor.py`](#6-cached-forward-replay-forward_executorpy)
+- [7. Preprocessing, dense sources, and linear runtime modes](#7-preprocessing-dense-sources-and-linear-runtime-modes)
+- [8. Finalization, offload, and garbage collection](#8-finalization-offload-and-garbage-collection)
+- [9. Checkpoints and continuation/resume](#9-checkpoints-and-continuationresume)
+- [10. Weight-only lifecycle](#10-weight-only-lifecycle)
+- [11. Native and dequantization passes](#11-native-and-dequantization-passes)
+- [Errors, edge cases, and operational guidance](#errors-edge-cases-and-operational-guidance)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 `BaseQModel.quantize()` converts a loaded source model into a model whose selected modules contain packed quantized weights. It is not one model-wide weight conversion: the calibration path captures the decoder's initial inputs, replays layers in model-defined calculation groups, collects algorithm-specific statistics, solves each selected module, replays the reconstructed weights, and finally packs and optionally offloads the replacements.
@@ -12,6 +41,24 @@ There are two distinct execution paths:
 | Weight-only | That method returns `True` | `WeightOnlyLooper` with `WeightOnlyProcessor` | None; conversion uses the source weights directly |
 
 This page follows the implementation at source revision [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Two quantization lifecycles. The configuration selects calibration-based or weight-only processing.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/quantization-lifecycle.svg)
+
+**Reading the diagram:** The lanes are alternatives. A later save() exports the model; it is not a quantization resume checkpoint.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Calibration-based:** Prepare calibration → Capture first inputs → Quantize layer subsets → Finalize model.
+- **Weight-only:** Select conversion → Walk weight targets → Convert and pack → Finalize model.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/quantization-lifecycle.svg)
+<!-- workflow:end -->
 
 ## Concepts and ownership
 
@@ -141,7 +188,7 @@ BaseQModel.quantize(...)
   return logs
 ```
 
-The graph separates the **initial model-entry capture forward**, **subset capture forwards**, and **post-process replay forwards**. Initial capture calls the model but stops at the first decoder layer's pre-hook; it is not a full-model inference pass. These forwards serve different purposes and can have different device-placement and output-retention policies.
+The graph separates the **initial model-entry capture forward**, **subset capture forwards**, and **post-process replay forwards**. Initial capture delegates to the definition's `run_input_capture()` and stops at the first decoder layer's pre-hook; it is not a full-model inference pass. The base hook calls the model (or `generate()` when `INPUT_EMBEDDING_EXTRA_ARGS` is truthy), while multimodal definitions may prepare embeddings and call the first language layer directly. These forwards serve different purposes and can have different device-placement and output-retention policies.
 
 ## 1. Entry validation and preparation
 
@@ -546,7 +593,7 @@ Input/output embedding fast conversion on this path currently supports RTN only.
 
 ## 11. Native and dequantization passes
 
-`NativeProcessor` is prepended for GPTAQ or positive-alpha FOEM. It captures unquantized module inputs in a single combined forward pass and places them in shared module state as `native_inp`. Its staging device comes from the GPTAQ/FOEM config (`"auto"` uses `DEVICE_1`; `"cpu"` uses CPU). Later processing consumes these pristine inputs before finalization releases them. It does not emit a packed linear.
+`NativeProcessor` is prepended for GPTAQ or positive-alpha FOEM. For each layer, it merges the module subsets into one capture plan and forwards the cached calibration batches through that plan, rather than repeating collection for each subset. This is not one forward for the entire dataset or model. It places the captured unquantized module inputs in shared module state as `native_inp`. Its staging device comes from the GPTAQ/FOEM config (`"auto"` uses `DEVICE_1`; `"cpu"` uses CPU). Later processing consumes these pristine inputs before finalization releases them. It does not emit a packed linear.
 
 `DequantizeProcessor` is not selected by ordinary `quantize()` method dispatch. `BaseQModel._eora_generate()` composes it before `EoraProcessor`, using a mapping of existing quantized modules. It removes each mapped module, optimizes it, dequantizes/transposes its weight to the working device, handles TP padding, and stages `wq` plus the float32 difference `w_wq_diff`. It does **not** by itself export a newly dense model. Its finalizer drops temporary original/reconstructed weight state after consumers finish. See [EoRA](EoRA) and [Looper Processors](Looper-Processors).
 

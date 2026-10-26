@@ -1,5 +1,28 @@
 # Multimodal and MoE Models
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Multimodal concepts](#multimodal-concepts)
+- [Architecture coverage and boundaries](#architecture-coverage-and-boundaries)
+- [Image and audio utilities](#image-and-audio-utilities)
+- [MiMo mixed checkpoint sources](#mimo-mixed-checkpoint-sources)
+- [MoE concepts and module handling](#moe-concepts-and-module-handling)
+- [MoE configuration and examples](#moe-configuration-and-examples)
+- [MoE lifecycle internals](#moe-lifecycle-internals)
+- [Multimodal usage example](#multimodal-usage-example)
+- [Pitfalls and troubleshooting](#pitfalls-and-troubleshooting)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 GPTQModel supports architectures whose language model is embedded inside a larger vision/audio model, architectures whose feed-forward blocks contain routed experts, and models combining both. These are separate dimensions: a vision-language model need not be MoE, and a MoE model need not be multimodal.
@@ -7,6 +30,24 @@ GPTQModel supports architectures whose language model is embedded inside a large
 The model definition—not the presence of a vision encoder, audio tower, or `Linear` module—determines which weights are quantized. In the VL/Omni definitions below, the ordinary decoder quantization tree targets language/thinker layers. Towers, projectors, speech generators, routers, and normalization modules may still execute during calibration while remaining outside that plan.
 
 This page is verified against revision `dc9421a5b708b0b26bb3481be6104b35738f2a3e`. HF layouts, Defuser conversions, and remote model implementations are version-sensitive. See [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree) for the definition contract, parser flags, registry, and loading/saving internals.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Architecture-specific calibration. Model definitions control media preparation, decoder targets, and expert coverage.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/multimodal-and-moe-models.svg)
+
+**Reading the diagram:** The lanes are independent calibration concerns, not a required combination. Media support varies by definition; temporary routing changes do not set inference policy.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Multimodal input capture:** Select supported inputs → Prepare model inputs → Capture language inputs → Apply decoder plan.
+- **Optional MoE coverage:** Choose routing policy → Collect expert inputs → Restore normal routing.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/multimodal-and-moe-models.svg)
+<!-- workflow:end -->
 
 ## Multimodal concepts
 
@@ -358,7 +399,7 @@ class MoEConfig:
 | `dense_vram_strategy_devices` | `None` | Explicit dense pool; same device normalization rules. |
 | `auto_forward_data_parallel` | `True` | Enables forward replication; may increase VRAM pressure and time on MoE. Set `False` to serialize the ordinary forward path. |
 | `offload_to_disk` | `True` | Release completed modules through offload machinery; source loading uses a shell/checkpoint-backed turtle where supported. |
-| `wait_for_submodule_finalizers` | `False` | Optionally wait for packing/offload finalizers before advancing layers. |
+| `wait_for_submodule_finalizers` | `False` | Force packing/offload finalizers to drain before advancing layers. `False` does not prevent the looper from waiting for method/device safety. |
 
 ### Change calibration coverage
 
@@ -423,7 +464,7 @@ config = QuantizeConfig(
 
 This example requires two visible compute devices. Device indices are relative to `CUDA_VISIBLE_DEVICES` (also use `cuda:N` under ROCm). Pool resolution rejects any requested device outside the available compute-device list. Default `None` pools use the available device set; they do not create virtual devices.
 
-Explicit strategy placement in `stage_subset.py` groups routed expert families so gate/up/down stay together. Building those MoE groups requires at least 16 recognized MoE projection modules across the layer's candidate modules in this revision. Within that eligible plan, balanced placement assigns groups round-robin across the MoE pool; exclusive placement uses its first device. Dense balanced placement groups related calculations, keeping Q/K/V together; router and shared experts belong to the dense serial path rather than being arbitrarily split as routed families. These are placement groups, not tensor-parallel splits within a projection.
+Explicit strategy placement in `stage_subset.py` groups routed expert families so gate/up/down stay together. Building those MoE groups requires at least 16 recognized MoE projection modules across the layer's candidate modules in this revision. Within that eligible plan, balanced placement assigns groups round-robin across the MoE pool; exclusive placement uses its first device. Dense balanced placement groups related calculations, keeping Q/K/V together; eligible shared-expert projections use the dense serial path rather than being split as routed families. Pool selection does not add excluded routers or other `:!` entries to the quantization plan. These are placement groups, not tensor-parallel splits within a projection.
 
 The looper activates explicit pool planning when a pool's device list is supplied or its strategy differs from `EXCLUSIVE`. Merely passing `EXCLUSIVE` with no device list does not activate that branch: the looper retains separate legacy/automatic scheduling behavior. Forward parallelism, compute-device filtering, module overrides, and backend capabilities remain additional constraints.
 

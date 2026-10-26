@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="809" viewBox="0 0 1000 809" role="img" aria-labelledby="title description">
+<title id="title">From captured inputs to EXL3 trellises</title>
+<desc id="description">Calibration replay and checkpoint loading are separate concerns. Per-layer, per-subset solve: Capture selected modules. Collect activation batches and Hessians with GPTQ capture tasks Then Solve EXL3 trellises. Use module-specific integer K, codebook and output-scale policy Then Replay solved weights. Later subsets observe reconstructed earlier projections Then Finalize EXL3 modules. Replace dense modules with trellis and sign-scale tensors Load an EXL3 artifact: Read EXL3 configuration. Require tensor_storage metadata and select a supported backend Then Rebuild packed modules. Create EXL3 placeholders and load their declared tensors Then Run the selected runtime. Use extension, Torch or explicit MLX inference as supported The public quantization entry point requires CUDA/HIP and calibration. Torch/MLX inference does not enable CPU/MLX quantization through that entry point.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="807" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">From captured inputs to EXL3 trellises</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">Calibration replay and checkpoint loading are separate concerns.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Per-layer, per-subset solve</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="260" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Capture</tspan><tspan x="56.0" dy="26">selected</tspan><tspan x="56.0" dy="26">modules</tspan></text>
+<text x="56.0" y="287" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Collect</tspan><tspan x="56.0" dy="25">activation</tspan><tspan x="56.0" dy="25">batches and</tspan><tspan x="56.0" dy="25">Hessians with</tspan><tspan x="56.0" dy="25">GPTQ capture</tspan><tspan x="56.0" dy="25">tasks</tspan></text>
+<path d="M251.0 294.0 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="260" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Solve EXL3</tspan><tspan x="294.0" dy="26">trellises</tspan></text>
+<text x="294.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Use</tspan><tspan x="294.0" dy="25">module-specific</tspan><tspan x="294.0" dy="25">integer K,</tspan><tspan x="294.0" dy="25">codebook and</tspan><tspan x="294.0" dy="25">output-scale</tspan><tspan x="294.0" dy="25">policy</tspan></text>
+<path d="M489.0 294.0 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="260" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Replay solved</tspan><tspan x="532.0" dy="26">weights</tspan></text>
+<text x="532.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Later subsets</tspan><tspan x="532.0" dy="25">observe</tspan><tspan x="532.0" dy="25">reconstructed</tspan><tspan x="532.0" dy="25">earlier</tspan><tspan x="532.0" dy="25">projections</tspan></text>
+<path d="M727.0 294.0 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="260" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Finalize EXL3</tspan><tspan x="770.0" dy="26">modules</tspan></text>
+<text x="770.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Replace dense</tspan><tspan x="770.0" dy="25">modules with</tspan><tspan x="770.0" dy="25">trellis and</tspan><tspan x="770.0" dy="25">sign-scale</tspan><tspan x="770.0" dy="25">tensors</tspan></text>
+<text x="40" y="470" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Load an EXL3 artifact</tspan></text>
+<rect x="40.0" y="486" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="518" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Read EXL3</tspan><tspan x="56.0" dy="26">configuration</tspan></text>
+<text x="56.0" y="583" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Require tensor_storage</tspan><tspan x="56.0" dy="25">metadata and select a</tspan><tspan x="56.0" dy="25">supported backend</tspan></text>
+<path d="M330.3333333333333 565.5 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="357.3333333333333" y="486" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="373.3333333333333" y="518" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Rebuild packed</tspan><tspan x="373.3333333333333" dy="26">modules</tspan></text>
+<text x="373.3333333333333" y="583" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Create EXL3</tspan><tspan x="373.3333333333333" dy="25">placeholders and load</tspan><tspan x="373.3333333333333" dy="25">their declared tensors</tspan></text>
+<path d="M647.6666666666666 565.5 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="674.6666666666666" y="486" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="690.6666666666666" y="518" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Run the selected</tspan><tspan x="690.6666666666666" dy="26">runtime</tspan></text>
+<text x="690.6666666666666" y="583" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Use extension, Torch</tspan><tspan x="690.6666666666666" dy="25">or explicit MLX</tspan><tspan x="690.6666666666666" dy="25">inference as supported</tspan></text>
+<path d="M40 687 H960" stroke="#e2e8f0"/>
+<text x="40" y="717" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">The public quantization entry point requires CUDA/HIP and calibration. Torch/MLX inference</tspan><tspan x="40" dy="25">does not enable CPU/MLX quantization through that entry point.</tspan></text>
+</g></svg>

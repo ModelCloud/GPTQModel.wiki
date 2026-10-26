@@ -1,5 +1,26 @@
 # ParoQuant
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts](#concepts)
+- [Usage](#usage)
+- [Configuration reference](#configuration-reference)
+- [Optimization internals](#optimization-internals)
+- [Checkpoint and inference implementation](#checkpoint-and-inference-implementation)
+- [Benchmark and development utilities](#benchmark-and-development-utilities)
+- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 ParoQuant quantizes linear weights in a learned, pairwise-rotated coordinate system. Calibration optimizes Givens-rotation angles and channel scales, then fine-tunes weights and quantizer parameters against floating-point reconstruction targets. Inference rotates activations and multiplies them by packed, transformed-domain weights.
@@ -8,16 +29,34 @@ The method is `METHOD.PARO` (`"paroquant"`); its checkpoint format is `FORMAT.PA
 
 This reference describes the implementation at source revision [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Backend support and optimization controls below refer to that revision.
 
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Learned coordinates and packed inference. ParoQuant stores transformed weights together with required rotation metadata.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/paroquant.svg)
+
+**Reading the diagram:** Independent optimization and execution concerns. Grouped scopes use layer replay objectives; zero epochs skip updates, not export. Packing is not a resume checkpoint.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Module-scope optimization:** Capture activation rows → Learn angles and scales → Fine-tune quantization → Pack runtime state.
+- **Packed inference:** Scale input channels → Apply learned rotations → Evaluate packed weights → Restore output shape.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/paroquant.svg)
+<!-- workflow:end -->
+
 ## Concepts
 
 ### Pairwise Givens rotations
 
-For every group of input channels, a rotation stage divides channels into disjoint pairs. For one pair with values \(a,b\) and angle \(\theta\), the reference implementation computes:
+For every group of input channels, a rotation stage divides channels into disjoint pairs. For one pair with values $a,b$ and angle $\theta$, the reference implementation computes:
 
-\[
+$$
 a'=a\cos\theta+b\sin\theta,\qquad
 b'=-a\sin\theta+b\cos\theta.
-\]
+$$
 
 Stages are applied in order. The inverse reverses stage order and negates the angles. Pair indices are local to each group, not global feature indices. Groups must have even width, and the input width must be divisible by that width. `group_size=-1` is normalized to the complete input width.
 
@@ -25,19 +64,19 @@ Stages are applied in order. The inverse reverses stage order and negates the an
 
 ### Activation and weight transforms
 
-Let \(R\) denote the combined orthogonal row-vector rotation and \(D\) the diagonal matrix of bounded, learned channel scales. For row-vector activations \(X\) and weights \(W\) in `(out_features, in_features)` order, the optimizer forms:
+Let $R$ denote the combined orthogonal row-vector rotation and $D$ the diagonal matrix of bounded, learned channel scales. For row-vector activations $X$ and weights $W$ in `(out_features, in_features)` order, the optimizer forms:
 
-\[
+$$
 X_r=XD^{-1}R,\qquad W_r=WDR.
-\]
+$$
 
-Without quantization, \(X_rW_r^T=XW^T\). With transformed-domain pseudo-quantization \(Q\), the replayed linear is:
+Without quantization, $X_rW_r^T=XW^T$. With transformed-domain pseudo-quantization $Q$, the replayed linear is:
 
-\[
+$$
 Y=X_rQ(W_r)^T+b.
-\]
+$$
 
-The equivalent weight in the original input coordinate system is \(Q(W_r)R^TD^{-1}\). The processor uses this pseudo-weight during calibration replay, but packs `Q(W_r)` for runtime. The saved `channel_scales` are **the reciprocal runtime scales** \(D^{-1}\), not the unconstrained optimization parameter `channel_scales_opt`.
+The equivalent weight in the original input coordinate system is $Q(W_r)R^TD^{-1}$. The processor uses this pseudo-weight during calibration replay, but packs `Q(W_r)` for runtime. The saved `channel_scales` are **the reciprocal runtime scales** $D^{-1}$, not the unconstrained optimization parameter `channel_scales_opt`.
 
 ### Straight-through estimation
 
@@ -96,13 +135,15 @@ For the Triton runtime, request `BACKEND.PAROQUANT_TRITON`. On supported Apple S
 
 ### Choose optimization scope
 
-| `opt_scope` | Objective and orchestration | Checkpointing with `opt_gradient_checkpointing=None` |
+| `opt_scope` | Objective and orchestration | Gradient checkpointing with `opt_gradient_checkpointing=None` |
 |---|---|---|
 | `"module"` | Each linear independently reconstructs its own floating-point output. | Off. |
 | `"compute_block"` | Optimize selected linears together inside a replayed layer against preserved layer outputs. | Off. |
 | `"layer"` | Optimize the selected linears of an entire layer together against preserved layer outputs. | On. |
 
 Compute-block buckets are `attn_qkv` (`q_proj`, `k_proj`, `v_proj`), `attn_o` (`o_proj`), `mlp_gate_up` (`gate_proj`, `up_proj`), and `mlp_down` (`down_proj`). Other names receive individual `single:<module_name>` buckets. These names are implementation buckets, not additional `opt_scope` values.
+
+`opt_gradient_checkpointing` trades recomputation for activation memory during optimization. It does not save progress for resuming a run, and neither a best-state snapshot nor `model.save()` is a quantization continuation checkpoint. See [Quantization Lifecycle](Quantization-Lifecycle) for the separate continuation API.
 
 ```python
 qcfg = QuantizeConfig(

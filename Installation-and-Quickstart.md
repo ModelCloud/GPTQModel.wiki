@@ -1,23 +1,56 @@
 # Installation and Quickstart
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Requirements and platform selection](#requirements-and-platform-selection)
+- [Install GPTQModel](#install-gptqmodel)
+- [Check the environment before downloading a model](#check-the-environment-before-downloading-a-model)
+- [End-to-end quickstart: GPTQ W4A16](#end-to-end-quickstart-gptq-w4a16)
+- [Calibration inputs accepted by the native text workflow](#calibration-inputs-accepted-by-the-native-text-workflow)
+- [Choose method, format, and backend independently](#choose-method-format-and-backend-independently)
+- [Apple Silicon: native MLX path](#apple-silicon-native-mlx-path)
+- [Public APIs and implementation internals](#public-apis-and-implementation-internals)
+- [Troubleshooting and edge cases](#troubleshooting-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
-GPTQModel provides model loading, post-training quantization, checkpoint saving, and quantized inference. The basic workflow is:
+GPTQModel provides model loading, post-training quantization, checkpoint saving, and quantized inference. Start by choosing hardware/runtime dependencies and a quantization configuration, then prepare a dense model with `GPTQModel.load(..., quantize_config=...)`. The GPTQ quickstart below calls `model.quantize(calibration)`, saves the result, reloads the saved checkpoint, and generates text.
 
-```text
-Choose hardware and runtime
-  → install GPTQModel and required optional dependencies
-  → construct a quantization configuration
-  → GPTQModel.load(dense_model, quantize_config)
-  → model.quantize(calibration)
-  → model.save(output_directory)
-  → GPTQModel.load(output_directory)
-  → model.generate(...)
-```
+Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
 This page documents **GPTQModel 7.7.0**, verified against source revision [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Choose the starting lifecycle. Calibration, calibration-free quantization and inference are alternative entry paths.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/installation-and-quickstart.svg)
+
+**Reading the diagram:** These lanes are alternatives. RTN is one calibration-free example. A saved artifact is not a CheckpointConfig resume checkpoint.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **GPTQ calibration:** Load dense model → Quantize with data → Save model artifact → Reload and generate.
+- **Calibration-free RTN:** Load dense model → Quantize weights → Save model artifact → Reload and generate.
+- **Existing quantized model:** Choose a checkpoint → GPTQModel.load → model.generate.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/installation-and-quickstart.svg)
+<!-- workflow:end -->
 
 ## Requirements and platform selection
 
@@ -62,7 +95,7 @@ The README's platform matrix lists the following support. This is a **platform o
 | Platform / device | Stated hardware or software baseline | Initial runtime guidance |
 | --- | --- | --- |
 | Linux / NVIDIA | Turing+ (`sm_75+`) in the general support matrix | Start with a matching CUDA Torch build and `BACKEND.AUTO`; use a method-specific Torch backend to diagnose compatibility. Some specialized kernels require newer architectures. |
-| Linux / AMD | `7900XT+`, ROCm 6.2+ | Install a matching ROCm Torch build. Use supported Torch, ExLlama V2, Triton/AWQ, or other ROCm-compatible paths; Marlin is not a ROCm backend. |
+| Linux / AMD | `7900XT+`, ROCm 6.2+ | Install a matching ROCm Torch build. Start with the method-specific Torch backend; selected AWQ paths explicitly declare ROCm. GPTQ_TRITON, GPTQ/AWQ ExLlama V2, and Marlin do not declare ROCm support in this revision. |
 | Linux / Intel XPU | Arc or Datacenter Max | Use a Torch installation exposing XPU; available Torch/fused paths depend on method and shape. |
 | Linux / Huawei Ascend | Ascend 910B with `torch-npu` / CANN | Native Torch methods are the documented route. Follow the device vendor's environment requirements. |
 | Linux / Intel or AMD CPU | AVX/AMX entries in the support matrix | Portable Torch first; optimized INT8, ATen INT4, AVX512-BF16, and other paths have their own feature checks. |
@@ -122,8 +155,11 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
+git checkout --detach dc9421a5b708b0b26bb3481be6104b35738f2a3e
 python -m pip install -v .
 ```
+
+The checkout pins the source revision documented on this page; omit it only when intentionally installing another revision and checking that revision's API and requirements.
 
 On Debian/Ubuntu systems where Python development headers are missing, the README lists the system package:
 
@@ -184,9 +220,9 @@ Run only the commands relevant to the chosen environment. The Python markers mat
 | --- | --- | --- |
 | Portable GPTQ/AWQ Torch | Base GPTQModel plus the correct Torch build | A baseline for diagnosing packed-layout/device issues; not necessarily the fastest path |
 | BitBLAS | `gptqmodel[bitblas]` | Installing BitBLAS does not convert arbitrary packed weights or make unsupported dtypes valid |
-| ExLlama V2 | Bundled source integration plus C++/CUDA/HIP build prerequisites and Ninja | There is no `exllama` or `exllamav2` extra in this `pyproject.toml`. The integration uses first-use `torch.ops` JIT builds. |
+| ExLlama V2 | Bundled source integration plus C++/CUDA build prerequisites and Ninja | There is no `exllama` or `exllamav2` extra in this `pyproject.toml`. The integration uses first-use `torch.ops` JIT builds. Its GPTQ/AWQ kernel declarations exclude ROCm despite HIP-related build code. |
 | ExLlama V3 / EXL3 | Bundled integration, compatible CUDA/HIP toolchain, and Python `pydantic` used by its utility code | There is no `exl3` extra in this revision. EXL3 quantization uses the ExLlama V3 integration; `EXL3_TORCH` is an inference alternative, not the EXL3 quantizer. |
-| Marlin | NVIDIA CUDA, compute capability >=7.5, matching headers/libraries, a local `nvcc`, C++ compiler, Ninja | CUDA runtime wheels alone do not provide the entire compiler toolchain; ROCm is explicitly rejected |
+| Marlin | NVIDIA CUDA: GPTQ requires compute capability >=7.5 (FP16 only on 7.5); AWQ requires >=8.0. Matching headers/libraries, a local `nvcc`, C++ compiler, Ninja | CUDA runtime wheels alone do not provide the entire compiler toolchain; ROCm is explicitly rejected |
 | vLLM | `gptqmodel[vllm]` in an engine-aligned environment | Engine support for a method/layout is independent of native GPTQModel support |
 | SGLang | `gptqmodel[sglang]` in an engine-aligned environment | Same dependency-isolation and format-compatibility considerations |
 | MLX | `gptqmodel[mlx]` on Apple Silicon with Metal available | Converted/native MLX runtime, not a CUDA backend |
@@ -497,6 +533,7 @@ The public forwarding signature in `gptqmodel/models/auto.py` is:
 ```python
 @staticmethod
 def quantize_mlx(model_id_or_path: str, output_path: str, method: str = "gptq", **kwargs):
+    ...
 ```
 
 It forwards to `gptqmodel/quantization/mlx_native.py`, whose signature supplies the additional defaults:
@@ -515,6 +552,7 @@ def quantize_mlx(
     seed: int = 123,
     **kwargs,
 ):
+    ...
 ```
 
 This path accepts `method="gptq"` or `method="awq"`. Native MLX GPTQ validates `bits` in 2, 4, 8 and requested `group_size` in 32, 64, 128. These are separate from the native Torch GPTQ defaults and from `BACKEND.MLX` checkpoint-conversion rules.
@@ -539,6 +577,7 @@ def load(
         adapter_sha256: Optional[str] = None,
         **kwargs,
 ):
+    ...
 ```
 
 This is a source-signature excerpt; the typing names are defined/imported in its source module. `dtype` in the quickstart is forwarded through `**kwargs`, not a separately declared argument here. A dict `quantize_config` is normalized through the factory. The loader normalizes backend/profile, detects recognized saved quantization metadata, and dispatches to `from_pretrained` for a dense source or `from_quantized` for a recognized quantized checkpoint.
@@ -566,6 +605,7 @@ def quantize(
     embed_quant_mode: Optional[QuantizeEmbed] = None,
     checkpoint: Optional["CheckpointConfig"] = None,
 ) -> Dict[str, List[Dict[str, str]]]:
+    ...
 ```
 
 This mutates the prepared model into a quantized model and returns quantization logs; assign `model = GPTQModel.load(...)`, not `model = model.quantize(...)`. The lifecycle rejects ordinary re-quantization of an already quantized instance and requires a valid configuration. Method-specific processing, model module definitions, packing, and finalization are coordinated underneath this API. See [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors](Looper-Processors), and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree).
@@ -587,6 +627,7 @@ def save(
         split_by: Optional[str] = None,
         **kwargs,
 ):
+    ...
 ```
 
 `DEFAULT_MAX_SHARD_SIZE` is `"4GB"` in `gptqmodel/models/_const.py`. This is a checkpoint-sharding default, not a bound on quantization or inference memory.
@@ -595,6 +636,7 @@ The public generation wrapper signature is:
 
 ```python
 def generate(self, inputs=None, **kwargs):
+    ...
 ```
 
 The wrapper runs under `torch.inference_mode()`. For string inputs or a list of strings it requires a tokenizer, tokenizes with left padding, moves inputs to the underlying model's device, and delegates generation. It also accepts tokenized mappings and tensor inputs. A missing tokenizer makes string generation fail; tokenized inputs need correct device placement. Runtime-specific generation can be used when an external runtime hook is installed.

@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1426" viewBox="0 0 1000 1426" role="img" aria-labelledby="title description">
+<title id="title">Diagnose the failing boundary</title>
+<desc id="description">Follow the lane matching the failure before changing data or metadata. Import or JIT failure: Record the environment. Capture package, Torch, CUDA or HIP, and device versions. Then Identify the extension. Inspect the requested operator and its recorded load error. Then Fix the first failure. Match compiler, headers, ABI, and target architecture. Then Retry the affected path. Recheck that extension without rebuilding unrelated kernels. Kernel selection failure: Read saved metadata. Keep METHOD, FORMAT, bits, groups, and symmetry distinct. Then Resolve the device. Check logical ordinals, visibility, dtype, and layer shapes. Then Check kernel contracts. Compare SUPPORTS declarations and validation failures. Then Choose a valid backend. Use AUTO or a compatible explicit backend; do not relabel. Quantization OOM: Locate the stage. Distinguish capture, solver, replay, packing, and offload. Then Inspect live memory. Account for weights, activations, statistics, and replicas. Then Bound relevant work. Use method-specific chunks, workspace budgets, or offload. Then Retry and validate. Record protocol changes and recheck quality and peak memory. Interrupted quantization: Reload the source. Start from the original local safetensors model. Then Verify resume identity. Match source, config, calibration, packing, and execution. Then Restore committed state. Resume a supported chain from its durable layer boundary. Then Finish, then export. Save the inference model only after normal completion. Lanes are independent diagnoses. Workspace budgets are not total-memory caps; an inference export is not a resume checkpoint.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="1424" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">Diagnose the failing boundary</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">Follow the lane matching the failure before changing data or metadata.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Import or JIT failure</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="234" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Record the</tspan><tspan x="56.0" dy="26">environment</tspan></text>
+<text x="56.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Capture</tspan><tspan x="56.0" dy="25">package, Torch,</tspan><tspan x="56.0" dy="25">CUDA or HIP,</tspan><tspan x="56.0" dy="25">and device</tspan><tspan x="56.0" dy="25">versions.</tspan></text>
+<path d="M251.0 281.0 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="234" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Identify the</tspan><tspan x="294.0" dy="26">extension</tspan></text>
+<text x="294.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Inspect the</tspan><tspan x="294.0" dy="25">requested</tspan><tspan x="294.0" dy="25">operator and</tspan><tspan x="294.0" dy="25">its recorded</tspan><tspan x="294.0" dy="25">load error.</tspan></text>
+<path d="M489.0 281.0 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="234" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Fix the first</tspan><tspan x="532.0" dy="26">failure</tspan></text>
+<text x="532.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Match compiler,</tspan><tspan x="532.0" dy="25">headers, ABI,</tspan><tspan x="532.0" dy="25">and target</tspan><tspan x="532.0" dy="25">architecture.</tspan></text>
+<path d="M727.0 281.0 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="234" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Retry the</tspan><tspan x="770.0" dy="26">affected path</tspan></text>
+<text x="770.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Recheck that</tspan><tspan x="770.0" dy="25">extension</tspan><tspan x="770.0" dy="25">without</tspan><tspan x="770.0" dy="25">rebuilding</tspan><tspan x="770.0" dy="25">unrelated</tspan><tspan x="770.0" dy="25">kernels.</tspan></text>
+<text x="40" y="444" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Kernel selection failure</tspan></text>
+<rect x="40.0" y="460" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="492" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Read saved</tspan><tspan x="56.0" dy="26">metadata</tspan></text>
+<text x="56.0" y="557" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Keep METHOD,</tspan><tspan x="56.0" dy="25">FORMAT, bits,</tspan><tspan x="56.0" dy="25">groups, and</tspan><tspan x="56.0" dy="25">symmetry</tspan><tspan x="56.0" dy="25">distinct.</tspan></text>
+<path d="M251.0 564.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="460" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="294.0" y="492" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Resolve the</tspan><tspan x="294.0" dy="26">device</tspan></text>
+<text x="294.0" y="557" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Check logical</tspan><tspan x="294.0" dy="25">ordinals,</tspan><tspan x="294.0" dy="25">visibility,</tspan><tspan x="294.0" dy="25">dtype, and</tspan><tspan x="294.0" dy="25">layer shapes.</tspan></text>
+<path d="M489.0 564.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="460" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="532.0" y="492" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Check kernel</tspan><tspan x="532.0" dy="26">contracts</tspan></text>
+<text x="532.0" y="557" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Compare</tspan><tspan x="532.0" dy="25">SUPPORTS</tspan><tspan x="532.0" dy="25">declarations</tspan><tspan x="532.0" dy="25">and validation</tspan><tspan x="532.0" dy="25">failures.</tspan></text>
+<path d="M727.0 564.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="460" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="770.0" y="492" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Choose a</tspan><tspan x="770.0" dy="26">valid backend</tspan></text>
+<text x="770.0" y="557" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Use AUTO or a</tspan><tspan x="770.0" dy="25">compatible</tspan><tspan x="770.0" dy="25">explicit</tspan><tspan x="770.0" dy="25">backend; do not</tspan><tspan x="770.0" dy="25">relabel.</tspan></text>
+<text x="40" y="715" font-size="19" font-weight="700" fill="#7e22ce"><tspan x="40" dy="0">Quantization OOM</tspan></text>
+<rect x="40.0" y="731" width="206.0" height="234" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="56.0" y="763" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Locate the</tspan><tspan x="56.0" dy="26">stage</tspan></text>
+<text x="56.0" y="828" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Distinguish</tspan><tspan x="56.0" dy="25">capture,</tspan><tspan x="56.0" dy="25">solver, replay,</tspan><tspan x="56.0" dy="25">packing, and</tspan><tspan x="56.0" dy="25">offload.</tspan></text>
+<path d="M251.0 848.0 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="731" width="206.0" height="234" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="294.0" y="763" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Inspect live</tspan><tspan x="294.0" dy="26">memory</tspan></text>
+<text x="294.0" y="828" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Account for</tspan><tspan x="294.0" dy="25">weights,</tspan><tspan x="294.0" dy="25">activations,</tspan><tspan x="294.0" dy="25">statistics, and</tspan><tspan x="294.0" dy="25">replicas.</tspan></text>
+<path d="M489.0 848.0 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="731" width="206.0" height="234" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="532.0" y="763" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Bound</tspan><tspan x="532.0" dy="26">relevant work</tspan></text>
+<text x="532.0" y="828" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Use</tspan><tspan x="532.0" dy="25">method-specific</tspan><tspan x="532.0" dy="25">chunks,</tspan><tspan x="532.0" dy="25">workspace</tspan><tspan x="532.0" dy="25">budgets, or</tspan><tspan x="532.0" dy="25">offload.</tspan></text>
+<path d="M727.0 848.0 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="731" width="206.0" height="234" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="770.0" y="763" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Retry and</tspan><tspan x="770.0" dy="26">validate</tspan></text>
+<text x="770.0" y="828" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Record protocol</tspan><tspan x="770.0" dy="25">changes and</tspan><tspan x="770.0" dy="25">recheck quality</tspan><tspan x="770.0" dy="25">and peak</tspan><tspan x="770.0" dy="25">memory.</tspan></text>
+<text x="40" y="1011" font-size="19" font-weight="700" fill="#9a3412"><tspan x="40" dy="0">Interrupted quantization</tspan></text>
+<rect x="40.0" y="1027" width="206.0" height="235" rx="10" fill="#fff7ed" stroke="#fed7aa"/>
+<text x="56.0" y="1059" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Reload the</tspan><tspan x="56.0" dy="26">source</tspan></text>
+<text x="56.0" y="1124" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Start from the</tspan><tspan x="56.0" dy="25">original local</tspan><tspan x="56.0" dy="25">safetensors</tspan><tspan x="56.0" dy="25">model.</tspan></text>
+<path d="M251.0 1144.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="1027" width="206.0" height="235" rx="10" fill="#fff7ed" stroke="#fed7aa"/>
+<text x="294.0" y="1059" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Verify resume</tspan><tspan x="294.0" dy="26">identity</tspan></text>
+<text x="294.0" y="1124" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Match source,</tspan><tspan x="294.0" dy="25">config,</tspan><tspan x="294.0" dy="25">calibration,</tspan><tspan x="294.0" dy="25">packing, and</tspan><tspan x="294.0" dy="25">execution.</tspan></text>
+<path d="M489.0 1144.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="1027" width="206.0" height="235" rx="10" fill="#fff7ed" stroke="#fed7aa"/>
+<text x="532.0" y="1059" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Restore</tspan><tspan x="532.0" dy="26">committed</tspan><tspan x="532.0" dy="26">state</tspan></text>
+<text x="532.0" y="1150" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Resume a</tspan><tspan x="532.0" dy="25">supported chain</tspan><tspan x="532.0" dy="25">from its</tspan><tspan x="532.0" dy="25">durable layer</tspan><tspan x="532.0" dy="25">boundary.</tspan></text>
+<path d="M727.0 1144.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="1027" width="206.0" height="235" rx="10" fill="#fff7ed" stroke="#fed7aa"/>
+<text x="770.0" y="1059" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Finish, then</tspan><tspan x="770.0" dy="26">export</tspan></text>
+<text x="770.0" y="1124" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Save the</tspan><tspan x="770.0" dy="25">inference model</tspan><tspan x="770.0" dy="25">only after</tspan><tspan x="770.0" dy="25">normal</tspan><tspan x="770.0" dy="25">completion.</tspan></text>
+<path d="M40 1304 H960" stroke="#e2e8f0"/>
+<text x="40" y="1334" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">Lanes are independent diagnoses. Workspace budgets are not total-memory caps; an inference</tspan><tspan x="40" dy="25">export is not a resume checkpoint.</tspan></text>
+</g></svg>

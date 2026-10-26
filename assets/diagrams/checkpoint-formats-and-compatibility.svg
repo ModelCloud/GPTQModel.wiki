@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="783" viewBox="0 0 1000 783" role="img" aria-labelledby="title description">
+<title id="title">Portable artifacts and runtime layouts</title>
+<desc id="description">A format label, tensor layout and executable backend must agree. Load for inference: Read metadata. Resolve method, format, bits, grouping and model definition. Then Validate a backend. Check device, dtype, shape and dependency constraints. Then Load packed tensors. Honor layout axes, zero convention and auxiliary state. Then Initialize and run. Repack only where needed; execute compatible kernels. Save for distribution: Checkpoint-facing model. Reconstruct loaded layouts when required by the writer. Then Write tensors and config. Save packed tensors with matching quantization metadata. Then Compatible reader. The consumer must recognize both metadata and tensor layout. Loading and saving are independent concerns. Runtime repacking does not relabel a checkpoint or universally convert method families.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="781" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">Portable artifacts and runtime layouts</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">A format label, tensor layout and executable backend must agree.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Load for inference</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Read metadata</tspan></text>
+<text x="56.0" y="235" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Resolve method,</tspan><tspan x="56.0" dy="25">format, bits,</tspan><tspan x="56.0" dy="25">grouping and</tspan><tspan x="56.0" dy="25">model</tspan><tspan x="56.0" dy="25">definition.</tspan></text>
+<path d="M251.0 268.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Validate a</tspan><tspan x="294.0" dy="26">backend</tspan></text>
+<text x="294.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Check device,</tspan><tspan x="294.0" dy="25">dtype, shape</tspan><tspan x="294.0" dy="25">and dependency</tspan><tspan x="294.0" dy="25">constraints.</tspan></text>
+<path d="M489.0 268.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Load packed</tspan><tspan x="532.0" dy="26">tensors</tspan></text>
+<text x="532.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Honor layout</tspan><tspan x="532.0" dy="25">axes, zero</tspan><tspan x="532.0" dy="25">convention and</tspan><tspan x="532.0" dy="25">auxiliary</tspan><tspan x="532.0" dy="25">state.</tspan></text>
+<path d="M727.0 268.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Initialize</tspan><tspan x="770.0" dy="26">and run</tspan></text>
+<text x="770.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Repack only</tspan><tspan x="770.0" dy="25">where needed;</tspan><tspan x="770.0" dy="25">execute</tspan><tspan x="770.0" dy="25">compatible</tspan><tspan x="770.0" dy="25">kernels.</tspan></text>
+<text x="40" y="419" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Save for distribution</tspan></text>
+<rect x="40.0" y="435" width="285.3333333333333" height="184" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Checkpoint-facing</tspan><tspan x="56.0" dy="26">model</tspan></text>
+<text x="56.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Reconstruct loaded</tspan><tspan x="56.0" dy="25">layouts when required</tspan><tspan x="56.0" dy="25">by the writer.</tspan></text>
+<path d="M330.3333333333333 527.0 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="357.3333333333333" y="435" width="285.3333333333333" height="184" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="373.3333333333333" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Write tensors and</tspan><tspan x="373.3333333333333" dy="26">config</tspan></text>
+<text x="373.3333333333333" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Save packed tensors</tspan><tspan x="373.3333333333333" dy="25">with matching</tspan><tspan x="373.3333333333333" dy="25">quantization metadata.</tspan></text>
+<path d="M647.6666666666666 527.0 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="674.6666666666666" y="435" width="285.3333333333333" height="184" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="690.6666666666666" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Compatible reader</tspan></text>
+<text x="690.6666666666666" y="506" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">The consumer must</tspan><tspan x="690.6666666666666" dy="25">recognize both</tspan><tspan x="690.6666666666666" dy="25">metadata and tensor</tspan><tspan x="690.6666666666666" dy="25">layout.</tspan></text>
+<path d="M40 661 H960" stroke="#e2e8f0"/>
+<text x="40" y="691" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">Loading and saving are independent concerns. Runtime repacking does not relabel a checkpoint</tspan><tspan x="40" dy="25">or universally convert method families.</tspan></text>
+</g></svg>

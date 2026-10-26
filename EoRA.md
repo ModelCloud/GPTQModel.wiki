@@ -1,5 +1,27 @@
 # EoRA (Eigenspace Low-Rank Adapter)
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts and mathematics](#concepts-and-mathematics)
+- [Usage](#usage)
+- [Adapter configuration reference](#adapter-configuration-reference)
+- [Save, load, and correction lifecycle](#save-load-and-correction-lifecycle)
+- [Processor and package internals](#processor-and-package-internals)
+- [PEFT training and loading](#peft-training-and-loading)
+- [Repository examples and evaluation](#repository-examples-and-evaluation)
+- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 EoRA recovers part of the output error introduced by weight quantization using a low-rank correction. It measures activation statistics on calibration data, factors the difference between the original and dequantized weights in an activation-weighted eigenspace, and saves the resulting factors as a LoRA-compatible adapter.
@@ -10,39 +32,57 @@ The quantized base and the adapter remain separate at inference. EoRA does not c
 
 This page documents source revision [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). The remote-loading restrictions and PEFT integration notes below apply to that revision.
 
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Fit a correction without changing the packed base. Activation-weighted factorization produces a separate low-rank adapter.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/eora.svg)
+
+**Reading the diagram:** Generation requires calibration and matching original weights. The post-hoc API is limited to the GPTQ TorchLinear path. Training-free does not mean calibration-free or merged weights.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Training-free adapter generation:** Capture activation stats → Weight the residual → Factor low-rank A and B → Save a separate adapter.
+- **Adapter-aware inference:** Load the quantized base → Load matching factors → Add the low-rank output.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/eora.svg)
+<!-- workflow:end -->
+
 ## Concepts and mathematics
 
 ### The correction being approximated
 
-For a linear layer with weight \(W\in\mathbb{R}^{d_{out}\times d_{in}}\), let \(W_q\) be the dequantized packed weight and \(\Delta=W-W_q\). EoRA constructs
+For a linear layer with weight $W\in\mathbb{R}^{d_{out}\times d_{in}}$, let $W_q$ be the dequantized packed weight and $\Delta=W-W_q$. EoRA constructs
 
-\[
+```math
 B\in\mathbb{R}^{d_{out}\times r},\qquad
 A\in\mathbb{R}^{r\times d_{in}}
-\]
+```
 
-so that \(BA\) approximates the important part of \(\Delta\) for the observed activations. For row-vector input \(X\), inference is conceptually
+so that $BA$ approximates the important part of $\Delta$ for the observed activations. For row-vector input $X$, inference is conceptually
 
-\[
+```math
 Y=XW_q^T+(XA^T)B^T+b.
-\]
+```
 
-Ordinary truncated SVD of \(\Delta\) minimizes an unweighted weight-space error. EoRA instead scales the residual by an eigenspace transform derived from calibration inputs, emphasizing directions that those inputs exercise.
+Ordinary truncated SVD of $\Delta$ minimizes an unweighted weight-space error. EoRA instead scales the residual by an eigenspace transform derived from calibration inputs, emphasizing directions that those inputs exercise.
 
 ### Activation-statistic accumulation
 
 `eora_process_input` receives the forward-hook input tuple. It takes `input[0]`, converts it to FP32, promotes a two-dimensional input to a batch of one, and computes:
 
-\[
+```math
 C_t=\frac{1}{N}\sum_{b=1}^{B_t}X_b^TX_b,
 \qquad s_t=\frac{N}{N+B_t}.
-\]
+```
 
-Here \(N\) is the processor's **number of calibration batches** (`len(calibration_dataset)` after preparation), not the number of tokens. There is no sequence-length normalization in this helper. The processor accumulates with the recurrence
+Here $N$ is the processor's **number of calibration batches** (`len(calibration_dataset)` after preparation), not the number of tokens. There is no sequence-length normalization in this helper. The processor accumulates with the recurrence
 
-\[
+```math
 T_t=s_tT_{t-1}+C_t.
-\]
+```
 
 This is the implementation's weighted accumulation, not a claim that the stored matrix is the usual sample covariance centered around a mean. Inputs are not mean-centered here.
 
@@ -50,21 +90,21 @@ Accumulation stays on the originating device. Each device record stores its accu
 
 ### Eigenspace scaling, numerical rank, and SVD
 
-`eora_compute_lora` receives the FP32 weight residual and the accumulated scaling matrix \(C\):
+`eora_compute_lora` receives the FP32 weight residual and the accumulated scaling matrix $C$:
 
-1. Convert \(C\) to FP64 and compute \(C=Q\Lambda Q^T\) with `torch.linalg.eigh`.
+1. Convert $C$ to FP64 and compute $C=Q\Lambda Q^T$ with `torch.linalg.eigh`.
 2. Reject non-finite eigenvalues.
-3. Retain eigenvalues satisfying \(\lambda_i>\lambda_{max}\tau\), with
-   \(\tau=\min(1,\max(1,d_{in})\,\epsilon_{FP32})\) and \(\lambda_{max}\) clamped to at least zero.
+3. Retain eigenvalues satisfying $\lambda_i>\lambda_{max}\tau$, with
+   $\tau=\min(1,\max(1,d_{in})\,\epsilon_{FP32})$ and $\lambda_{max}$ clamped to at least zero.
 4. Set the square roots and reciprocal square roots of discarded eigenvalues to zero. Negative, zero, and numerically insignificant directions are discarded; they are not inverted or shifted to an arbitrary positive floor.
-5. Form \(S_C=Q\sqrt{\Lambda}\) and \(S_C^+=\Lambda^{-1/2}Q^T\), with discarded directions zeroed, and convert both transforms to FP32.
-6. Compute the reduced SVD of \(\Delta S_C=U\Sigma V^T\).
-7. Keep the first requested \(r\) singular components and split their singular values between the factors:
+5. Form $S_C=Q\sqrt{\Lambda}$ and $S_C^+=\Lambda^{-1/2}Q^T$, with discarded directions zeroed, and convert both transforms to FP32.
+6. Compute the reduced SVD of $\Delta S_C=U\Sigma V^T$.
+7. Keep the first requested $r$ singular components and split their singular values between the factors:
 
-\[
+```math
 B=U_r\sqrt{\Sigma_r},\qquad
 A=\sqrt{\Sigma_r}V_r^TS_C^+.
-\]
+```
 
 The returned factors are cast to the requested module dtype. Thus the eigensolve is FP64, while the scaled residual and SVD are FP32. A warning reports discarded eigenvalues and the cutoff when the calibration matrix is numerically rank deficient.
 

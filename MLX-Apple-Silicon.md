@@ -1,5 +1,31 @@
 # MLX (Apple Silicon)
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Requirements and installation](#requirements-and-installation)
+- [Concepts: method, checkpoint, runtime, and tensor layout](#concepts-method-checkpoint-runtime-and-tensor-layout)
+- [Quantize a model directly in MLX](#quantize-a-model-directly-in-mlx)
+- [Native weight-level quantization APIs](#native-weight-level-quantization-apis)
+- [Native ParoQuant path](#native-paroquant-path)
+- [Native EXL3 path](#native-exl3-path)
+- [Automatic MLX acceleration inside Torch workflows](#automatic-mlx-acceleration-inside-torch-workflows)
+- [Loading existing checkpoints for MLX inference](#loading-existing-checkpoints-for-mlx-inference)
+- [Packed layouts and exact transcoding](#packed-layouts-and-exact-transcoding)
+- [Executing MLX qlinear kernels](#executing-mlx-qlinear-kernels)
+- [Benchmarks and numerical validation](#benchmarks-and-numerical-validation)
+- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 The contracts below describe [source revision dc9421a5](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e); installed MLX-LM behavior and supported architectures can also vary by dependency version.
@@ -13,6 +39,24 @@ GPTQModel's MLX support has three separate entry points:
 | Use individual native quantization primitives | Functions in `gptqmodel/quantization/mlx_*.py` | Weight-level pseudo-quantized tensors, checkpoint payloads, optimization results, or processor bridges, depending on the function |
 
 The third row is not an extended method list for the first row. In particular, `quantize_mlx(method="exl3")`, `method="rtn"`, `method="fp8"`, `method="qqq"`, and `method="paroquant"` are not accepted by the high-level native MLX-LM factory in this source tree. The existence of a native weight primitive does not imply a complete model calibration/export interface for that method.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![MLX artifacts versus runtimes. Native model quantization and packed-checkpoint conversion are separate routes.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/mlx-apple-silicon.svg)
+
+**Reading the diagram:** Alternative routes. Failed transfer may requantize ordinary GPTQ/AWQ or reject special formats. A custom converted runtime is not automatically a stock MLX-LM reloadable export.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Native MLX-LM quantization:** Load in MLX-LM → Calibration tokens → GPTQ or supported AWQ → Save MLX-LM artifact.
+- **Packed checkpoint transfer:** Saved quantized model → Validate source state → Transcode packed state → Construct MLX runtime.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/mlx-apple-silicon.svg)
+<!-- workflow:end -->
 
 ## Requirements and installation
 
@@ -457,6 +501,8 @@ def convert_gptq_to_mlx_weights(
 The conversion wrapper in `utils/mlx.py` runs conversion under `mx.stream(mx.cpu)` while restoring the prior stream afterward. `_packed_mlx_weights` validates each supported source layer, transcodes checkpoint weights, creates the MLX-LM architecture from config, quantizes matching leaf modules, installs custom runtime wrappers, and loads transferred arrays. If packed layer names do not match the architecture's `to_quantized` modules, it returns `None` rather than pretending that the mapping succeeded.
 
 Supported conversion format values are `GPTQ`, `GPTQ_V2`, `GPTQ_P`, `GEMM`, `GEMV`, `GEMV_FAST`, `LLM_AWQ`, `MARLIN`, `BITBLAS`, `PAROQUANT`, `QQQ`, `GGUF`, `FP8`, `BITSANDBYTES`, and `EXL3`. This top-level list is broader than any one holder's bit/group contract. Nonempty dynamic configurations are also checked and currently accept dynamic bit values `2..8`, not dynamic one-bit settings.
+
+Every nonempty dynamic rule must explicitly contain `bits`: this conversion wrapper reads `config["bits"]` rather than inheriting the base value. A group-size-only rule therefore raises `KeyError` here even if it is valid for the ordinary `QuantizeConfig` path. Empty rule dictionaries skip this bit check. This is a conversion limitation, not a general dynamic-configuration requirement.
 
 | Conversion case | Behavior |
 | --- | --- |

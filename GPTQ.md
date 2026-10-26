@@ -1,5 +1,27 @@
 # GPTQ, GPTQv2, GPTAQ, and RTN
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts](#concepts)
+- [Configuration reference](#configuration-reference)
+- [Usage](#usage)
+- [Implementation internals](#implementation-internals)
+- [Looper integration](#looper-integration)
+- [Quantization protocol: algorithm versus representation](#quantization-protocol-algorithm-versus-representation)
+- [Accuracy and low-precision activations](#accuracy-and-low-precision-activations)
+- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 GPTQModel provides three related weight-quantization paths:
@@ -10,7 +32,7 @@ GPTQModel provides three related weight-quantization paths:
 | GPTAQ | `GPTQConfig(gptaq=GPTAQConfig(...))` | Required, including a native-input reference pass | GPTQ-style reconstruction plus a correction for the difference between native and replayed inputs |
 | RTN | `RTNConfig(...)` | Not required | Direct round-to-nearest weight quantization, optionally with weight-range smoothing/search; no Hessian |
 
-These are **quantization algorithms**, not inference kernels. Quantization produces rounded weights and scale/zero/group metadata; packing then encodes them for a checkpoint and runtime backend. RTN can produce a GPTQ-format checkpoint without running the GPTQ algorithm. Similarly, GPTAQ still belongs to the `METHOD.GPTQ` family.
+These are **quantization algorithms**, not inference kernels. Quantization produces rounded weights and scale/zero/group metadata; packing then encodes them for a checkpoint and runtime backend. RTN can produce a GPTQ-format checkpoint without running the GPTQ algorithm. Similarly, GPTAQ still belongs to the `METHOD.GPTQ` family. `RTNConfig` also uses `METHOD.GPTQ`; there is no `METHOD.RTN`. Its `uses_weight_only_lifecycle()` selects the calibration-free path, while the export format determines the checkpoint's method family.
 
 The name **GPTQv2** needs particular care:
 
@@ -20,21 +42,40 @@ The name **GPTQv2** needs particular care:
 
 This page describes the implementation at [source revision `dc9421a5`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). The method-specific configuration API, protocol compiler, and W4A policies below should be read in that source context. See [Installation and Quickstart](Installation-and-Quickstart) for installation and [QuantizeConfig Reference](QuantizeConfig-Reference) for the complete shared configuration surface.
 
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Three routes to rounded weights. Calibration and algorithm choice are separate from checkpoint layout.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/gptq.svg)
+
+**Reading the diagram:** Alternative paths, not consecutive stages. GPTQ/GPTAQ repeat per layer and subset; GPTQ_V2 selects zero-point storage, not GPTAQ.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **GPTQ:** Capture calibration → Build inverse factor → Round and compensate → Pack weights.
+- **GPTAQ:** Capture native inputs → Compare replayed inputs → Apply GPTAQ correction → Pack weights.
+- **RTN: no calibration:** Read module weights → Fit group ranges → Round directly → Pack compatible layout.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/gptq.svg)
+<!-- workflow:end -->
+
 ## Concepts
 
 ### From round-to-nearest to second-order reconstruction
 
 For a linear layer, let the weight matrix have shape `[out_features, in_features]`, and let calibration inputs be rows of a matrix `X` with shape `[tokens, in_features]`. The reconstruction objective compares the original and rounded layer outputs:
 
-\[
+$$
 \min_{\widehat W}\;\lVert XW^T-X\widehat W^T\rVert_F^2.
-\]
+$$
 
 For an individual output row, the quadratic error is controlled by the input Gram matrix. GPTQModel accumulates unnormalized `X.T @ X` contributions and materializes
 
-\[
+$$
 H=\frac{2}{N}\sum_b X_b^T X_b,
-\]
+$$
 
 where `N` is the accumulated activation-row/token count after the module-specific input reshape. This is the Hessian of the layerwise quadratic reconstruction objective, not a full-model loss Hessian obtained by backpropagation.
 
@@ -53,17 +94,17 @@ Practical consequences:
 
 Consequently, the variable named `Hinv` in the quantization loop is an upper-triangular **inverse factor**, not simply a dense inverse matrix. If the regularized Hessian is `Hλ`, the factor `U` satisfies:
 
-\[
+$$
 U^T U=H_\lambda^{-1}.
-\]
+$$
 
 For a working column `w`, rounded column `q`, and factor diagonal `d = U[i, i]`, the eager loop computes:
 
-\[
+$$
 e=(w-q)/d,
 \qquad
 W_{:,i:}\leftarrow W_{:,i:}-e\,U_{i,i:}.
-\]
+$$
 
 The within-block loss contribution is `(w - q).square() / d.square()`, divided by two after the block. The accumulated error matrix updates later blocks through a matrix multiplication. This is why replacing the inverse factor with an ordinary inverse would not be equivalent.
 
@@ -71,9 +112,9 @@ The within-block loss contribution is `(w - q).square() / d.square()`, divided b
 
 Damping adds a diagonal term before factorization:
 
-\[
+$$
 H_\lambda=H+\lambda\,\operatorname{mean}(\operatorname{diag}(H))I.
-\]
+$$
 
 | Name | Current meaning | GPTQ default / behavior |
 | --- | --- | --- |

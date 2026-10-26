@@ -1,10 +1,59 @@
 # Looper Processors
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts: solve, replay, pack, finalize](#concepts-solve-replay-pack-finalize)
+- [Processor selection](#processor-selection)
+- [`LoopProcessor` base contract](#loopprocessor-base-contract)
+- [Processor input/output reference](#processor-inputoutput-reference)
+- [`GPTQProcessor`](#gptqprocessor)
+- [`AWQProcessor`](#awqprocessor)
+- [`QQQProcessor`](#qqqprocessor)
+- [`VPTQProcessor`](#vptqprocessor)
+- [`ParoQuantProcessor`](#paroquantprocessor)
+- [`EXL3Processor`](#exl3processor)
+- [`EoraProcessor`](#eoraprocessor)
+- [`NativeProcessor`](#nativeprocessor)
+- [`DequantizeProcessor`](#dequantizeprocessor)
+- [`WeightOnlyProcessor`](#weightonlyprocessor)
+- [`ModulePreProcessor`](#modulepreprocessor)
+- [Continuation, finalizer errors, and extension boundaries](#continuation-finalizer-errors-and-extension-boundaries)
+- [Developer guidance and pitfalls](#developer-guidance-and-pitfalls)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 Processors implement the algorithm-specific part of quantization: calibration hooks, statistics or activation capture, numerical conversion, reconstruction for sequential replay, packed-module installation, and adapter generation. The looper owns scheduling; the processor owns the work and state that scheduling invokes.
 
 This reference covers every direct `LoopProcessor` subclass in `gptqmodel/looper/` at source revision [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e), including the planning-only `ModulePreProcessor`. For the full call graph, stages, device pools, offload policy, and resume transactions, read [Quantization Lifecycle](Quantization-Lifecycle).
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Repeat layers and subsets. ModuleLooper schedules work while each processor defines its operations.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/looper-processors.svg)
+
+**Reading the diagram:** These are nested scopes, not consecutive lanes: repeat subsets inside each processor and layer. Native capture merges subsets; processor flags can skip capture or replay.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Outer scope: each layer:** Stage layer → Run processor subsets → Propagate outputs → Finalize layer work.
+- **Inner scope: each subset:** Preprocess targets → Capture if required → Process targets → Replay if required.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/looper-processors.svg)
+<!-- workflow:end -->
 
 ## Concepts: solve, replay, pack, finalize
 
@@ -32,7 +81,7 @@ Selection is implemented in `BaseQModel._quantize_with_calibration()`, not in a 
 | `METHOD.QQQ` | `QQQProcessor` | Optional source preprocessor and EoRA |
 | `METHOD.VPTQ` | `VPTQProcessor` | Optional source preprocessor and EoRA |
 | `METHOD.PARO` | `ParoQuantProcessor` | Optional source preprocessor and EoRA |
-| `METHOD.EXL3` | `EXL3Processor` | Optional source preprocessor; adapter/EoRA, GPTAQ, and FOEM rejected |
+| `METHOD.EXL3` | `EXL3Processor` | Public `EXL3Config` has no `preprocessors`, `smoother`, or `smooth` constructor fields; adapter/EoRA, GPTAQ, and FOEM rejected |
 | `qcfg.preprocessors` nonempty | No change to primary method | `ModulePreProcessor` before the primary processor |
 | `qcfg.gptaq is not None` | Numerical task chosen inside `GPTQProcessor` on the GPTQ branch | `NativeProcessor` inserted at the beginning |
 | `qcfg.foem is not None` and `qcfg.foem.alpha > 0` | FOEM task chosen inside `GPTQProcessor` on the GPTQ branch | `NativeProcessor` inserted at the beginning |
@@ -103,7 +152,7 @@ class ExecutionConfig:
 | --- | --- |
 | `require_fwd` | Needs activation forward/capture; false permits a quantization-only subset pass |
 | `fwd_replay_after_process` | Authoritative next-layer outputs come from a replay after processing, not the pre-solve subset forward |
-| `fwd_all_modules_in_single_pass` | Combines module capture instead of repeating one forward per calculation subset |
+| `fwd_all_modules_in_single_pass` | Merges a layer's capture subsets; cached batches are still forwarded individually |
 | `subset_forward_early_stop` | Allows capture to stop once the last required subset hook fires |
 | `enable_activation_capture` | Enables capture-only module/hook participation, including model-tree capture markers |
 | `capture_layer_forward_context` | Preserves pristine layer inputs/kwargs/outputs for a processor that needs them despite later replay |
@@ -328,7 +377,7 @@ If EoRA is the first processor, missing calibration is rejected; as a later proc
 
 Source: `gptqmodel/looper/native_processor.py`.
 
-Native capture preserves pristine per-module inputs for GPTAQ or positive-alpha FOEM. It uses one combined forward pass (`fwd_all_modules_in_single_pass=True`) and no replay-after-process. Each `preprocess()` allocates a list, and the hook detaches `inp[0]` and stages it according to the GPTAQ/FOEM device:
+Native capture preserves pristine per-module inputs for GPTAQ or positive-alpha FOEM. It combines a layer's subsets into one capture plan (`fwd_all_modules_in_single_pass=True`) and forwards each cached calibration batch through it, with no replay-after-process. The flag does not collapse the dataset or all model layers into a single forward. Each `preprocess()` allocates a list, and the hook detaches `inp[0]` and stages it according to the GPTAQ/FOEM device:
 
 | Device setting | Capture destination |
 | --- | --- |

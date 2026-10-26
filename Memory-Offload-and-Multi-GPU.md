@@ -1,10 +1,49 @@
 # Memory, Offload, and Multi-GPU
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts: what occupies memory](#concepts-what-occupies-memory)
+- [Configuration reference](#configuration-reference)
+- [Usage examples](#usage-examples)
+- [Implementation internals](#implementation-internals)
+- [Pitfalls and operational checks](#pitfalls-and-operational-checks)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 GPTQModel has several independent memory and placement controls: quantization calculation pools, calibration-cache placement, optional forward data parallelism, lazy checkpoint materialization, and completed-module disk offload. These controls solve different problems. Merely exposing more GPUs does not enable parallel quantization, and inference `device_map="auto"` is not the quantization pool scheduler.
 
 This page describes commit [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Device availability, model-definition strategy support, quantization method, Python threading mode, host RAM, and disk bandwidth affect the actual execution path.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Separate memory and device controls. Memory controls govern separate parts of the quantization workload.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/memory-offload-and-multi-gpu.svg)
+
+**Reading the diagram:** The lanes are independent concerns, not consecutive stages. Cache storage is calibration-only; lazy loading and disk offload are conditional. Pools do not enable tensor parallelism.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Source weights: lazy path:** Index checkpoint shards → Read requested tensors → Materialize active work.
+- **Calibration cache:** Capture input batches → Choose cache storage → Replay cached batches.
+- **Compute placement:** Find eligible devices → Resolve device pools → Place module groups.
+- **Completed-module offload:** Finalize module → Write eligible payload → Release tensor storage.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/memory-offload-and-multi-gpu.svg)
+<!-- workflow:end -->
 
 ## Concepts: what occupies memory
 
@@ -58,9 +97,11 @@ The dense pool owns qkv, z, output projections, norms, router, shared expert, an
 
 The looper starts from devices selected for the configured quantization device/family, applies `compute_device_filter` when supplied, then applies method restrictions and resolves the dense/expert subset lists. ParoQuant's method restriction forces single-device quantization to avoid multi-GPU synchronization issues; supplying several pool devices cannot override that method restriction.
 
-`_resolve_strategy_device_pool()` implements these rules:
+Public configuration normalizes `dense_vram_strategy_devices` and `moe_vram_strategy_devices` with `_normalize_strategy_devices()`: `None` keeps automatic selection, but an explicitly empty list raises `ValueError`. Use `None`, not `[]`, to request the default pool.
 
-1. An omitted or empty configured list returns the available compute pool.
+The lower-level `_resolve_strategy_device_pool()` then implements these rules:
+
+1. `None` returns the available compute pool. The helper also accepts an empty list internally, but public configuration rejects it before this point.
 2. Each explicit device is normalized and must match an eligible available device.
 3. Duplicate entries are removed while preserving their first occurrence.
 4. Unsupported values or entries outside the available pool raise `ValueError`.
@@ -208,7 +249,7 @@ Pool concurrency does not make model mutation thread-safe by itself. Offload and
 
 It stores a checkpoint tensor map and materializes requested submodules from the relevant safetensors shards. Local pickle checkpoints with `.bin`, `.pt`, `.pth`, or `.ckpt` extensions can be converted once to temporary safetensors. This avoids repeatedly loading the whole dense checkpoint just to populate a small active subtree; conversion can still require substantial host memory and scratch disk.
 
-`maybe_create()` returns `None` when the source is not an existing local directory or setup fails; failure is logged at debug level and allows the loader's fallback path. Lazy loading must therefore be observed, not assumed from the offload flag alone. The object declares `supports_reload=False` and `is_lazy_checkpoint_source=True`.
+`maybe_create()` returns `None` when the source is not an existing local directory or setup fails; construction failures are logged at debug level. In the offload-enabled source loader, a missing lazy source after shell construction raises `RuntimeError` rather than triggering an eager-load fallback. The separate direct-CPU fallback applies to recognized failures while building the meta shell; MiMo mixed sources reject that fallback. Lazy loading must therefore be observed, not assumed from the offload flag alone. The object declares `supports_reload=False` and `is_lazy_checkpoint_source=True`.
 
 ```python
 def materialize_submodule(

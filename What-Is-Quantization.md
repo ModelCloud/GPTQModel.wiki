@@ -1,5 +1,24 @@
 # What is Quantization?
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts](#concepts)
+- [Usage and configuration examples](#usage-and-configuration-examples)
+- [Method, format, and backend are three different axes](#method-format-and-backend-are-three-different-axes)
+- [Implementation internals](#implementation-internals)
+- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 Quantization represents numerical values with a smaller set of possible values than the original floating-point representation. For an LLM, the most common starting point is to replace FP16/BF16 linear-layer weights with low-bit integer codes plus the metadata needed to reconstruct their approximate values. The model still performs the same language-modeling task; the numerical representation and the implementation of some operations change.
@@ -21,6 +40,25 @@ The principal benefits are reduced weight storage and reduced memory traffic. Ha
 | Preserve quality at lower cost | Calibration and error compensation can limit degradation | Numerically identical logits or unchanged task accuracy |
 
 Ignoring metadata, `N` weights at `b` bits require `N * b / 8` bytes. Reducing a weight tensor from 16 to 4 bits gives a theoretical 4× reduction for that tensor. Scales, zero points, indices, codebooks, padding, biases, and unquantized tensors add storage. Runtime memory additionally includes activations, KV cache, working buffers, and allocator overhead. Quantization itself can require substantially more memory than inference because the source weights and calibration intermediates must be processed.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Storage and arithmetic are separate. Low-bit weight storage does not determine activation precision.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/what-is-quantization.svg)
+
+**Reading the diagram:** Weight representation is an independent concern; the two activation lanes are alternatives, not sequential stages.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Weight representation:** Dense weights → Quantization method → Compact model state.
+- **Typical GPTQ or AWQ:** Floating-point inputs → Packed-weight compute → Floating-point outputs.
+- **Explicit GPTQ W4A policy:** Floating-point inputs → Low-bit operands → Specialized compute.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/what-is-quantization.svg)
+<!-- workflow:end -->
 
 ## Concepts
 
@@ -94,19 +132,19 @@ NF4 and BitsAndBytes FP4 are additional 4-bit representations. Do not treat NF4,
 
 For a conventional unsigned `b`-bit affine integer representation, let `q` be the stored code, `s > 0` the scale, and `z` the zero point. A simple quantize/dequantize pair is:
 
-\[
+```math
 q=\operatorname{clip}(\operatorname{round}(w/s)+z,0,2^b-1),
 \qquad \hat w=s(q-z).
-\]
+```
 
-The reconstructed weight \(\hat w\) is approximate because rounding discards information and clipping discards out-of-range magnitude. The zero point is the integer code representing real zero; it is not the minimum real value. For example, with `s=0.1`, `z=8`, and stored code `q=11`, the reconstructed value is `0.3`.
+The reconstructed weight is approximate because rounding discards information and clipping discards out-of-range magnitude. The zero point is the integer code representing real zero; it is not the minimum real value. For example, with `s=0.1`, `z=8`, and stored code `q=11`, the reconstructed value is `0.3`.
 
 This is the unsigned path in `gptqmodel/quantization/quantizer.py`. Some methods use a signed formulation, for which the code is clamped around zero and dequantization is simply `s * q`. FP4/FP8 encodings and vector codebooks use different decoding rules; the affine formula is not a universal decoder.
 
 | Scheme | How the range is chosen | Zero-point consequence |
 | --- | --- | --- |
-| Symmetric | Positive and negative magnitudes share a range policy, subject to the representable code grid | The signed formulation can use zero point 0; unsigned storage can use a fixed midpoint. In GPTQ's ordinary unsigned path, the midpoint is \((\mathrm{maxq}+1)/2\), so 4-bit symmetric weights use zero point 8, not 0. The range finder mirrors the negative bound only when negative values are present. |
-| Asymmetric | Positive and negative bounds can differ | The affine zero point is chosen from the observed range, typically rounded from \(-w_{\min}/s\). It must be applied correctly during decoding. |
+| Symmetric | Positive and negative magnitudes share a range policy, subject to the representable code grid | The signed formulation can use zero point 0; unsigned storage can use a fixed midpoint. In GPTQ's ordinary unsigned path, the midpoint is `(maxq + 1) / 2`, so 4-bit symmetric weights use zero point 8, not 0. The range finder mirrors the negative bound only when negative values are present. |
+| Asymmetric | Positive and negative bounds can differ | The affine zero point is chosen from the observed range, typically rounded from `-w_min / s`. It must be applied correctly during decoding. |
 
 In GPTQModel, `sym=True` requests symmetric quantization; `sym=False` requests asymmetric quantization where the method/backend supports it. The checkpoint parser treats the legacy `zero_point` flag as the negation of `sym`. That flag means “enable an asymmetric zero point,” not “this is the numeric zero-point value.”
 
@@ -162,10 +200,17 @@ The default `model.quantize()` batch size is 1; batch size changes memory/speed,
 
 | Measure | Definition or interpretation | What it answers |
 | --- | --- | --- |
-| Weight MSE | \(\frac{1}{N}\sum_i(w_i-\hat w_i)^2\) | How close reconstructed values are to the originals in a local squared-error sense |
+| Weight MSE | Mean squared difference between original and reconstructed weights | How close reconstructed values are to the originals in a local squared-error sense |
 | Output/reconstruction error | Compare a module's output before and after quantization on fixed inputs | How local weight error affects the operation, including activation distribution |
-| Perplexity | \(\exp(-\frac{1}{T}\sum_t\log p(x_t\mid x_{<t}))\) under a specified tokenization and evaluation protocol | How well a language model predicts held-out tokens; lower is better under the same protocol |
+| Perplexity | Exponentiated average negative log likelihood under a specified tokenization and evaluation protocol | How well a language model predicts held-out tokens; lower is better under the same protocol |
 | Task metrics | Accuracy or another task-specific score | Whether the compressed model still performs the target workload |
+
+For `N` weights and `T` evaluated tokens, the two scalar metrics above are:
+
+```math
+\operatorname{MSE}=\frac{1}{N}\sum_i(w_i-\hat w_i)^2,
+\qquad \operatorname{PPL}=\exp\left(-\frac{1}{T}\sum_t\log p(x_t\mid x_{<t})\right).
+```
 
 These are general metric definitions, not promises that a particular `quantize()` log field is perplexity or ordinary MSE. In particular, GPTQModel's `mse` configuration controls shrink-grid search. A number such as `mse=2.4` is a legacy shorthand for `MSEConfig(norm=2.4)` and minimizes an absolute-error power objective, not ordinary squared error. `MSEConfig.norm` defaults to `0.0`, disabling that shrink-grid search. It does not disable GPTQ's entire error-compensation algorithm.
 
@@ -271,11 +316,11 @@ A GPTQ-format checkpoint can run through Marlin without being saved in legacy Ma
 
 ### Packed integers are containers, not expanded weights
 
-For 4-bit codes \(q_0,\ldots,q_7\) in `[0, 15]`, a 32-bit word can hold eight codes:
+For eight 4-bit codes `q0` through `q7`, each in `[0, 15]`, a 32-bit word can hold all eight codes:
 
-\[
+```math
 p=\bigvee_{i=0}^{7}(q_i\ll4i),\qquad q_i=(p\gg4i)\mathbin{\&}15.
-\]
+```
 
 The implementation must mask after shifting, including when the container is a signed INT32 tensor. The sign of the container is not the signedness of each 4-bit code. Packing eight codes into an INT32 word does not turn the weights into 32-bit-precision values.
 

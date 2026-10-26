@@ -1,10 +1,58 @@
 # Troubleshooting and FAQ
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [First checks](#first-checks)
+- [Environment-variable reference](#environment-variable-reference)
+- [Kernel build failures](#kernel-build-failures)
+- [Marlin and BitBLAS](#marlin-and-bitblas)
+- [Why does no backend support my checkpoint?](#why-does-no-backend-support-my-checkpoint)
+- [CUDA OOM during quantization](#cuda-oom-during-quantization)
+- [Device selection problems](#device-selection-problems)
+- [`trust_remote_code` and Hugging Face loading](#trust_remote_code-and-hugging-face-loading)
+- [Transformers, Optimum and engine version conflicts](#transformers-optimum-and-engine-version-conflicts)
+- [Unknown or ignored quantization-config fields](#unknown-or-ignored-quantization-config-fields)
+- [Checkpoint resume and interruption recovery](#checkpoint-resume-and-interruption-recovery)
+- [Where do logs go?](#where-do-logs-go)
+- [Quality, tokenizer and evaluation issues](#quality-tokenizer-and-evaluation-issues)
+- [Reporting a useful bug](#reporting-a-useful-bug)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
 This page is verified against source revision [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e), which declares GPTQModel `7.7.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Diagnose the failing boundary. Follow the lane matching the failure before changing data or metadata.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/troubleshooting-and-faq.svg)
+
+**Reading the diagram:** Lanes are independent diagnoses. Workspace budgets are not total-memory caps; an inference export is not a resume checkpoint.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Import or JIT failure:** Record the environment → Identify the extension → Fix the first failure → Retry the affected path.
+- **Kernel selection failure:** Read saved metadata → Resolve the device → Check kernel contracts → Choose a valid backend.
+- **Quantization OOM:** Locate the stage → Inspect live memory → Bound relevant work → Retry and validate.
+- **Interrupted quantization:** Reload the source → Verify resume identity → Restore committed state → Finish, then export.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/troubleshooting-and-faq.svg)
+<!-- workflow:end -->
 
 ## First checks
 
@@ -560,7 +608,7 @@ Do not save a final model from the stop handler. Reload the original model and r
 
 ### Current support and identity restrictions
 
-`looper/gptq_checkpoint.py` supports model types `llama` and `qwen3_moe` and exact processor chains: GPTQ, AWQ, QQQ, ParoQuant (with optional EoRA), weight-only, and EXL3's own processor. A method enum alone does not guarantee that its chosen processor chain has a continuation adapter.
+`looper/gptq_checkpoint.py` supports model types `llama` and `qwen3_moe` and exact processor chains: GPTQ, AWQ, QQQ, or ParoQuant, each alone or followed by EoRA; weight-only alone; and EXL3's own processor alone. A method enum alone does not guarantee that its chosen processor chain has a continuation adapter.
 
 Checkpointing requires:
 
@@ -649,7 +697,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/main/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`

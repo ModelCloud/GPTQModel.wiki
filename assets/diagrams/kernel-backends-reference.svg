@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1079" viewBox="0 0 1000 1079" role="img" aria-labelledby="title description">
+<title id="title">Packed-layer state lifecycle</title>
+<desc id="description">Raw packing, repacking, and state changes have different initialization needs. Raw packing: Quantizer outputs. Original layer, scales, zeros, and method-specific metadata Then hf_pack_layer. Encode into a compatible raw-packing kernel module Then Initialize if required. post_init may need scratch or other runtime arguments Then Layer forward. Execute with the kernel&#x27;s packed runtime representation Existing packed source: Checkpoint-layout layer. Preserve source codes, zero conventions, and scale layout Then hf_repack_layer. Use a supported repack hook or compatible tensor transfer Then Initialize target. post_init defaults on; defer it when scratch is needed Then Layer forward. Execute the target kernel without relabeling the checkpoint Changed packed state: State changes. Weights mutate, a state dict loads, or placement changes Then Invalidate owned state. Use the owning class&#x27;s cache and handle invalidation rules Then Reinitialize as needed. Rebuild required packed ABI state from current weights Then Next forward. Consume current packed weights, not stale cached state Independent entry routes. Initialization is kernel-specific; scratch is not universal. Dense or expanded weight caches may not survive their consuming operation.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="1077" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">Packed-layer state lifecycle</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">Raw packing, repacking, and state changes have different initialization needs.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Raw packing</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Quantizer</tspan><tspan x="56.0" dy="26">outputs</tspan></text>
+<text x="56.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Original layer,</tspan><tspan x="56.0" dy="25">scales, zeros,</tspan><tspan x="56.0" dy="25">and</tspan><tspan x="56.0" dy="25">method-specific</tspan><tspan x="56.0" dy="25">metadata</tspan></text>
+<path d="M251.0 268.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">hf_pack_layer</tspan></text>
+<text x="294.0" y="235" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Encode into a</tspan><tspan x="294.0" dy="25">compatible</tspan><tspan x="294.0" dy="25">raw-packing</tspan><tspan x="294.0" dy="25">kernel module</tspan></text>
+<path d="M489.0 268.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Initialize if</tspan><tspan x="532.0" dy="26">required</tspan></text>
+<text x="532.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">post_init may</tspan><tspan x="532.0" dy="25">need scratch or</tspan><tspan x="532.0" dy="25">other runtime</tspan><tspan x="532.0" dy="25">arguments</tspan></text>
+<path d="M727.0 268.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="209" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Layer forward</tspan></text>
+<text x="770.0" y="235" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Execute with</tspan><tspan x="770.0" dy="25">the kernel&#x27;s</tspan><tspan x="770.0" dy="25">packed runtime</tspan><tspan x="770.0" dy="25">representation</tspan></text>
+<text x="40" y="419" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Existing packed source</tspan></text>
+<rect x="40.0" y="435" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Checkpoint-la</tspan><tspan x="56.0" dy="26">yout layer</tspan></text>
+<text x="56.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Preserve source</tspan><tspan x="56.0" dy="25">codes, zero</tspan><tspan x="56.0" dy="25">conventions,</tspan><tspan x="56.0" dy="25">and scale</tspan><tspan x="56.0" dy="25">layout</tspan></text>
+<path d="M251.0 539.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="435" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="294.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">hf_repack_lay</tspan><tspan x="294.0" dy="26">er</tspan></text>
+<text x="294.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Use a supported</tspan><tspan x="294.0" dy="25">repack hook or</tspan><tspan x="294.0" dy="25">compatible</tspan><tspan x="294.0" dy="25">tensor transfer</tspan></text>
+<path d="M489.0 539.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="435" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="532.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Initialize</tspan><tspan x="532.0" dy="26">target</tspan></text>
+<text x="532.0" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">post_init</tspan><tspan x="532.0" dy="25">defaults on;</tspan><tspan x="532.0" dy="25">defer it when</tspan><tspan x="532.0" dy="25">scratch is</tspan><tspan x="532.0" dy="25">needed</tspan></text>
+<path d="M727.0 539.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="435" width="206.0" height="209" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="770.0" y="467" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Layer forward</tspan></text>
+<text x="770.0" y="506" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Execute the</tspan><tspan x="770.0" dy="25">target kernel</tspan><tspan x="770.0" dy="25">without</tspan><tspan x="770.0" dy="25">relabeling the</tspan><tspan x="770.0" dy="25">checkpoint</tspan></text>
+<text x="40" y="690" font-size="19" font-weight="700" fill="#7e22ce"><tspan x="40" dy="0">Changed packed state</tspan></text>
+<rect x="40.0" y="706" width="206.0" height="209" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="56.0" y="738" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">State changes</tspan></text>
+<text x="56.0" y="777" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Weights mutate,</tspan><tspan x="56.0" dy="25">a state dict</tspan><tspan x="56.0" dy="25">loads, or</tspan><tspan x="56.0" dy="25">placement</tspan><tspan x="56.0" dy="25">changes</tspan></text>
+<path d="M251.0 810.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="706" width="206.0" height="209" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="294.0" y="738" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Invalidate</tspan><tspan x="294.0" dy="26">owned state</tspan></text>
+<text x="294.0" y="803" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Use the owning</tspan><tspan x="294.0" dy="25">class&#x27;s cache</tspan><tspan x="294.0" dy="25">and handle</tspan><tspan x="294.0" dy="25">invalidation</tspan><tspan x="294.0" dy="25">rules</tspan></text>
+<path d="M489.0 810.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="706" width="206.0" height="209" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="532.0" y="738" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Reinitialize</tspan><tspan x="532.0" dy="26">as needed</tspan></text>
+<text x="532.0" y="803" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Rebuild</tspan><tspan x="532.0" dy="25">required packed</tspan><tspan x="532.0" dy="25">ABI state from</tspan><tspan x="532.0" dy="25">current weights</tspan></text>
+<path d="M727.0 810.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="706" width="206.0" height="209" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="770.0" y="738" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Next forward</tspan></text>
+<text x="770.0" y="777" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Consume current</tspan><tspan x="770.0" dy="25">packed weights,</tspan><tspan x="770.0" dy="25">not stale</tspan><tspan x="770.0" dy="25">cached state</tspan></text>
+<path d="M40 957 H960" stroke="#e2e8f0"/>
+<text x="40" y="987" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">Independent entry routes. Initialization is kernel-specific; scratch is not universal. Dense</tspan><tspan x="40" dy="25">or expanded weight caches may not survive their consuming operation.</tspan></text>
+</g></svg>

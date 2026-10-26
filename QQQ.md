@@ -1,8 +1,27 @@
 # QQQ
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts](#concepts)
+- [Usage and configuration](#usage-and-configuration)
+- [Rotation and QQQ](#rotation-and-qqq)
+- [Implementation internals](#implementation-internals)
+- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
-QQQ is a calibration-based, 4-bit weight quantization method with dynamically quantized 8-bit activations at inference. The project cites **QQQ: Quality Quattuor-Bit Quantization for Large Language Models** ([paper](https://arxiv.org/abs/2406.09904), [reference implementation](https://github.com/HandH1998/QQQ)). GPTQModel supplies its own quantizer, looper processor, packed checkpoint format, CUDA/ROCm runtime, portable Torch runtime, and Apple-silicon paths.
+QQQ is a calibration-based, 4-bit weight quantization method with dynamically quantized 8-bit activations at inference. The project cites **QQQ: Quality Quattuor-Bit Quantization for Large Language Models** ([paper](https://arxiv.org/abs/2406.09904), [reference implementation](https://github.com/HandH1998/QQQ)). GPTQModel supplies its own quantizer, looper processor, packed checkpoint format, native GPU runtime, portable Torch runtime, and Apple-silicon paths. Native device declarations and actual extension requirements are distinguished in the backend reference below.
 
 QQQ's quality optimization uses activation statistics and a quadratic, Hessian-weighted error model. It is not simply a different name for ordinary GPTQ INT4 storage: the packed weights, scale hierarchy, and INT8 activation arithmetic have their own contract.
 
@@ -17,6 +36,24 @@ QQQ's quality optimization uses activation statistics and a quadratic, Hessian-w
 | `BACKEND.MLX` | `"mlx"` | Packed-weight transfer and MLX inference, subject to MLX compatibility checks |
 
 For the surrounding model lifecycle, see [Quantization Lifecycle](Quantization-Lifecycle). For ordinary GPTQ checkpoints, see [GPTQ](GPTQ).
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Calibrated W4 weights and dynamic A8 execution. Weight preparation and native inference have different responsibilities.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/qqq.svg)
+
+**Reading the diagram:** Independent preparation and execution concerns; neither uses model rotation. QQQ_TORCH and MLX have separate execution paths.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Weight preparation:** Collect Gram statistics → Damp and factor → Quantize 4-bit weights → Pack QQQ state.
+- **Native QQQ forward:** Use FP16 working input → Quantize rows to INT8 → Run packed W4A8 GEMM → Restore output contract.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/qqq.svg)
+<!-- workflow:end -->
 
 ## Concepts
 
@@ -271,7 +308,7 @@ Grouped packing requires `s_extra`; whole-row packing does not. Both runtimes co
 
 Both classes declare input/output widths divisible by 64 and use the inherited QQQ pairwise tile validation: at least one of `(64, 256)`, `(128, 128)`, `(128, 64)`, `(64, 128)` must divide `(K, N)`. A width pair that is merely divisible by 64 may therefore still be rejected. Grouped packing must also fit contiguous 128-column groups.
 
-For NVIDIA devices, `QQQLinear.validate_device()` requires compute capability **at least 8.0**. `QQQTorchLinear` inherits that method too; portable CUDA selection does not bypass the capability check. ROCm bypasses this NVIDIA check; availability there still depends on the installed PyTorch/extension toolchain, not on NVIDIA `sm_*` numbers.
+For NVIDIA devices, `QQQLinear.validate_device()` requires compute capability **at least 8.0**. `QQQTorchLinear` inherits that method too; portable CUDA selection does not bypass the capability check. ROCm bypasses this NVIDIA check, but passing device validation is not proof that the native QQQ kernel can build or execute there. Its source contains CUDA-specific headers and inline PTX, including `cp.async`. Treat native ROCm support as unverified rather than inferring it from `SUPPORTS_DEVICES`; `QQQ_TORCH` avoids the QQQ GPU extension, subject to its own operation and shape checks.
 
 The Torch forward path tries these routes in order:
 
@@ -283,7 +320,7 @@ Only a packed INT4 CPU representation and unpermuted scale metadata are cached. 
 
 ### Native extension: `utils/qqq.py`
 
-`TorchOpsJitExtension` registers extension `gptqmodel_qqq_ops`, namespace `gptqmodel_qqq`, required operation `qqq_gemm`, and the sources `gptqmodel_ext/qqq/qqq.cpp` and `qqq_gemm.cu`. Its CUDA include resolver explicitly checks for `cusparse.h`.
+`TorchOpsJitExtension` registers extension `gptqmodel_qqq_ops`, namespace `gptqmodel_qqq`, required operation `qqq_gemm`, and the sources `gptqmodel_ext/qqq/qqq.cpp` and `qqq_gemm.cu`. Its CUDA include resolver explicitly checks for `cusparse.h`. `requires_cuda=True` checks Torch's CUDA-facing availability API, not the GPU vendor; the shared loader's ROCm handling does not by itself establish portability of these native kernels.
 
 ```python
 def clear_qqq_extension_cache() -> None:

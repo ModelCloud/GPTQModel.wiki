@@ -1,10 +1,53 @@
 # Evaluation
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Choose the appropriate measurement](#choose-the-appropriate-measurement)
+- [Dependencies, devices, and reproducibility](#dependencies-devices-and-reproducibility)
+- [Evalution: the current benchmark path](#evalution-the-current-benchmark-path)
+- [Perplexity and compact quality comparisons](#perplexity-and-compact-quality-comparisons)
+- [Data preparation helpers: `utils/data.py`](#data-preparation-helpers-utilsdatapy)
+- [Calibration normalization: `utils/calibration.py`](#calibration-normalization-utilscalibrationpy)
+- [Standalone MMLU-Pro utility](#standalone-mmlu-pro-utility)
+- [lm-eval compatibility and migration](#lm-eval-compatibility-and-migration)
+- [How maintainers validate quantization accuracy](#how-maintainers-validate-quantization-accuracy)
+- [W4A GSM8K evidence: what the artifact does and does not prove](#w4a-gsm8k-evidence-what-the-artifact-does-and-does-not-prove)
+- [Pitfalls and troubleshooting](#pitfalls-and-troubleshooting)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 Quantization quality needs more than a successful load or plausible generated sentence. GPTQModel's current model-test evaluation delegates benchmark execution to [Evalution](https://github.com/ModelCloud/Evalution), while repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
 
 This page documents source revision [`dc9421a5`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Task scores versus perplexity. These answer different quality questions and need matched protocols.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/evaluation.svg)
+
+**Reading the diagram:** Independent measurements. CLI JSON contains aggregated metrics, not RunResult; disjoint windows omit cross-window transitions.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Evalution task scoring:** Fix the protocol → Build the session → Score each task → Close and report.
+- **Compact perplexity:** Tokenize held-out text → Slice disjoint windows → Sum next-token loss → Compute perplexity.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/evaluation.svg)
+<!-- workflow:end -->
 
 ## Choose the appropriate measurement
 
@@ -179,6 +222,7 @@ Run from the checkout with its imports available:
 
 ```shell
 PYTHONPATH=. python scripts/eval_model.py --list-tasks
+mkdir -p results
 PYTHONPATH=. python scripts/eval_model.py \
   --model /path/to/quantized-checkpoint \
   --tasks arc_challenge \
@@ -201,6 +245,8 @@ PYTHONPATH=. python scripts/eval_model.py \
 | `--trust-remote-code` | Opt-in boolean. |
 | `--output` | `evalution_results.json`; `-` disables saving. |
 | `--table-format` | `github`. |
+
+The CLI does not create output parent directories; the example creates `results/` first. In contrast, the Python helper creates parent directories when writing a `.json` `output_path`.
 
 The script loads a `BaseQModel` first, then evaluates selected tasks and prints metrics. Unlike direct `evaluate(..., output_path="results.json")`, this CLI saves **aggregated task metrics only**, not the complete Evalution `RunResult` with per-row samples and execution metadata. Use the Python helper or Evalution directly when those records are required. The CLI evaluates its live wrapper with the helper's default `llm_backend="gptqmodel"`; `--backend` controls checkpoint loading and is not a switch to Evalution's VLLM/SGLang engine classes. For external-engine evaluation, call `evaluate()` with a model path, suitable `model_args`, and either `llm_backend="vllm"` or `llm_backend="sglang"` instead.
 
@@ -237,9 +283,9 @@ Calibration takes deterministic complete blocks from the beginning of WikiText-2
 
 `_perplexity(model, tokens, args)` moves tokens to the requested device, iterates non-overlapping windows of `eval_seq_len`, disables KV cache, computes FP32 next-token cross entropy with summed reduction, accumulates scored token counts, and returns:
 
-\[
+```math
 \operatorname{PPL} = \exp\!\left(\frac{\text{total next-token negative log likelihood}}{\text{total scored tokens}}\right).
-\]
+```
 
 Windows shorter than two tokens are skipped. This is **not** a sliding-window full-context likelihood: each window's first token is unscored and cross-window transitions are omitted. Changing sequence length, token budget, tokenizer, BOS/EOS behavior, or corpus concatenation changes the measurement. Empty/insufficient token input leaves the scored-token count zero and raises division by zero; it does not return a sentinel perplexity. Compare only matched protocols.
 
@@ -438,9 +484,9 @@ When migrating old scripts:
 
 `check_results()` requires configured baselines, validates task/metric presence, resolves metric aliases, and compares relative ranges:
 
-\[
+```math
 100(1-\text{floor\_pct}) \le 100\frac{\text{observed}}{\text{expected}} \le 100(1+\text{ceil\_pct}).
-\]
+```
 
 These are **relative fractions of the baseline**, not percentage-point deltas. The harness also has a current-native-baseline fallback path; inspect the printed diffs and effective baseline before treating a passing test as proof of an unchanged frozen score.
 
@@ -450,7 +496,7 @@ Model-specific protocol matters. For example, `tests/models/test_llama3_2.py` ex
 
 1. Establish a non-quantized baseline and compare exact tokenizer/template outputs before diagnosing quantization.
 2. Run independent numerical packed-format/kernel checks for the chosen dtype and device.
-3. Quantize using recorded calibration data and settings; save and reload through the intended inference backend.
+3. Quantize with recorded settings and, for calibration-based methods, recorded calibration data. Weight-only quantization does not require calibration forwarding. Save and reload through the intended inference backend.
 4. Check generation and a bounded task subset for gross errors.
 5. Run the full acceptance task with a frozen row set/protocol and matched baseline.
 6. Preserve checkpoint hashes, per-row outputs, parser results, statistical comparisons, and memory observations. Do not hide expanded weight caches or swap/OOM behavior to make a run pass.
@@ -490,7 +536,7 @@ The named full artifacts live under a maintainer host directory recorded in the 
 |---|---|
 | `tests/models/w4a_quality_regression.py` | Constructs same-weight reference views, checks tokenizer/protocol alignment, evaluates full rows, compares paired per-row results, and enforces task-specific acceptance. |
 | `tests/models/w4a_quality_regression.py::compare_adapted` | Distinguishes frozen/candidate controls for adapted checkpoints rather than conflating weight changes with activation policy. |
-| `tests/models/w4a_runtime_dtype_audit.py` | Runtime dtype/transport audit tooling; complement with numerical kernel tests and full task evaluation. |
+| `tests/models/w4a_dtype_audit.py` | Runtime dtype/transport audit tooling; complement with numerical kernel tests and full task evaluation. |
 | `tests/models/run_w4a_gb10_safe.sh` | GB10-specific guarded campaign entry point, not a generic cross-device test runner. |
 | `docs/gptq-w4a-gb10.md` | Historical architecture/campaign guide with the linked evidence summary. |
 | `docs/gptq-w4a-accuracy-notes.md` | Detailed experiment log, including failed recipes and unresolved/continuation work. Not every experiment is an accepted production recipe. |

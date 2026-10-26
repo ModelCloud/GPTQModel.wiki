@@ -1,5 +1,28 @@
 # Rotations, Smoothing, and Norm Tuning
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts and lifecycle](#concepts-and-lifecycle)
+- [Rotations](#rotations)
+- [Weight smoothing](#weight-smoothing)
+- [Preprocessor pipeline](#preprocessor-pipeline)
+- [Group Aware Reordering (GAR)](#group-aware-reordering-gar)
+- [FOEM and GPTAQ correction](#foem-and-gptaq-correction)
+- [Floating activation policies and calibration](#floating-activation-policies-and-calibration)
+- [Post-quantization norm tuning](#post-quantization-norm-tuning)
+- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 GPTQModel provides several independent ways to change the numerical problem around quantization. They operate at different points in the lifecycle and are not interchangeable:
@@ -16,7 +39,26 @@ GPTQModel provides several independent ways to change the numerical problem arou
 
 **Terminology:** the `Smooth*` classes in this page implement weight-block clipping, normalization, or quantization-range fitting. They are not a calibration-driven SmoothQuant implementation that transfers per-channel activation magnitude into adjacent weights. There is no SmoothQuant `alpha` in `SmootherConfig`. FOEM's `alpha` has a different meaning: the strength of the GPTAQ correction.
 
-This reference follows the implementation in `gptqmodel/quantization/` and its callers. Backend and hardware restrictions apply independently of whether a configuration object can be constructed. In particular, portable mathematical helpers do not imply that the complete rotation or W4A inference lifecycle is portable to every accelerator.
+This reference follows [source revision dc9421a5b708b0b26bb3481be6104b35738f2a3e](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e) (v7.7.0), including `gptqmodel/quantization/` and its callers. Backend and hardware restrictions apply independently of whether a configuration object can be constructed. In particular, portable mathematical helpers do not imply that the complete rotation or W4A inference lifecycle is portable to every accelerator.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Choose where to intervene in quantization. Basis changes, weight-range fitting and norm training are independent options.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/rotation-smoothing-and-norm-tuning.svg)
+
+**Reading the diagram:** These lanes are independent choices, not a mandatory stack. Shared model rotation is not supported for QQQ/EXL3 checkpoints. Smoothing is not activation-based SmoothQuant.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Rotation before GPTQ:** Check rotation support → Fuse norms and rotate → Quantize and replay → Reload with rotation.
+- **Optional weight smoothing:** Choose a supported path → Apply the weight policy → Quantize weight blocks.
+- **Post-load norm tuning:** Reload the saved student → Select tagged norms → Distill teacher logits → Save norm replacements.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/rotation-smoothing-and-norm-tuning.svg)
+<!-- workflow:end -->
 
 ## Concepts and lifecycle
 
@@ -51,6 +93,7 @@ rotation: Optional[str] = field(default=None, metadata={"choices": ["hadamard", 
 | Constraint | Implemented behavior |
 | --- | --- |
 | Quantization backend | `GPTQ_TORCH`, `GPTQ_TRITON`, `GPTQ_W4AFP8`, or `GPTQ_W4A_NVFP4`; `AUTO` is resolved to `GPTQ_TORCH` in the rotation branch. Other backends raise `NotImplementedError`. |
+| Saved checkpoint | The loader requires `FORMAT.GPTQ` or `FORMAT.GPTQ_V2` plus one of the supported rotation backends. The shared config field does not make rotation a supported QQQ or EXL3 round trip. Leave it unset for those formats. |
 | Tied embeddings | If `model.config.tie_word_embeddings` is true, it is set to `False` and the LM-head weight is cloned before rotation. Already untied models do not take this cloning branch. |
 | Disk offload | A truthy `rotation` disables `offload_to_disk` during config initialization, with a warning; rotation needs materialized weights. |
 | FP64 work | Basis rotations use FP64 intermediates and cast back to the original weight dtype; several rotated tensors are placed on CPU. |
@@ -815,25 +858,25 @@ Paths below are relative to the repository root:
 
 | Source | Responsibility |
 | --- | --- |
-| [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/config.py) | Rotation field; every smoother; preprocessor configs/normalization; `NormConfig`/`NormType`; `FOEMConfig`; activation policies; method-specific config dispatch. |
-| [`gptqmodel/quantization/rotation/rotation.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/rotation/rotation.py) | Norm fusion, basis generation, embedding/attention/MLP/head rotation. |
-| [`gptqmodel/quantization/rotation/hadamard_utils.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/rotation/hadamard_utils.py) | Fixed Hadamard matrices, dimension factorization, backend selection, online transforms and autograd wrapper. |
-| [`gptqmodel/utils/hadamard.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/utils/hadamard.py) | Vendored JIT extension registration and direct transform wrapper. |
+| [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/config.py) | Rotation field; every smoother; preprocessor configs/normalization; `NormConfig`/`NormType`; `FOEMConfig`; activation policies; method-specific config dispatch. |
+| [`gptqmodel/quantization/rotation/rotation.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/rotation/rotation.py) | Norm fusion, basis generation, embedding/attention/MLP/head rotation. |
+| [`gptqmodel/quantization/rotation/hadamard_utils.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/rotation/hadamard_utils.py) | Fixed Hadamard matrices, dimension factorization, backend selection, online transforms and autograd wrapper. |
+| [`gptqmodel/utils/hadamard.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/utils/hadamard.py) | Vendored JIT extension registration and direct transform wrapper. |
 | `gptqmodel_ext/hadamard/hadamard.cpp`, `gptqmodel_ext/hadamard/fast_hadamard_transform_cuda.cu` | Native Hadamard operator sources. |
-| [`gptqmodel/quantization/fallback_smooth.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/fallback_smooth.py) | Weight clipping/rescaling and dedicated MSE range search. |
+| [`gptqmodel/quantization/fallback_smooth.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/fallback_smooth.py) | Weight clipping/rescaling and dedicated MSE range search. |
 | `gptqmodel/quantization/rtn.py`, `gptqmodel/quantization/qqq.py` | RTN and QQQ smoothing consumers. |
-| [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/gptq.py) | GPTQ fallback smoothing, GAR integration, Hessian inverse and scale handling. |
-| [`gptqmodel/quantization/gar.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/gar.py), [`gar_ref.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/gar_ref.py) | Production permutations and loop-based reference. |
-| [`gptqmodel/quantization/foem.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/foem.py), [`mlx_foem.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/mlx_foem.py) | FOEM accumulation/solve and Metal group-update implementation/dispatch. |
-| [`gptqmodel/quantization/activation_floatx.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/activation_floatx.py) | FP8/NVFP4 QDQ, recipes, global-scale math, bounded headroom histogram. |
-| [`gptqmodel/quantization/activation_calibration.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/activation_calibration.py) | Topological producer maximum calibration, rollback, reconstruction measurement. |
-| [`gptqmodel/quantization/dtype.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/dtype.py) | Floatx dtype registries, capability probes, FP8/FP4/E8M0 decode helpers. |
-| [`gptqmodel/quantization/norm_tuning.py`](https://github.com/ModelCloud/GPTQModel/blob/main/gptqmodel/quantization/norm_tuning.py) | Norm classification/probing, guardrails, teacher KL objective, FP32 master optimization. |
+| [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/gptq.py) | GPTQ fallback smoothing, GAR integration, Hessian inverse and scale handling. |
+| [`gptqmodel/quantization/gar.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/gar.py), [`gar_ref.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/gar_ref.py) | Production permutations and loop-based reference. |
+| [`gptqmodel/quantization/foem.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/foem.py), [`mlx_foem.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/mlx_foem.py) | FOEM accumulation/solve and Metal group-update implementation/dispatch. |
+| [`gptqmodel/quantization/activation_floatx.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/activation_floatx.py) | FP8/NVFP4 QDQ, recipes, global-scale math, bounded headroom histogram. |
+| [`gptqmodel/quantization/activation_calibration.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/activation_calibration.py) | Topological producer maximum calibration, rollback, reconstruction measurement. |
+| [`gptqmodel/quantization/dtype.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/dtype.py) | Floatx dtype registries, capability probes, FP8/FP4/E8M0 decode helpers. |
+| [`gptqmodel/quantization/norm_tuning.py`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/gptqmodel/quantization/norm_tuning.py) | Norm classification/probing, guardrails, teacher KL objective, FP32 master optimization. |
 | `gptqmodel/models/base.py`, `gptqmodel/models/loader.py`, `gptqmodel/models/writer.py` | Lifecycle entry points, norm selection, teacher loading, replacement persistence, online Hadamard setup. |
 | `gptqmodel/looper/module_preprocessor.py`, `gptqmodel/looper/gptq_processor.py`, `gptqmodel/looper/native_processor.py` | Plan construction, algorithm dispatch, replay hooks and native activation capture. |
 | `gptqmodel/nn_modules/qlinear/gguf.py`, `fp8.py`, `bitsandbytes.py` | Weight-only packing/smoothing consumers. |
 | `gptqmodel/nn_modules/qlinear/w4a_nvfp4.py`, `w4a_activation.py`, `w4a_boundary.py`, `w4a_llama_replay.py` | Concrete NVFP4 backend, encoded carriers, producer boundary quantizers, Llama replay. |
-| [`README.md`](https://github.com/ModelCloud/GPTQModel/blob/main/README.md) | Preprocessor usage and experimental norm-tuning guide. |
+| [`README.md`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/README.md) | Preprocessor usage and experimental norm-tuning guide. |
 | `docs/gptq-w4a-gb10.md`, `docs/gptq-w4a-accuracy-notes.md` | W4A policy/hardware guide and accuracy interpretation. |
 | `tests/test_norm_config.py`, `test_norm_guards.py`, `test_norm_lifecycle.py`, `test_norm_requant.py`, `test_norm_review_regressions.py` under `tests/` | Norm family, parameterization, guard and lifecycle regression coverage. |
 | `tests/models/test_w4a_producer_calibration.py`, `tests/models/test_w4a_calibration_lifecycle.py`, `tests/kernels/test_w4a_nvfp4_gb10.py` | Producer calibration, rollback and floating activation numerical tests. |

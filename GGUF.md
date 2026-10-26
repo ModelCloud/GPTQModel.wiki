@@ -1,5 +1,26 @@
 # GGUF
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts and configuration](#concepts-and-configuration)
+- [GGML types, aliases, and storage](#ggml-types-aliases-and-storage)
+- [Installation and requirements](#installation-and-requirements)
+- [Usage and checkpoint workflows](#usage-and-checkpoint-workflows)
+- [Packing and reader internals](#packing-and-reader-internals)
+- [Inference backends and arithmetic](#inference-backends-and-arithmetic)
+- [Runtime controls and edge cases](#runtime-controls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 GPTQModel supports GGUF in two related but distinct forms:
@@ -10,6 +31,25 @@ GPTQModel supports GGUF in two related but distinct forms:
 These are not interchangeable file formats. `FORMAT.GGUF` identifies the quantization family; it does not mean that `model.save(...)` writes a standalone llama.cpp model file. GGUF block compatibility, model-file compatibility, architecture support, and execution-kernel support are separate checks.
 
 This page describes the implementation at [source revision dc9421a5](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Package requirements and format coverage can change; use the source for your installed revision when diagnosing differences.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![GGUF blocks are not a GGUF file export. Separate weight-only checkpoint creation from model-file import.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/gguf.svg)
+
+**Reading the diagram:** Lanes are separate routes. Packing needs no calibration; .gguf import depends on architecture, tensor type, processor and profile. Q1_0 auto/fast chooses dense import.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Create a GPTQModel checkpoint:** Choose a GGUF subtype → Pack source matrices → Save checkpoint directory.
+- **Eligible packed .gguf import:** Check import eligibility → Install packed blocks → Execute block kernels.
+- **Dense HF .gguf import:** Resolve the model file → Decode GGUF tensors → Run the dense model.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/gguf.svg)
+<!-- workflow:end -->
 
 ## Concepts and configuration
 
@@ -214,7 +254,7 @@ loaded = GPTQModel.load(
 )
 ```
 
-The source directory must contain a supported, unquantized HF model. The weight-only lifecycle does not require a GPTQ calibration/Hessian pass; enabled calibration-dependent preprocessing is a separate concern. `GGUFTorchLinear.pack_original(...)` ignores GPTQ `scales`, `zeros`, and `g_idx`, applies an optional smoother, pads the source width to a complete GGML block, and packs the source weight matrix.
+The source directory must contain a supported, unquantized HF model. This weight-only lifecycle ignores any supplied calibration dataset: it performs no activation capture, Hessian solve, or calibration replay. Configured preprocessing is planned without forward passes; optional smoothing acts on weight blocks. Adapter/EoRA generation, GPTAQ, and FOEM are rejected in this lifecycle. `GGUFTorchLinear.pack_original(...)` ignores GPTQ `scales`, `zeros`, and `g_idx`, applies an optional smoother, pads the source width to a complete GGML block, and packs the source weight matrix.
 
 The output is a GPTQModel checkpoint directory, not a new llama.cpp `.gguf` artifact. Native C++ inference classes deliberately disable `pack`, `pack_block`, `pack_gpu`, and `pack_original`; use a packing-capable backend for quantization and select C++ at load time.
 

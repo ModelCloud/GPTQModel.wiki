@@ -1,5 +1,27 @@
 # VPTQ
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts](#concepts)
+- [Usage and configuration](#usage-and-configuration)
+- [Implementation internals](#implementation-internals)
+- [`FORMAT.VPTQ` and packed storage](#formatvptq-and-packed-storage)
+- [Inference backends](#inference-backends)
+- [Checkpoint compatibility and limitations](#checkpoint-compatibility-and-limitations)
+- [Validation and benchmarking tools](#validation-and-benchmarking-tools)
+- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 VPTQ (**Vector Post-Training Quantization**) compresses a linear layer with learned vector codebooks rather than independently rounding every scalar weight. Each small weight vector is represented by an index into a table of centroids; an optional residual codebook refines the reconstruction. GPTQModel learns these tables from model weights and calibration activations, then applies GPTQ-style Hessian error compensation across input columns.
@@ -15,6 +37,24 @@ The implementation follows the recipe described by [microsoft/VPTQ](https://gith
 | `BACKEND.TORCH` | `"torch"` | Method-aware alias resolved to `VPTQ_TORCH` for VPTQ |
 
 Both VPTQ runtimes consume the same checkpoint layout. The method is **calibration-based**, even though the inference layer is a weight-only representation and its base class is named `WeightOnlyQuantLinear`. `VPTQConfig.uses_weight_only_lifecycle()` explicitly returns `False`.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![One codebook stream or residual refinement. Residual settings change the vector recipe, not the calibration requirement.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/vptq.svg)
+
+**Reading the diagram:** Alternative recipes using calibration. Residuals are disabled with num_res_centroids=[-1, -1]; outlier residual codebooks are unsupported.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Residual disabled:** Learn main codebooks → Assign and compensate → Pack main indices.
+- **Residual enabled: default:** Learn main codebooks → Run first pass → Fit residual codebooks → Rerun and pack.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/vptq.svg)
+<!-- workflow:end -->
 
 ## Concepts
 
@@ -33,6 +73,8 @@ A linear weight is treated as `[out_features, in_features]`. For each input colu
 | Outlier group | A leading set of input columns with its own vector length and codebook |
 
 Conceptually, a vector is reconstructed as `main_codebook[main_index]`, or as `main_codebook[main_index] + residual_codebook[residual_index]` when residual quantization is enabled. Normalization and input permutation, if configured, are reversed during reconstruction.
+
+Residual quantization is optional but **enabled by default**: `num_res_centroids=[-1, 16]` adds a 16-entry residual codebook for each main input-channel group. Use `num_res_centroids=[-1, -1]` to disable it. This removes the residual codebook/index stream, not calibration or Hessian compensation; a one-entry residual codebook is rejected rather than treated as disabled.
 
 Vector length is along the **output axis**. `group_size` is along the **input axis**. Confusing the two produces an incompatible layout.
 

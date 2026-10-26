@@ -3,6 +3,7 @@
 **Getting started**
 - [What is Quantization?](What-Is-Quantization)
 - [Installation and Quickstart](Installation-and-Quickstart)
+- [Quantization Lifecycle](Quantization-Lifecycle)
 - [QuantizeConfig Reference](QuantizeConfig-Reference)
 - [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
 
@@ -34,7 +35,6 @@
 - [Multimodal and MoE Models](Multimodal-and-MoE-Models)
 
 **Internals**
-- [Quantization Lifecycle](Quantization-Lifecycle)
 - [Looper Processors](Looper-Processors)
 - [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree)
 - [Developer Guide](Developer-Guide)

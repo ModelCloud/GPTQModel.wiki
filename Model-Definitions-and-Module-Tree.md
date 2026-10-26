@@ -1,5 +1,28 @@
 # Model Definitions and Module Tree
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts](#concepts)
+- [Traversal and derived plans](#traversal-and-derived-plans)
+- [Shared-input metadata and Hessian reuse](#shared-input-metadata-and-hessian-reuse)
+- [Loading and dispatch](#loading-and-dispatch)
+- [Device and module constants](#device-and-module-constants)
+- [Saving and checkpoint preservation](#saving-and-checkpoint-preservation)
+- [Usage and adding an architecture](#usage-and-adding-an-architecture)
+- [Registry reference](#registry-reference)
+- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 A model definition tells GPTQModel how a Hugging Face model is organized, which modules may be quantized, the order in which their activations must be collected, and which model-specific loading and replay hooks are necessary. Definitions are Python subclasses of `BaseQModel` in `gptqmodel/models/definitions/`; `MODEL_MAP` in `gptqmodel/models/auto.py` selects one using the checkpoint configuration's `model_type`.
@@ -7,6 +30,24 @@ A model definition tells GPTQModel how a Hugging Face model is organized, which 
 This page describes the source at revision `dc9421a5b708b0b26bb3481be6104b35738f2a3e`. Architecture names and Transformers layouts change between releases; inspect the definition shipped with the installed GPTQModel version, not just a checkpoint's marketing name.
 
 **The current declaration is named `module_tree`.** There is no `BaseQModel.layers_modules_tree` declaration in this revision. Similarly, “base modules” and “layer modules” describe computed plans: use `get_base_modules()`, `build_layer_modules()`, `simple_layer_modules()`, and `full_layer_modules()`, rather than assigning old `base_modules` or `layer_modules` lists.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![From definition to execution plans. A selected model definition supplies both target and capture views.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/model-definitions-and-module-tree.svg)
+
+**Reading the diagram:** The lanes are separate views of one definition. A full-plan entry is not automatically a quantization target; skipped weights remain dense.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Quantization target view:** Select definition → Resolve effective tree → Build simple plan → Process target subsets.
+- **Capture and planning view:** Use the same tree → Build full plan → Prepare capture.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/model-definitions-and-module-tree.svg)
+<!-- workflow:end -->
 
 ## Concepts
 
@@ -69,7 +110,7 @@ Important definition attributes and their **base-class** defaults:
 | `modality` | `[MODALITY.TEXT]` | Metadata, not the quantization target selector. |
 | `ATTENTION_MASKS_DTYPE` | `torch.bool` | Calibration mask dtype; e.g. Omni adapters use integer masks. |
 | `ATTENTION_MASKS_REQUIRED_FOR_INPUT` | `False` | Require masks during input capture. |
-| `INPUT_EMBEDDING_EXTRA_ARGS` | `None` | Additional arguments used by the capture path. |
+| `INPUT_EMBEDDING_EXTRA_ARGS` | `None` | When truthy, the base capture hook calls `model.generate()` with these extra arguments instead of `model(..., use_cache=...)`. |
 | `modules_with_direct_meta_tensors` | `[]` | Paths owning direct meta parameters/buffers, materialized outside normal traversal. `direct_meta_modules=[]` is the compatibility alias. |
 | `HF_CONVERSION_MAP_REVERSED` | `None` | Runtime-to-checkpoint renaming/conversion rules for lazy materialization. |
 | `hf_conversion_model_type_alias` | `None` | Reuse another model type's inferred HF conversion rules. |
@@ -402,7 +443,8 @@ Useful hook points:
 | `after_model_load(self, model, load_quantized_model)` | Return the model; model-specific structural/config adjustments. |
 | `pre_quantize_generate_hook_start()` / `pre_quantize_generate_hook_end()` | Materialize capture prerequisites and release/offload them afterward. Base start is a no-op. |
 | `prepare_dataset(...)` | Base text calibration normalization; multimodal adapters may build processor outputs instead. |
-| `move_input_capture_example(...)`, `finalize_input_capture_example(...)`, `run_input_capture(...)` | Move/normalize examples and choose the callable that reaches the first language layer. |
+| `move_input_capture_example(...)`, `finalize_input_capture_example(...)` | Move/normalize examples before initial capture. |
+| `run_input_capture(...)` | Base calls `model(...)`, or `model.generate(...)` when `INPUT_EMBEDDING_EXTRA_ARGS` is truthy. Overrides can prepare embeddings and call the first language layer directly; capture still stops at its pre-hook. |
 | `capture_first_layer_positional_inputs(...)` | Base captures `hidden_states` kwarg or first positional argument. |
 | `capture_first_layer_input_kwargs(...)` | Base leaves captured kwargs unchanged. |
 | `prepare_layer_replay_kwargs(...)` | Base returns additional inputs unchanged; override for layer-specific masks/rotary/state. |

@@ -1,10 +1,63 @@
 # Kernel Backends Reference
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Packed storage and execution concepts](#packed-storage-and-execution-concepts)
+- [Backend → class → layout → device](#backend--class--layout--device)
+- [Exact declared quantization contracts](#exact-declared-quantization-contracts)
+- [Marlin and caller-owned scratch](#marlin-and-caller-owned-scratch)
+- [Machete](#machete)
+- [Swordfish](#swordfish)
+- [ExLlama v2 and v3](#exllama-v2-and-v3)
+- [Triton v2 and Triton utilities](#triton-v2-and-triton-utilities)
+- [Torch families](#torch-families)
+- [BitBLAS and target detection](#bitblas-and-target-detection)
+- [GGUF family](#gguf-family)
+- [FP8, FP4, and W4A activation families](#fp8-fp4-and-w4a-activation-families)
+- [AWQ native and portable families](#awq-native-and-portable-families)
+- [QQQ, VPTQ, ParoQuant, and bitsandbytes](#qqq-vptq-paroquant-and-bitsandbytes)
+- [MLX checkpoint holders and executable modules](#mlx-checkpoint-holders-and-executable-modules)
+- [Packing utilities and extension packers](#packing-utilities-and-extension-packers)
+- [Hooked modules during quantization](#hooked-modules-during-quantization)
+- [Native C++/CUDA source map](#native-ccuda-source-map)
+- [Kernel implementation and validation checklist](#kernel-implementation-and-validation-checklist)
+- [Pitfalls](#pitfalls)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 This page describes the quantized linear implementations, packing boundaries, support declarations, and native extension sources in GPTQModel. Use [Inference Backends](Inference-Backends) to choose a backend; use this reference to understand exactly which class executes a layer, what it stores, and why validation can reject a seemingly compatible checkpoint.
 
 The implementation baseline is commit [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Optional dependencies, installed Torch operators, target architecture, tensor qtype, and per-layer dimensions remain part of the executable contract. Declaration tables are not a promise that every declared combination works without runtime validation.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Packed-layer state lifecycle. Raw packing, repacking, and state changes have different initialization needs.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/kernel-backends-reference.svg)
+
+**Reading the diagram:** Independent entry routes. Initialization is kernel-specific; scratch is not universal. Dense or expanded weight caches may not survive their consuming operation.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Raw packing:** Quantizer outputs → hf_pack_layer → Initialize if required → Layer forward.
+- **Existing packed source:** Checkpoint-layout layer → hf_repack_layer → Initialize target → Layer forward.
+- **Changed packed state:** State changes → Invalidate owned state → Reinitialize as needed → Next forward.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/kernel-backends-reference.svg)
+<!-- workflow:end -->
 
 ## Packed storage and execution concepts
 
@@ -24,6 +77,10 @@ For standard aligned GPTQ INT4 with int32 words, input width `I`, output width `
 ## Backend → class → layout → device
 
 Paths in this table are relative to `gptqmodel/nn_modules/qlinear/`. `ALL` means the class's portable device declaration, not that every runtime implements every required operation. Device-sensitive validators can narrow declarations. MLX rows are **checkpoint holders**, not directly executable Torch layers. EXL3 classes live outside qlinear and are listed separately afterward.
+
+These are layer-level contracts, not a model-loader allowlist. For example, `AwqMacheteLinear` declares Marlin-format support, but the local model loader requires the matching Marlin backend or MLX for a serialized Marlin checkpoint. The same boundary applies to serialized BitBLAS checkpoints; see [format-specific loader branches](Inference-Backends#format-specific-loader-branches).
+
+Native AWQ/QQQ device metadata also does not establish that CUDA/PTX extension sources run on ROCm. The [AWQ](AWQ) and [QQQ](QQQ) pages distinguish declarations from the native implementation's portability constraints.
 
 | BACKEND | Class and qlinear source | Checkpoint / runtime packing relationship | Declared device families |
 | --- | --- | --- | --- |
@@ -234,6 +291,7 @@ def __init__(
     *,
     max_cached_bytes: int = 64 << 20,
 ) -> None:
+    ...
 ```
 
 ```python
@@ -401,7 +459,7 @@ The model loader imposes additional native Q1_0/Q2_0 restrictions described in [
 
 NVFP4 boundary scales must be finite positive FP32 values and match the exact expected producer key set. Runtime copies use INT32 bit buffers to survive model dtype conversion without rounding the FP32 calibration scalar. Replay, producer calibration, and runtime installation must use the same mixed-precision policy. The Llama helpers are model-structure-specific, not universal hooks for arbitrary architectures.
 
-These implementations currently retain additional weight hardware operands: E4M3 for FP8 and FP4/FP8 forms for NVFP4/mixed streams. They are nonpersistent runtime buffers but still occupy memory. Do not estimate resident memory as checkpoint INT4 bytes alone, and do not use this detail as a template for adding expanded caches: the repository's kernel-storage policy requires quantized persistent representations and forbids retaining expanded weight caches between uses.
+**Current storage-policy limitation:** both implementations expand centered INT4 codes into a full-layer E4M3 `_weight_e4m3` buffer in `post_init()` and retain it across forwards. NVFP4 additionally retains its two packed FP4 weight planes in `_weight_both`. Marking these buffers `persistent=False` excludes them from the state dict; it does not release their runtime storage. The retained INT4-to-E4M3 expansion violates the repository's no-expanded-weight-cache rule, so these paths must not be described as passing the persistent-storage acceptance gate. Account for all retained operands rather than estimating resident memory from checkpoint INT4 bytes alone.
 
 ## AWQ native and portable families
 
@@ -469,6 +527,7 @@ def hf_pack_layer(
     post_init_kwargs: Optional[Dict[str, Any]] = None,
     checkpoint_format: Optional[Union[str, FORMAT]] = None,
 ) -> BaseQuantLinear:
+    ...
 ```
 
 The scales/zero inputs use quantizer-native `[out_features, num_groups]` layouts. For symmetric modules, omitted zeros can be synthesized; asymmetric modules require zeros. `pack_impl=None` means original packing; `auto` prefers GPU packing where implemented, then block, then original. QQQ/AWQ single-packer branches ignore this implementation choice. GPU packing returns CPU-registered packed buffers; final module placement is separate.
@@ -483,6 +542,7 @@ def hf_repack_layer(
     post_init: bool = True,
     post_init_kwargs: Optional[Dict[str, Any]] = None,
 ) -> BaseQuantLinear:
+    ...
 ```
 
 Repacking selects the destination kernel by source method/format, then uses a native repack hook or copies compatible checkpoint tensors and performs destination initialization. Sources already converted to certain private runtime ABIs are rejected. An initialized runtime matrix is not necessarily a valid checkpoint-layout source.

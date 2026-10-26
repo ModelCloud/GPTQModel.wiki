@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="928" viewBox="0 0 1000 928" role="img" aria-labelledby="title description">
+<title id="title">Storage and arithmetic are separate</title>
+<desc id="description">Low-bit weight storage does not determine activation precision. Weight representation: Dense weights. Start from floating-point model weights. Then Quantization method. Choose low-bit codes and family-specific reconstruction data. Then Compact model state. Store codes with required scales, zeros or codebooks. Typical GPTQ or AWQ: Floating-point inputs. Calibration does not itself quantize inference activations. Then Packed-weight compute. Use a compatible kernel with floating-point activations. Then Floating-point outputs. Keep persistent weights packed, not expanded between calls. Explicit GPTQ W4A policy: Floating-point inputs. Use the strict INT4 GPTQ contract and a supported backend. Then Low-bit operands. Encode activation operands as FP8 or NVFP4 per the policy. Then Specialized compute. Execute the selected W4A path; saved weights remain INT4. Weight representation is an independent concern; the two activation lanes are alternatives, not sequential stages.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="926" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">Storage and arithmetic are separate</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">Low-bit weight storage does not determine activation precision.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Weight representation</tspan></text>
+<rect x="40.0" y="164" width="285.3333333333333" height="133" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Dense weights</tspan></text>
+<text x="56.0" y="235" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Start from</tspan><tspan x="56.0" dy="25">floating-point model</tspan><tspan x="56.0" dy="25">weights.</tspan></text>
+<path d="M330.3333333333333 230.5 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="357.3333333333333" y="164" width="285.3333333333333" height="133" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="373.3333333333333" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Quantization method</tspan></text>
+<text x="373.3333333333333" y="235" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Choose low-bit codes</tspan><tspan x="373.3333333333333" dy="25">and family-specific</tspan><tspan x="373.3333333333333" dy="25">reconstruction data.</tspan></text>
+<path d="M647.6666666666666 230.5 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="674.6666666666666" y="164" width="285.3333333333333" height="133" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="690.6666666666666" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Compact model state</tspan></text>
+<text x="690.6666666666666" y="235" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Store codes with</tspan><tspan x="690.6666666666666" dy="25">required scales, zeros</tspan><tspan x="690.6666666666666" dy="25">or codebooks.</tspan></text>
+<text x="40" y="343" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Typical GPTQ or AWQ</tspan></text>
+<rect x="40.0" y="359" width="285.3333333333333" height="184" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="391" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Floating-point</tspan><tspan x="56.0" dy="26">inputs</tspan></text>
+<text x="56.0" y="456" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Calibration does not</tspan><tspan x="56.0" dy="25">itself quantize</tspan><tspan x="56.0" dy="25">inference activations.</tspan></text>
+<path d="M330.3333333333333 451.0 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="357.3333333333333" y="359" width="285.3333333333333" height="184" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="373.3333333333333" y="391" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Packed-weight</tspan><tspan x="373.3333333333333" dy="26">compute</tspan></text>
+<text x="373.3333333333333" y="456" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Use a compatible</tspan><tspan x="373.3333333333333" dy="25">kernel with</tspan><tspan x="373.3333333333333" dy="25">floating-point</tspan><tspan x="373.3333333333333" dy="25">activations.</tspan></text>
+<path d="M647.6666666666666 451.0 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="674.6666666666666" y="359" width="285.3333333333333" height="184" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="690.6666666666666" y="391" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Floating-point</tspan><tspan x="690.6666666666666" dy="26">outputs</tspan></text>
+<text x="690.6666666666666" y="456" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Keep persistent</tspan><tspan x="690.6666666666666" dy="25">weights packed, not</tspan><tspan x="690.6666666666666" dy="25">expanded between</tspan><tspan x="690.6666666666666" dy="25">calls.</tspan></text>
+<text x="40" y="589" font-size="19" font-weight="700" fill="#7e22ce"><tspan x="40" dy="0">Explicit GPTQ W4A policy</tspan></text>
+<rect x="40.0" y="605" width="285.3333333333333" height="159" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="56.0" y="637" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Floating-point</tspan><tspan x="56.0" dy="26">inputs</tspan></text>
+<text x="56.0" y="702" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Use the strict INT4</tspan><tspan x="56.0" dy="25">GPTQ contract and a</tspan><tspan x="56.0" dy="25">supported backend.</tspan></text>
+<path d="M330.3333333333333 684.5 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="357.3333333333333" y="605" width="285.3333333333333" height="159" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="373.3333333333333" y="637" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Low-bit operands</tspan></text>
+<text x="373.3333333333333" y="676" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Encode activation</tspan><tspan x="373.3333333333333" dy="25">operands as FP8 or</tspan><tspan x="373.3333333333333" dy="25">NVFP4 per the policy.</tspan></text>
+<path d="M647.6666666666666 684.5 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="674.6666666666666" y="605" width="285.3333333333333" height="159" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="690.6666666666666" y="637" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Specialized compute</tspan></text>
+<text x="690.6666666666666" y="676" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Execute the selected</tspan><tspan x="690.6666666666666" dy="25">W4A path; saved</tspan><tspan x="690.6666666666666" dy="25">weights remain INT4.</tspan></text>
+<path d="M40 806 H960" stroke="#e2e8f0"/>
+<text x="40" y="836" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">Weight representation is an independent concern; the two activation lanes are alternatives,</tspan><tspan x="40" dy="25">not sequential stages.</tspan></text>
+</g></svg>

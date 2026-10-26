@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1004" viewBox="0 0 1000 1004" role="img" aria-labelledby="title description">
+<title id="title">From source model to deployment</title>
+<desc id="description">Choose a preparation path, then save, reload, evaluate, and deploy. Prepare a quantized model — calibration-based methods: Load source + config. Select a supported model, method, format, and device. Then Prepare calibration. Use representative inputs for the chosen task and model. Then Quantize. Capture, solve, replay, and pack the selected modules. Prepare a quantized model — calibration-free methods: Load source + config. Select RTN, GGUF, FP8, or BitsAndBytes as supported. Then Read source weights. No calibration forwards or activation statistics. Then Convert and pack. Apply the method&#x27;s weight-only conversion contract. After either preparation path: Save. Export model tensors, config, and required auxiliary state. Then Reload. Validate the saved layout against the target runtime. Then Evaluate. Compare quality to a dense baseline with matched prompts. Then Generate or serve. Run locally or choose a compatible serving engine. The first two lanes are alternatives; both continue into the final lane. Existing quantized models start at Reload. Resume checkpoints are separate from inference exports.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="1002" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">From source model to deployment</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">Choose a preparation path, then save, reload, evaluate, and deploy.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Prepare a quantized model — calibration-based methods</tspan></text>
+<rect x="40.0" y="164" width="285.3333333333333" height="159" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Load source +</tspan><tspan x="56.0" dy="26">config</tspan></text>
+<text x="56.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Select a supported</tspan><tspan x="56.0" dy="25">model, method, format,</tspan><tspan x="56.0" dy="25">and device.</tspan></text>
+<path d="M330.3333333333333 243.5 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="357.3333333333333" y="164" width="285.3333333333333" height="159" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="373.3333333333333" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Prepare calibration</tspan></text>
+<text x="373.3333333333333" y="235" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Use representative</tspan><tspan x="373.3333333333333" dy="25">inputs for the chosen</tspan><tspan x="373.3333333333333" dy="25">task and model.</tspan></text>
+<path d="M647.6666666666666 243.5 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="674.6666666666666" y="164" width="285.3333333333333" height="159" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="690.6666666666666" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Quantize</tspan></text>
+<text x="690.6666666666666" y="235" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Capture, solve,</tspan><tspan x="690.6666666666666" dy="25">replay, and pack the</tspan><tspan x="690.6666666666666" dy="25">selected modules.</tspan></text>
+<text x="40" y="369" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Prepare a quantized model — calibration-free methods</tspan></text>
+<rect x="40.0" y="385" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="417" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Load source +</tspan><tspan x="56.0" dy="26">config</tspan></text>
+<text x="56.0" y="482" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Select RTN, GGUF, FP8,</tspan><tspan x="56.0" dy="25">or BitsAndBytes as</tspan><tspan x="56.0" dy="25">supported.</tspan></text>
+<path d="M330.3333333333333 464.5 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="357.3333333333333" y="385" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="373.3333333333333" y="417" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Read source weights</tspan></text>
+<text x="373.3333333333333" y="456" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">No calibration</tspan><tspan x="373.3333333333333" dy="25">forwards or activation</tspan><tspan x="373.3333333333333" dy="25">statistics.</tspan></text>
+<path d="M647.6666666666666 464.5 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="674.6666666666666" y="385" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="690.6666666666666" y="417" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Convert and pack</tspan></text>
+<text x="690.6666666666666" y="456" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Apply the method&#x27;s</tspan><tspan x="690.6666666666666" dy="25">weight-only conversion</tspan><tspan x="690.6666666666666" dy="25">contract.</tspan></text>
+<text x="40" y="590" font-size="19" font-weight="700" fill="#7e22ce"><tspan x="40" dy="0">After either preparation path</tspan></text>
+<rect x="40.0" y="606" width="206.0" height="234" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="56.0" y="638" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Save</tspan></text>
+<text x="56.0" y="677" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Export model</tspan><tspan x="56.0" dy="25">tensors,</tspan><tspan x="56.0" dy="25">config, and</tspan><tspan x="56.0" dy="25">required</tspan><tspan x="56.0" dy="25">auxiliary</tspan><tspan x="56.0" dy="25">state.</tspan></text>
+<path d="M251.0 723.0 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="606" width="206.0" height="234" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="294.0" y="638" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Reload</tspan></text>
+<text x="294.0" y="677" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Validate the</tspan><tspan x="294.0" dy="25">saved layout</tspan><tspan x="294.0" dy="25">against the</tspan><tspan x="294.0" dy="25">target runtime.</tspan></text>
+<path d="M489.0 723.0 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="606" width="206.0" height="234" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="532.0" y="638" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Evaluate</tspan></text>
+<text x="532.0" y="677" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Compare quality</tspan><tspan x="532.0" dy="25">to a dense</tspan><tspan x="532.0" dy="25">baseline with</tspan><tspan x="532.0" dy="25">matched</tspan><tspan x="532.0" dy="25">prompts.</tspan></text>
+<path d="M727.0 723.0 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="606" width="206.0" height="234" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="770.0" y="638" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Generate or</tspan><tspan x="770.0" dy="26">serve</tspan></text>
+<text x="770.0" y="703" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Run locally or</tspan><tspan x="770.0" dy="25">choose a</tspan><tspan x="770.0" dy="25">compatible</tspan><tspan x="770.0" dy="25">serving engine.</tspan></text>
+<path d="M40 882 H960" stroke="#e2e8f0"/>
+<text x="40" y="912" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">The first two lanes are alternatives; both continue into the final lane. Existing quantized</tspan><tspan x="40" dy="25">models start at Reload. Resume checkpoints are separate from inference exports.</tspan></text>
+</g></svg>

@@ -1,10 +1,54 @@
 # Checkpoint Formats and Compatibility
 
+<!-- navigation:start -->
+[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+
+<details>
+<summary>On this page</summary>
+
+- [Overview](#overview)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Concepts: three independent contracts](#concepts-three-independent-contracts)
+- [Every FORMAT value](#every-format-value)
+- [Tensor layouts in detail](#tensor-layouts-in-detail)
+- [Backend compatibility](#backend-compatibility)
+- [Quantization config files and field aliases](#quantization-config-files-and-field-aliases)
+- [Hugging Face, Optimum and AutoGPTQ interoperability](#hugging-face-optimum-and-autogptq-interoperability)
+- [Usage: probe, pack, initialize, repack](#usage-probe-pack-initialize-repack)
+- [Conversion and migration paths](#conversion-and-migration-paths)
+- [Writer behavior and container files](#writer-behavior-and-container-files)
+- [Pitfalls and validation checklist](#pitfalls-and-validation-checklist)
+- [Source files](#source-files)
+- [See also](#see-also)
+
+</details>
+<!-- navigation:end -->
+
 ## Overview
 
 A quantized checkpoint is a **tensor layout plus a configuration contract**, not simply a collection of integer weights. Its method, format, bit width, group size, zero-point convention, packing word dtype, optional permutations/codebooks and model definition must agree. Changing a JSON label does not convert tensors.
 
+Here, **checkpoint** means a saved model artifact for loading or distribution. `model.save()` does not create the interrupted-quantization resume state managed by `CheckpointConfig`; see [Quantization Lifecycle](Quantization-Lifecycle) for that separate contract.
+
 This page describes revision `dc9421a5b708b0b26bb3481be6104b35738f2a3e`. The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Portable artifacts and runtime layouts. A format label, tensor layout and executable backend must agree.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/checkpoint-formats-and-compatibility.svg)
+
+**Reading the diagram:** Loading and saving are independent concerns. Runtime repacking does not relabel a checkpoint or universally convert method families.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Load for inference:** Read metadata → Validate a backend → Load packed tensors → Initialize and run.
+- **Save for distribution:** Checkpoint-facing model → Write tensors and config → Compatible reader.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/checkpoint-formats-and-compatibility.svg)
+<!-- workflow:end -->
 
 ## Concepts: three independent contracts
 
@@ -118,6 +162,8 @@ BitBLAS does not preserve standard GPTQ qweight dimensions internally. Its weigh
 
 CUDA BitBLAS depends on a compatible BitBLAS/TVM installation and a supported NVIDIA device; the registry is CUDA-only for these kernels. MLX's separate reader does not import the CUDA runtime. The config helper's unambiguous BITBLAS export-family map is GPTQ; callers manipulating AWQ/BitBLAS artifacts must preserve and verify the method field and actual tensor contract instead of inferring family solely from the token.
 
+For a serialized `FORMAT.BITBLAS` checkpoint, the local loader resolves `AUTO` to the matching `GPTQ_BITBLAS` or `AWQ_BITBLAS` backend and rejects mismatched explicit local backends. MLX is a separate allowed conversion route, not a generic exception to layout checks. See [format-specific loader branches](Inference-Backends#format-specific-loader-branches).
+
 ### QQQ
 
 | Tensor | Shape / dtype | Role |
@@ -165,7 +211,7 @@ Config recognizes E4M3FN, E5M2, FNUZ variants and E8M0FNU when the installed Tor
 | 4-bit FP4/NF4 | Packed uint8 weight plus mapped QuantState tensors: weight_absmax, weight_quant_map, weight_quant_state, and nested statistics fields when enabled. The packed state identifies fp4/nf4 and shape/block information. |
 | 8-bit | int8 weight `[N,K]` plus float32 weight_scb `[N]`; optional dense bias. |
 
-`_packed_state_key_to_buffer_name()` maps bitsandbytes' dotted QuantState names into module buffer names; `_quant_state_payload()` reverses the representation for runtime reconstruction. This mapping is why an arbitrary HF bitsandbytes artifact is not automatically byte-for-byte interchangeable. Four-bit block size and double-statistics compression must agree with the serialized state. This implementation requires bitsandbytes **>=0.49.0** for its bitsandbytes backend; native support is declared CPU/CUDA, with a separate MLX packed reader. See [BitsAndBytes](BitsAndBytes).
+`_packed_state_key_to_buffer_name()` maps bitsandbytes' dotted QuantState names into module buffer names; `_quant_state_payload()` reverses the representation for runtime reconstruction. This mapping is why an arbitrary HF bitsandbytes artifact is not automatically byte-for-byte interchangeable. Four-bit block size and double-statistics compression must agree with the serialized state. The runtime validator requires bitsandbytes **>=0.49.0**, whereas the `bitsandbytes` package extra requests **>=0.50.2** in this revision. Native support is declared CPU/CUDA, with a separate MLX packed reader. See [BitsAndBytes](BitsAndBytes).
 
 ### GGUF-family SafeTensors and native GGUF
 
