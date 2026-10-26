@@ -61,7 +61,7 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 
 ## Quantization methods
 
-- [GPTQ, GPTQv2, GPTAQ, and RTN](GPTQ) — the core Hessian/OBQ family.
+- [GPTQ, GPTQv2, GPTAQ, and RTN](GPTQ) — calibrated Hessian-based solvers, GPTQ serialization variants, and calibration-free round-to-nearest.
 - [AWQ](AWQ) — activation-aware weight quantization with scale/clip search.
 - [QQQ](QQQ) — Hessian-compensated 4-bit weights and dynamic INT8 activations; no automatic model rotation.
 - [VPTQ](VPTQ) — vector-quantized weights with learned codebooks.
@@ -71,7 +71,7 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 - [GGUF](GGUF) — GGML block types, GPTQModel checkpoint directories, and eligible `.gguf` import paths; not a standalone `.gguf` exporter.
 - [BitsAndBytes](BitsAndBytes) — NF4/FP4/INT8 bitsandbytes quantization.
 - [EoRA (Eigenspace Low-Rank Adapter)](EoRA) — post-quantization accuracy recovery adapters.
-- [Rotations, Smoothing, and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning) — Hadamard/random rotations, SmoothQuant-style smoothing, FOEM, GAR, and post-quant norm refinement.
+- [Rotations, Smoothing, and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning) — Hadamard/random rotations, weight-block smoothing, FOEM, GAR, and post-quant norm refinement.
 
 ## Using a quantized model
 
