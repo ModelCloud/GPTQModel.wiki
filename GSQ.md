@@ -12,6 +12,8 @@
 - [Local scalar refinement](#local-scalar-refinement)
 - [Per-method adapter constraints](#per-method-adapter-constraints)
 - [Staged Llama block training](#staged-llama-block-training)
+- [Kernel acceleration](#kernel-acceleration)
+- [Non-uniform bit allocation (RCO)](#non-uniform-bit-allocation-rco)
 - [Configuration reference](#configuration-reference)
 - [Serialization, diagnostics, and saved metadata](#serialization-diagnostics-and-saved-metadata)
 - [Paper reproduction scripts and measured results](#paper-reproduction-scripts-and-measured-results)
@@ -28,10 +30,11 @@ GSQ adapts the Gumbel-Softmax quantization ideas from the [IST-DASLab GSQ paper]
 
 * **Local scalar refinement** (`GSQConfig`): after a supported method's ordinary quantizer produces an initial quantized layer, candidate code assignments are sampled through a Gumbel-Softmax relaxation and scored against a method-specific local reconstruction objective. The initializer is retained unless a hard, export-aware candidate improves that objective.
 * **Staged block training** (`GSQTrainingConfig`): for a materialized dense Llama model, decoder blocks are trained in reconstruction stages and each block is packed through an existing GPTQ or AWQ checkpoint format before the next block's inputs are captured.
+* **Non-uniform bit allocation** (RCO): staged blocks pack independently, so a checkpoint can mix widths across blocks. `gptqmodel/quantization/rco.py` ports the budget-constrained RCO search that produces the paper's 2.37/2.62 bits-per-parameter Llama rows, and the staged path accepts the resulting per-block width assignment through a restricted `dynamic` map.
 
-GSQ is **not a new runtime format**: every path saves each method's existing scales, zero points, packing, and checkpoint layout. External runtimes and training integrations keep supporting only the formats they already accept. Both options are off by default, both increase quantization time, and both are experimental adaptations: the paper's reported quality gains do not transfer automatically to either path. Measure downstream quality on your own workload before adopting GSQ broadly.
+GSQ is **not a new runtime format**: every path saves each method's existing scales, zero points, packing, and checkpoint layout. External runtimes and training integrations keep supporting only the formats they already accept. All options are off by default, they increase quantization time, and they are experimental adaptations: the paper's reported quality gains do not transfer automatically to any path. Measure downstream quality on your own workload before adopting GSQ broadly.
 
-This page documents source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Constraint details are version-dependent; use the source matching your installed GPTQModel version.
+This page documents source revision [`81ea93ffc475906dc54d8462a9543001206989b9`](https://github.com/ModelCloud/GPTQModel/tree/81ea93ffc475906dc54d8462a9543001206989b9). Constraint details are version-dependent; use the source matching your installed GPTQModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -129,7 +132,7 @@ The public staged path — `quantize_llama_gsq_public` for `METHOD.GPTQ` — enf
 * A fully materialized, unquantized dense Llama in eval mode on **one** CPU or CUDA device, with `attn_implementation="eager"`.
 * Symmetric W2/W3/W4 GPTQ scalar export (`format` GPTQ or GPTQ_V2) with `desc_act` and `act_group_aware` off, or AWQ W4 GEMM export using AWQ's scaled weights, integer zero points, and packer.
 * `pack_dtype` int32 and the Torch packing backend (`AUTO`/`GPTQ_TORCH`).
-* No `dynamic`, `rotation`, `adapter`, `gptaq`, `foem`, `mock_quantization`, `static_groups`, `adjacent_model`, `adaptive_clipping`, `lm_head`, `preprocessors`, `smoother`, `offload_to_disk`, or adaptive damping, and no `adapter`/`adapter_calibration_dataset`/`embed_quant_config`/`checkpoint` arguments to `quantize()`. Unsupported options raise rather than being ignored.
+* No `rotation`, `adapter`, `gptaq`, `foem`, `mock_quantization`, `static_groups`, `adjacent_model`, `adaptive_clipping`, `lm_head`, `preprocessors`, `smoother`, `offload_to_disk`, or adaptive damping, and no `adapter`/`adapter_calibration_dataset`/`embed_quant_config`/`checkpoint` arguments to `quantize()`. Unsupported options raise rather than being ignored. `dynamic` is the single exception — it is accepted only as a per-block width assignment, described in [Non-uniform bit allocation (RCO)](#non-uniform-bit-allocation-rco).
 
 The staged recipe trains all seven projections of every decoder block without dynamic skipping: query and key projections separately, value and output jointly against attention output, then the MLP projections against the decoder block output. It trains assignments and scales with the selected optimizer (Lion by default) under temperature and logit-multiplier schedules, and packs each block before capturing the next block's inputs. Block state can be checkpointed so a long W3/W2 run resumes safely; a resume validates capture metadata in the checkpoint signature.
 
@@ -142,6 +145,35 @@ The staged recipe trains all seven projections of every decoder block without dy
 | `False` | Always exports the last epoch. |
 
 Held-out validation uses validation documents supplied through the training capture path; ordinary `calibration=` alone does not create a held-out split for this guard.
+
+### Kernel acceleration
+
+Staged W3/W4 training compiles a fused scalar-relaxation kernel instead of running the eager autograd path: through NVRTC on CUDA, and through HIPRTC on ROCm since `4b36fd61` — the HIPRTC backend is selected first when `torch.version.hip` is set and binds `libhiprtc` via ctypes, so it needs no build step or new dependency. Measured on an MI350X (gfx950): ~72 ms to ~14 ms per update at W3/W4 (~5x). W2 cannot use the fused path — the kernel needs a five-choice logits tensor and a non-None initial offset, and `initial` is `None` for W2 — so W2 always runs eagerly. `GPTQMODEL_GSQ_DISABLE_CUDA_RELAXATION=1` forces the eager path everywhere; `GPTQMODEL_GSQ_DISABLE_HIP_RELAXATION=1` skips only the HIPRTC backend. When a backend is unusable the module returns `None` and training silently continues on the eager path.
+
+Separately, when the group map is the standard contiguous `arange(in) // group_size`, the scale-gradient backward reduces as a segment sum instead of a colliding duplicate-index `scatter_add_` — same terms, different reduction order (fp32 error ~1e-7, forward output bit-identical), ~1.45–1.54x faster per staged update at paper geometry on gfx950.
+
+## Non-uniform bit allocation (RCO)
+
+A staged checkpoint stores one width per decoder block, so blocks may mix widths. The GSQ paper's 2.37 and 2.62 bits-per-parameter Llama rows are exactly such non-uniform assignments, produced by RCO — Riemannian budget-constrained optimization (Helcig & Alistarh, [arXiv 2605.00649](https://arxiv.org/abs/2605.00649), cited from the GSQ paper's Sec. 4.2 and Table 1). `gptqmodel/quantization/rco.py` is a dependency-free port of the [IST-DASLab/RCO reference](https://github.com/IST-DASLab/RCO): its tangent projection, retraction, and momentum transport match the reference `alpha` bit-identically at tolerance 0.05 and 1e-6, and its knapsack rounder matches the reference solver exactly at 16 and 112 groups.
+
+An assignment is expressed per decoder block:
+
+* On the public GPTQ staged path (`quantize_llama_gsq_public`), `QuantizeConfig.dynamic` accepts **only** whole-block width entries — `{'model.layers.<n>': {'bits': 2|3|4}}` — one width per selected block. Any other module name or any override field besides `bits` raises; a non-uniform export writes per-projection `dynamic` entries for blocks whose width differs from the base `bits` and records the full map in `meta['gsq_layer_bits']` so loaders rebuild each layer at its assigned width.
+* Internally, `quantize_llama_gsq_model()` accepts `bits` as a `{layer_index: width}` dict, and `resolve_projection_bits`/`initialize_llama_gptq` accept per-projection maps; `projection_bits_for_budget` builds a greedy exact-budget assignment interpolating two widths.
+
+`scripts/gsq_paper/rco_allocate.py` builds the width database from staged per-block checkpoint arms, runs the projected Gumbel search on held-out calibration documents, and rounds the soft solution to an exact-budget assignment; `rco_materialize.py` installs each block from the arm of its assigned width and runs the normal staged export — no retraining:
+
+```bash
+python scripts/gsq_paper/rco_allocate.py --model meta-llama/Llama-3.2-1B-Instruct \
+    --corpus /models/datasets/gsq-bench/fineweb-paper \
+    --out /workspace/rco-2375 --target-bits 2.375 \
+    --arms '/workspace/w{bits}gsq4096/ckpt' --layers 16 --steps 200
+python scripts/gsq_paper/rco_materialize.py --model meta-llama/Llama-3.2-1B-Instruct \
+    --assignment /workspace/rco-2375/assignment.json \
+    --arms '/workspace/w{bits}gsq4096/ckpt' --out /workspace/rco-2375/model
+```
+
+Measured on Llama 3.2 1B (16 blocks, {W2, W3} options, held-out NLL on all 128 validation sequences): both budgets are hit exactly — 2.3750 and 2.6250 bpp, max constraint drift 9.5e-7, with the paper's 6-of-16 and 10-of-16 promotions — but **the allocation does not beat a uniform mix**: RCO 2.375 gives NLL 5.157 and 2.625 gives 4.631, versus 5.808 for uniform W2 and 3.835 for uniform W3, which is worse than a linear interpolation of those endpoints (+0.089 and +0.056 NLL). The paper's near-W3 accuracy at 2.37 bpp depends on the per-layer sensitivity structure of 8B/70B models, which a 1B model with 16 near-uniform blocks does not have. Context and next steps: [`docs/experiments/gsq-paper-reproduction.md`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/docs/experiments/gsq-paper-reproduction.md).
 
 ## Configuration reference
 
@@ -198,7 +230,7 @@ When a `gsq`/`gsq_training` option is set, `to_dict()` writes it into the quanti
 | `gsq_calibration` | FP8Config always (bool). |
 | `gsq_training` | GPTQConfig and AWQConfig when set, via `GSQTrainingConfig.to_dict()`. |
 
-A staged run additionally records `meta["gsq_training"]` (per-block run metrics) and `meta["gsq_training_recipe"] = "experimental_staged_llama_v1"` in the saved checkpoint, and the model wrapper exposes `gsq_training_run["blocks"]`. Per-module refinement leaves `gsq_diagnostics` in module state — `before`/`after` objective values, `learn_scales`, or a `skipped` status with its reason. These diagnostics are provenance, not a quality guarantee: a recorded `after` below `before` is a local-objective improvement, not evidence of better downstream accuracy.
+A staged run additionally records `meta["gsq_training"]` (per-block run metrics) and `meta["gsq_training_recipe"] = "experimental_staged_llama_v1"` in the saved checkpoint, and the model wrapper exposes `gsq_training_run["blocks"]`. A non-uniform run also records `meta["gsq_layer_bits"]` (the `{layer_index: width}` map) and publishes per-projection `dynamic` entries for blocks not at the base width. Per-module refinement leaves `gsq_diagnostics` in module state — `before`/`after` objective values, `learn_scales`, or a `skipped` status with its reason. These diagnostics are provenance, not a quality guarantee: a recorded `after` below `before` is a local-objective improvement, not evidence of better downstream accuracy.
 
 ## Paper reproduction scripts and measured results
 
@@ -216,9 +248,11 @@ python scripts/gsq_paper/compare_arms.py --corpus /models/datasets/gsq-paper \
     --dense meta-llama/Llama-3.2-1B-Instruct --n 128
 ```
 
-Measured against matched GPTQ baselines on that model (group size 128, full 4096/512/128 splits, 20 epochs, 2000 Q/K steps): **W2 −3.395 NLL / +1.19 avg accuracy**, **W4 −0.537 NLL / +0.30**, while **W3 is noise-dominated** at this scale — three runs straddle the GPTQ baseline within a 0.219-NLL spread against a nominal 0.05 effect, below the evaluation's resolution. Documented deviations: the paper's final 2-bit scale-only end-to-end stage is absent (from both this implementation and the released reference), Q/K is fit on the GPTQ-initialization split rather than the training split, and the paper's Llama 3.1 8B/70B absolute numbers do not transfer to a 1B model. The scalar relaxation's backward pass has a duplicate-index `scatter_add_`: the Q/K stage is bit-identical across reruns only with `torch.use_deterministic_algorithms(True)` (off by default; `run_arm.py --deterministic`).
+Measured against matched GPTQ baselines on that model (group size 128, full 4096/512/128 splits, 20 epochs, 2000 Q/K steps): **W2 −3.395 NLL / +1.19 avg accuracy**, **W4 −0.537 NLL / +0.30**, while **W3 is noise-dominated** at this scale — three runs straddle the GPTQ baseline within a 0.219-NLL spread against a nominal 0.05 effect, below the evaluation's resolution. Documented deviations: the paper's final 2-bit scale-only end-to-end stage is absent (from both this implementation and the released reference), Q/K is fit on the GPTQ-initialization split rather than the training split, and the paper's Llama 3.1 8B/70B absolute numbers do not transfer to a 1B model. The scalar relaxation's scale-gradient backward reduces as a segment sum when the group map is contiguous — the standard staged case — and the collision-prone `scatter_add_` remains only for non-contiguous maps. `run_arm.py --deterministic` still enables `torch.use_deterministic_algorithms(True)` (off by default) for bit-identical Q/K reruns.
 
-Full recipe tables, per-document analysis, and statistical-power notes: [`docs/experiments/gsq-paper-reproduction.md`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/docs/experiments/gsq-paper-reproduction.md) and [`docs/experiments/gsq-paper-budget-1b-w3.md`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/docs/experiments/gsq-paper-budget-1b-w3.md).
+The same harness covers the paper's non-uniform budgets via `rco_allocate.py`/`rco_materialize.py`; see [Non-uniform bit allocation (RCO)](#non-uniform-bit-allocation-rco) for usage and measured results.
+
+Full recipe tables, per-document analysis, and statistical-power notes: [`docs/experiments/gsq-paper-reproduction.md`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/docs/experiments/gsq-paper-reproduction.md) and [`docs/experiments/gsq-paper-budget-1b-w3.md`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/docs/experiments/gsq-paper-budget-1b-w3.md).
 
 ## Pitfalls and edge cases
 
@@ -226,6 +260,7 @@ Full recipe tables, per-document analysis, and statistical-power notes: [`docs/e
 * GSQ requires **enabled** configs: a `GSQConfig()` default (or `gsq` set without `enabled=True`) is accepted but does nothing.
 * Refinement increases quantization time and allocates optimizer/candidate tensors beyond `max_candidate_bytes`.
 * The staged path runs inside `quantize()` before the ordinary looper; ordinary transforms and adapters are rejected, not silently applied. Passing calibration-free options or adapter arguments raises.
+* A `dynamic` map on the staged path is a width assignment, not a general override: `model.layers.<n>` block names setting only `bits`. Per-projection overrides must go through the internal `bits` dicts instead, and any other `dynamic` shape raises.
 * FP8 `gsq_calibration=True` flips FP8 off the weight-only lifecycle and requires calibration data; adapter generation is not supported on that path.
 * GPTQ local GSQ needs calibration activations, calibrated `nn.Linear` modules, and rejects tensor-parallel padded projections; data-independent fallback skips refinement rather than failing.
 * Staged GSQ validates resumable block checkpoints by capture metadata; checkpoint payloads are version-tagged, so resumes must match the producing configuration.
@@ -233,13 +268,14 @@ Full recipe tables, per-document analysis, and statistical-power notes: [`docs/e
 
 ## Source files
 
-* [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/config.py) — `GSQConfig`, `normalize_gsq_config`, and per-method validation.
-* [`gptqmodel/quantization/gsq_training_config.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gsq_training_config.py) — `GSQTrainingConfig`.
-* [`gptqmodel/quantization/gsq_scalar.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gsq_scalar.py) — per-linear refinement core (`refine_gptq_scalar`, `refine_affine_scalar`, `gsq_enabled_for`).
-* [`gptqmodel/quantization/gsq_training.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gsq_training.py) — staged reconstruction fitting, `restore_best`, schedules.
-* [`gptqmodel/quantization/gsq_fp8.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gsq_fp8.py), [`gsq_fp8_task.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gsq_fp8_task.py), [`gsq_paro.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gsq_paro.py), [`gsq_qqq.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gsq_qqq.py), [`gsq_calibration.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gsq_calibration.py), [`gsq_batching.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gsq_batching.py), [`gsq_training_affine.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gsq_training_affine.py), [`gsq_cuda_relaxation.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gsq_cuda_relaxation.py) — method adapters and training internals.
-* [`gptqmodel/looper/gsq_training_model.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/looper/gsq_training_model.py), [`gsq_training_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/looper/gsq_training_capture.py), [`gsq_training_awq.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/looper/gsq_training_awq.py), [`fp8_gsq_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/looper/fp8_gsq_processor.py) — staged dispatch, capture, and calibrated-FP8 processor.
-* [`scripts/gsq_paper/`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375/scripts/gsq_paper) — paper reproduction runner and comparison tooling.
+* [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/config.py) — `GSQConfig`, `normalize_gsq_config`, and per-method validation.
+* [`gptqmodel/quantization/gsq_training_config.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/gsq_training_config.py) — `GSQTrainingConfig`.
+* [`gptqmodel/quantization/gsq_scalar.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/gsq_scalar.py) — per-linear refinement core (`refine_gptq_scalar`, `refine_affine_scalar`, `gsq_enabled_for`).
+* [`gptqmodel/quantization/gsq_training.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/gsq_training.py) — staged reconstruction fitting, `restore_best`, schedules, per-projection/per-block width resolution.
+* [`gptqmodel/quantization/rco.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/rco.py) — RCO port: `projected_gumbel_search`, `round_with_budget`, `achieved_bits`, `InterpolatedLlamaLayers`.
+* [`gptqmodel/quantization/gsq_fp8.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/gsq_fp8.py), [`gsq_fp8_task.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/gsq_fp8_task.py), [`gsq_paro.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/gsq_paro.py), [`gsq_qqq.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/gsq_qqq.py), [`gsq_calibration.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/gsq_calibration.py), [`gsq_batching.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/gsq_batching.py), [`gsq_training_affine.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/gsq_training_affine.py), [`gsq_cuda_relaxation.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/quantization/gsq_cuda_relaxation.py) — method adapters and training internals.
+* [`gptqmodel/looper/gsq_training_model.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/looper/gsq_training_model.py), [`gsq_training_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/looper/gsq_training_capture.py), [`gsq_training_awq.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/looper/gsq_training_awq.py), [`fp8_gsq_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/looper/fp8_gsq_processor.py) — staged dispatch, capture, and calibrated-FP8 processor.
+* [`scripts/gsq_paper/`](https://github.com/ModelCloud/GPTQModel/tree/81ea93ffc475906dc54d8462a9543001206989b9/scripts/gsq_paper) — paper reproduction runner and comparison tooling.
 
 ## See also
 

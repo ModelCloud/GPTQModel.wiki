@@ -43,7 +43,7 @@
 
 `QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, or `ParoConfig` directly.
 
-This reference describes the source API at revision `c1976918cfe3703fbcf6d1ce2440a82b26394375`. Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
+This reference describes the source API at revision `81ea93ffc475906dc54d8462a9543001206989b9`. Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
 
 Most public classes are exported from `gptqmodel.quantization`. Import MoE routing classes and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
 
@@ -909,6 +909,8 @@ MLX conversion has an additional consumer-specific restriction: every nonempty d
 | EXL3 | Fractional bits/head_bits normalize; group_size must remain -1/None. |
 | QQQ | Inherited GPTQ checks plus rejection of desc_act=True in any dictionary. |
 | VPTQ | No nonempty per-layer override dictionaries. |
+
+The staged `gsq_training` path interprets `dynamic` differently from ordinary processing: it accepts only a per-block width assignment — every entry must name a whole decoder block (`model.layers.<n>`, literal name rather than a general pattern) and set only `bits` (W2/W3/W4) — and publishes the same assignment back into the exported config. Any other module or field raises. See [GSQ — non-uniform bit allocation](GSQ#non-uniform-bit-allocation-rco).
 
 ## Usage examples
 
