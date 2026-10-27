@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="809" viewBox="0 0 1000 809" role="img" aria-labelledby="title description">
+<title id="title">Refine or retrain code assignments inside existing formats</title>
+<desc id="description">GSQ offers two opt-in paths, both exporting each method's existing checkpoint format. Local scalar refinement: Run the base method's ordinary quantizer to produce an initializer Then Sample hard code candidates. Gumbel-Softmax refinement perturbs scalar assignments against a local objective Then Keep improved codes. The initializer is retained unless a hard export-aware candidate wins Then Pack as usual. Scales, zero points and packing are unchanged Staged Llama block training: Load a materialized dense Llama. One CPU or CUDA device, eval mode, eager attention Then Train stages per block. Q/K, then V/O, then MLP with Lion and schedules Then Pack each block. Export through GPTQ or AWQ before capturing the next block's inputs Then Save plus run metadata. gsq_training config and per-block metrics enter the checkpoint GSQ is opt-in and increases quantization time. Staged training currently covers dense Llama GPTQ and AWQ export only.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="1" y="1" width="998" height="807" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
+<text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">Refine or retrain code assignments in existing formats</tspan></text>
+<text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">Two opt-in paths; both export each method's existing checkpoint format.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Local scalar refinement</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="235" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Calibrate &amp;</tspan><tspan x="56.0" dy="26">solve</tspan></text>
+<text x="56.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Run the base</tspan><tspan x="56.0" dy="25">method's ordinary</tspan><tspan x="56.0" dy="25">quantizer for an</tspan><tspan x="56.0" dy="25">initializer</tspan></text>
+<path d="M251.0 281.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="235" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Sample hard</tspan><tspan x="294.0" dy="26">codes</tspan></text>
+<text x="294.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Gumbel-Softmax</tspan><tspan x="294.0" dy="25">refinement perturbs</tspan><tspan x="294.0" dy="25">assignments against</tspan><tspan x="294.0" dy="25">a local objective</tspan></text>
+<path d="M489.0 281.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="235" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Keep improved</tspan><tspan x="532.0" dy="26">codes</tspan></text>
+<text x="532.0" y="287" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">The initializer is</tspan><tspan x="532.0" dy="25">retained unless a</tspan><tspan x="532.0" dy="25">hard candidate</tspan><tspan x="532.0" dy="25">wins</tspan></text>
+<path d="M727.0 281.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="235" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Pack as</tspan><tspan x="770.0" dy="26">usual</tspan></text>
+<text x="770.0" y="287" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Scales, zero</tspan><tspan x="770.0" dy="25">points and packing</tspan><tspan x="770.0" dy="25">stay unchanged</tspan></text>
+<text x="40" y="445" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Staged Llama block training</tspan></text>
+<rect x="40.0" y="461" width="206.0" height="235" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Materialized</tspan><tspan x="56.0" dy="26">dense Llama</tspan></text>
+<text x="56.0" y="558" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">One CPU or CUDA</tspan><tspan x="56.0" dy="25">device, eval mode,</tspan><tspan x="56.0" dy="25">eager attention</tspan></text>
+<path d="M251.0 578.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="461" width="206.0" height="235" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="294.0" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Train stages</tspan><tspan x="294.0" dy="26">per block</tspan></text>
+<text x="294.0" y="558" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Q/K, then V/O,</tspan><tspan x="294.0" dy="25">then MLP, with</tspan><tspan x="294.0" dy="25">Lion and</tspan><tspan x="294.0" dy="25">schedules</tspan></text>
+<path d="M489.0 578.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="461" width="206.0" height="235" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="532.0" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Pack each</tspan><tspan x="532.0" dy="26">block</tspan></text>
+<text x="532.0" y="558" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Export through</tspan><tspan x="532.0" dy="25">GPTQ or AWQ before</tspan><tspan x="532.0" dy="25">capturing the next</tspan><tspan x="532.0" dy="25">block's inputs</tspan></text>
+<path d="M727.0 578.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="461" width="206.0" height="235" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="770.0" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Save + run</tspan><tspan x="770.0" dy="26">metadata</tspan></text>
+<text x="770.0" y="558" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">gsq_training</tspan><tspan x="770.0" dy="25">config and per-</tspan><tspan x="770.0" dy="25">block metrics enter</tspan><tspan x="770.0" dy="25">the checkpoint</tspan></text>
+<path d="M40 738 H960" stroke="#e2e8f0"/>
+<text x="40" y="768" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">GSQ is opt-in and increases quantization time. Staged training currently covers</tspan><tspan x="40" dy="25">dense Llama GPTQ and AWQ export only.</tspan></text>
+</g></svg>

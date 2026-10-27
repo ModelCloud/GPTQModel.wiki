@@ -30,7 +30,7 @@ A quantized checkpoint is a **tensor layout plus a configuration contract**, not
 
 Here, **checkpoint** means a saved model artifact for loading or distribution. `model.save()` does not create the interrupted-quantization resume state managed by `CheckpointConfig`; see [Quantization Lifecycle](Quantization-Lifecycle) for that separate contract.
 
-This page describes revision `dc9421a5b708b0b26bb3481be6104b35738f2a3e`. The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
+This page describes revision `c1976918cfe3703fbcf6d1ce2440a82b26394375`. The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
 
 <!-- workflow:start -->
 ## Workflow at a glance

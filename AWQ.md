@@ -16,6 +16,7 @@
 - [Saved formats and packing](#saved-formats-and-packing)
 - [AWQ inference kernels](#awq-inference-kernels)
 - [Native AWQ runtime helpers](#native-awq-runtime-helpers)
+- [GSQ refinement](#gsq-refinement)
 - [Pitfalls and troubleshooting](#pitfalls-and-troubleshooting)
 - [Source files](#source-files)
 - [See also](#see-also)
@@ -39,7 +40,7 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPTQModel version.
+This page describes the implementation at [source revision `c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPTQModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -662,6 +663,10 @@ The JIT sources are `gptqmodel_ext/awq/torch_bind.cpp`, `quantization/gemm_cuda_
 
 The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>=5.20.2`. These are revision-specific package requirements, not minimum versions for the AWQ algorithm itself. Optional kernel requirements remain additional constraints; follow [Installation and quickstart](Installation-and-Quickstart) for the installed release.
 
+## GSQ refinement
+
+`AWQConfig.gsq` refines scalar AWQ export after the ordinary solve on 4-bit GEMM, GEMV, GEMV_FAST, or LLM_AWQ formats; non-GEMM formats additionally require `group_size` of -1, 32, 64, or 128. `AWQConfig.gsq_training` selects the staged dense-Llama block-training recipe with the AWQ initializer, exporting 4-bit GEMM with AWQ's scaled weights, integer zero points, and packer. `gsq` and `gsq_training` are mutually exclusive on one config. See [GSQ](GSQ).
+
 ## Pitfalls and troubleshooting
 
 | Symptom or assumption | What to check |
@@ -687,7 +692,7 @@ The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375).
 
 | Area | Key paths |
 | --- | --- |
@@ -719,6 +724,7 @@ Paths below are relative to the [verified source tree](https://github.com/ModelC
 * [Installation and quickstart](Installation-and-Quickstart)
 * [Quantization lifecycle](Quantization-Lifecycle)
 * [QuantizeConfig reference](QuantizeConfig-Reference)
+* [GSQ](GSQ)
 * [Rotation, smoothing, and norm tuning](Rotation-Smoothing-and-Norm-Tuning)
 * [Checkpoint formats and compatibility](Checkpoint-Formats-and-Compatibility)
 * [Loading and inference](Loading-and-Inference)

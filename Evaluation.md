@@ -29,7 +29,7 @@
 
 Quantization quality needs more than a successful load or plausible generated sentence. GPTQModel's current model-test evaluation delegates benchmark execution to [Evalution](https://github.com/ModelCloud/Evalution), while repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
 
-This page documents source revision [`dc9421a5`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
+This page documents source revision [`c1976918`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
 
 <!-- workflow:start -->
 ## Workflow at a glance

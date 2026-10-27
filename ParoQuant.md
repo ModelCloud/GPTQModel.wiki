@@ -14,6 +14,7 @@
 - [Optimization internals](#optimization-internals)
 - [Checkpoint and inference implementation](#checkpoint-and-inference-implementation)
 - [Benchmark and development utilities](#benchmark-and-development-utilities)
+- [GSQ refinement](#gsq-refinement)
 - [Pitfalls and edge cases](#pitfalls-and-edge-cases)
 - [Source files](#source-files)
 - [See also](#see-also)
@@ -27,7 +28,7 @@ ParoQuant quantizes linear weights in a learned, pairwise-rotated coordinate sys
 
 The method is `METHOD.PARO` (`"paroquant"`); its checkpoint format is `FORMAT.PAROQUANT` (`"paroquant"`). It is not an ordinary AWQ checkpoint, even though its integer weights use AWQ packing: the rotations and channel scales are part of the model and must be loaded with the weights.
 
-This reference describes the implementation at source revision [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Backend support and optimization controls below refer to that revision.
+This reference describes the implementation at source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Backend support and optimization controls below refer to that revision.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -399,6 +400,10 @@ The MLX runtime uses fused rotations for BF16 or multiple stages when the group 
 
 Its default model/calibration locations are local `/monster/data/model/...` paths. Adapt them to your installation before running it. The utility's default row counts and evaluation suite are benchmark choices, not additional public quantizer defaults. See [Evaluation](Evaluation) for model-quality measurement.
 
+## GSQ refinement
+
+`ParoConfig.gsq` adds a Gumbel-Softmax refinement pass to ParoQuant's module optimization (`gsq_paro.refine_paro_export`). It requires `bits` 4, `opt_scope` `"module"`, and `opt_train_on_noisy_inputs` `False`. See [GSQ](GSQ).
+
 ## Pitfalls and edge cases
 
 - Keep `sym=True` and use the ParoQuant format. Do not relabel the checkpoint as AWQ.
@@ -414,7 +419,7 @@ Its default model/calibration locations are local `/monster/data/model/...` path
 
 ## Source files
 
-Paths below are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e):
+Paths below are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375):
 
 - `gptqmodel/quantization/config.py` — configuration, method/format values, metadata.
 - `gptqmodel/quantization/paroquant/optimization.py` — optimization, STE, pairing, result contract.
@@ -448,4 +453,5 @@ Paths below are relative to the [repository](https://github.com/ModelCloud/GPTQM
 - [Checkpoint formats and compatibility](Checkpoint-Formats-and-Compatibility)
 - [MLX on Apple Silicon](MLX-Apple-Silicon)
 - [EoRA](EoRA)
+- [GSQ](GSQ)
 - [Evaluation](Evaluation)

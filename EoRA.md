@@ -30,7 +30,7 @@ EoRA is **training-free**: adapter generation uses covariance accumulation, an e
 
 The quantized base and the adapter remain separate at inference. EoRA does not change the base checkpoint's quantization method or bit width, and the low-rank factors are floating-point tensors rather than packed low-bit weights.
 
-This page documents source revision [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). The remote-loading restrictions and PEFT integration notes below apply to that revision.
+This page documents source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). The remote-loading restrictions and PEFT integration notes below apply to that revision.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -551,7 +551,7 @@ Use PEFT's `examples/sft` dependencies and script, plus the documented integrati
 - At save time request `FULL_STATE_DICT`, gather the full state, and on the world-process-zero rank select LoRA A/B tensors, move them to contiguous CPU storage, and replace `.default.weight` with `.weight` before writing `adapter_model.safetensors`.
 - Keep `--use_4bit_quantization False` for an already GPTQ-quantized checkpoint: that flag enables a different bitsandbytes QLoRA path.
 
-The exact launch recipe and save snippet are maintained in [`docs/peft.md`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/docs/peft.md). Lower sequence length when memory is limited; the documented recipe uses batch size one per GPU.
+The exact launch recipe and save snippet are maintained in [`docs/peft.md`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/docs/peft.md). Lower sequence length when memory is limited; the documented recipe uses batch size one per GPU.
 
 ## Repository examples and evaluation
 
@@ -605,7 +605,7 @@ The evaluation script's task choices are `"mmlu"`, `"arc"`, and `"all"` (default
 
 ## Source files
 
-Paths are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e):
+Paths are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375):
 
 - `gptqmodel/eora/__init__.py` — package exports.
 - `gptqmodel/eora/eora.py` — statistics, segment merging, eigen/SVD factorization.

@@ -35,7 +35,7 @@ EXL3 is GPTQModel's integration of the ExLlamaV3 trellis-quantized weight format
 
 Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPTQModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
 
-This page describes the implementation in [source revision dc9421a5b708b0b26bb3481be6104b35738f2a3e](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
+This page describes the implementation in [source revision c1976918cfe3703fbcf6d1ce2440a82b26394375](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -389,7 +389,7 @@ EXL3 and [VPTQ](VPTQ) both use calibration/Hessian information and nonuniform we
 
 ## MI350X quantization lifecycle measurements
 
-[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/dc9421a5b708b0b26bb3481be6104b35738f2a3e/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
+[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
 
 | Measured item | Recorded value |
 | --- | --- |

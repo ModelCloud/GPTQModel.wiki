@@ -43,7 +43,7 @@
 
 `QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, or `ParoConfig` directly.
 
-This reference describes the source API at revision `dc9421a5b708b0b26bb3481be6104b35738f2a3e`. Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
+This reference describes the source API at revision `c1976918cfe3703fbcf6d1ce2440a82b26394375`. Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
 
 Most public classes are exported from `gptqmodel.quantization`. Import MoE routing classes and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
 
@@ -261,6 +261,8 @@ Inherits `PreProcessorConfig`; adds the following fields. Supported exports are 
 | `static_groups` | `bool` | `False` | Use fixed group assignments during GPTQ quantization rather than recomputing groups under activation ordering. |
 | `gptaq` | `Optional[GPTAQConfig]` | `None` | Optional GPTAQConfig/dict using a full-precision reference path for calibration-error correction. |
 | `foem` | `Optional[FOEMConfig]` | `None` | Optional FOEMConfig/dict for FOEM error correction; see alpha/beta semantics and serialization caveat. |
+| `gsq` | `Optional[GSQConfig]` | `None` | Optional GSQConfig/dict for opt-in Gumbel-Softmax refinement of scalar GPTQ export; see GSQConfig constraints below. |
+| `gsq_training` | `Optional[GSQTrainingConfig]` | `None` | Optional GSQTrainingConfig/dict selecting the staged dense-Llama block-training recipe; mutually exclusive with enabled `gsq`. |
 | `mock_quantization` | `bool` | `False` | Skip heavy quantization computations for fast loading/structure validation. Not a quality or accuracy mode. |
 | `hessian` | `Optional[HessianConfig]` | `HessianConfig()` | HessianConfig/dict/None; None creates default chunking/staging configuration. |
 
@@ -304,6 +306,49 @@ GPTAQ and FOEM device validation only requires a nonempty string or `torch.devic
 
 MSE budgets are binary units: `"256M"` is 256 MiB, `"1GB"` is 1 GiB, and digit-only strings are bytes. Negative integers, booleans, fractional-unit strings and unsupported units raise. None selects **16 MiB on CPU, 256 MiB on other devices**. Zero requests single-candidate chunking (and one-token AWQ product tiles). Budgets size individual chunks/buffers; they cannot cap total memory or make a minimum candidate smaller than its required workspace. `bool(MSEConfig)` tests `norm > 0`.
 
+### GSQConfig
+
+Optional Gumbel-Softmax refinement of an existing scalar grid, accepted on `GPTQConfig`, `AWQConfig`, `RTNConfig`, `QQQConfig`, `FP8Config`, and `ParoConfig` as a `GSQConfig`, a dictionary, or `None`. Per-method format/bit constraints are validated on the owning config; see [GSQ](GSQ).
+
+| Field | Declared type | Declared default | Meaning and normalization |
+| --- | --- | --- | --- |
+| `enabled` | `bool` | `False` | Master switch; must be bool. |
+| `steps` | `int` | `100` | Refinement steps per layer; integer >= 1. |
+| `candidates` | `int` | `33` | Hard-code candidates per row chunk; integer >= 2. |
+| `seed` | `int` | `7` | Refinement RNG seed; integer >= 0. |
+| `learning_rate` | `float` | `0.1` | Candidate optimizer rate; finite positive. |
+| `temperature_start` | `float` | `1.0` | Initial Gumbel-Softmax temperature; finite positive. |
+| `temperature_end` | `float` | `0.1` | Final temperature; finite positive. |
+| `max_candidate_bytes` | `int` | `64 * 1024**2` | Candidate-bank byte budget per output-row chunk; integer >= 1. Not a total-memory cap. |
+| `learn_scales` | `bool` | `False` | Tune stored scales where the method permits; rejected by QQQ, FP8, and ParoQuant. |
+| `modules` | `Optional[Tuple[str, ...]]` | `None` | Nonempty sequence of PCRE regexes restricting refinement to matching module full names; each must compile. |
+
+### GSQTrainingConfig
+
+Opt-in staged dense-Llama block training, accepted on `GPTQConfig` (initializer `gptq`/`rtn`) and `AWQConfig` (initializer `awq`). Dictionary input is normalized; on `AWQConfig` a missing `initializer` defaults to `awq`. Full staged-path requirements are on [GSQ](GSQ).
+
+| Field | Declared type | Declared default | Meaning and normalization |
+| --- | --- | --- | --- |
+| `enabled` | `bool` | `False` | Master switch; must be bool. |
+| `initializer` | `str` | `'gptq'` | `gptq`, `rtn`, or `awq`; must match the owning config's method. |
+| `optimizer` | `str` | `'lion'` | `lion` or `adamw`. |
+| `seed` | `int` | `7` | Training RNG seed; integer >= 0. |
+| `epochs` | `int` | `20` | Reconstruction epochs per stage; integer >= 1. |
+| `batch_size` | `int` | `64` | Documents per training batch; integer >= 1. |
+| `microbatch_size` | `int` | `2` | Microbatch documents; integer >= 1 and <= `batch_size`. |
+| `qk_steps` | `int` | `2000` | Update steps for the Q/K stage; integer >= 1. |
+| `damp_percent` | `float` | `0.01` | Staged Hessian damping fraction; finite nonnegative. Renamed `qk_damp_percent` by `training_kwargs()`. |
+| `assignment_lr` | `float` | `1e-4` | Assignment learning rate; finite positive. |
+| `scale_lr` | `float` | `5e-5` | Scale learning rate; finite positive. |
+| `weight_decay` | `float` | `1.0` | Optimizer weight decay; finite nonnegative. |
+| `betas` | `tuple[float, float]` | `(0.9, 0.95)` | Two optimizer moments, each in [0, 1). |
+| `temperature` | `tuple[float, float]` | `(2.0, 0.05)` | (start, end) sampling-temperature endpoints; both positive. |
+| `multiplier` | `tuple[float, float]` | `(100.0, 500.0)` | (start, end) logit-scale multiplier endpoints; both positive. |
+| `warmup_steps` | `int` | `0` | LR warmup steps; integer >= 0. |
+| `min_lr` | `float` | `0.1` | Final LR fraction; finite, <= 1. |
+| `decay` | `str` | `'cosine'` | LR decay: `cosine`, `linear`, or `constant`. |
+| `restore_best` | `bool \| None` | `None` | `None` auto-selects the best held-out validation epoch when validation batches exist (else the last epoch); `True` requires validation batches every stage; `False` always exports the last epoch. |
+
 ## RTNConfig and legacy WeightOnlyConfig
 
 ### RTNConfig fields
@@ -312,6 +357,7 @@ MSE budgets are binary units: `"256M"` is 256 MiB, `"1GB"` is 1 GiB, and digit-o
 | --- | --- | --- | --- |
 | `method` | `METHOD` | `METHOD.GPTQ` | Algorithm family, normalized to METHOD. Concrete classes validate their allowed family; the factory may repair incompatible family hints. |
 | `format` | `FORMAT` | `FORMAT.GPTQ` | Authoritative serialized layout. Usually a FORMAT value; GGUF, FP8, and BitsAndBytes instead expose a subtype string and resolve their family separately. |
+| `gsq` | `Optional[GSQConfig]` | `None` | Optional GSQConfig/dict; scalar GPTQ or AWQ export formats only, AWQ-family formats require `bits` 4. |
 
 `RTNConfig` uses a weight-only lifecycle and GPTQ-family packing by default; it has no Hessian/damping fields. Config-level export choices are GPTQ, GPTQ_V2, GPTQ_P, GEMM, GEMV, GEMV_FAST and LLM_AWQ. `export_quant_method()` determines the output family from the layout, so AWQ-shaped RTN exports advertise the AWQ family.
 
@@ -331,6 +377,8 @@ MSE budgets are binary units: `"256M"` is 256 MiB, `"1GB"` is 1 GiB, and digit-o
 | `method` | `METHOD` | `METHOD.AWQ` | Algorithm family, normalized to METHOD. Concrete classes validate their allowed family; the factory may repair incompatible family hints. |
 | `format` | `FORMAT` | `FORMAT.GEMM` | Authoritative serialized layout. Usually a FORMAT value; GGUF, FP8, and BitsAndBytes instead expose a subtype string and resolve their family separately. |
 | `scale_search_chunked_activations` | `bool` | `True` | Stream/chunk AWQ reference and reconstruction activations to reduce peak scale-search memory; saved in meta. |
+| `gsq` | `Optional[GSQConfig]` | `None` | Optional GSQConfig/dict; 4-bit GEMM/GEMV/GEMV_FAST/LLM_AWQ only, non-GEMM also requires `group_size` in -1, 32, 64, 128. |
+| `gsq_training` | `Optional[GSQTrainingConfig]` | `None` | Optional GSQTrainingConfig/dict; staged training requires `initializer` `awq` and 4-bit GEMM export. Mutually exclusive with enabled `gsq`. |
 
 AWQ defaults to `desc_act=False`. Valid config exports are GEMM, GEMV, GEMV_FAST, MARLIN, BITBLAS and LLM_AWQ; unsupported recognized formats are repaired to GEMM. Export writes `zero_point = not sym` and `version = format`. GEMV_FAST and LLM_AWQ packing are forced to int16 by the model quantization entry point. New MARLIN-format quantization is rejected there even though the config accepts the legacy layout.
 
@@ -341,7 +389,7 @@ AWQ defaults to `desc_act=False`. Valid config exports are GEMM, GEMV, GEMV_FAST
 | `method` | `METHOD` | `METHOD.QQQ` | Algorithm family, normalized to METHOD. Concrete classes validate their allowed family; the factory may repair incompatible family hints. |
 | `format` | `FORMAT` | `FORMAT.QQQ` | Authoritative serialized layout. Usually a FORMAT value; GGUF, FP8, and BitsAndBytes instead expose a subtype string and resolve their family separately. |
 
-Inherits all GPTQConfig fields; method/format are QQQ. Damping defaults differ: 0.005 and 0.001. `desc_act=True` is rejected globally and in any dynamic dictionary. QQQ's packed runtime has contiguous group scales and no GPTQ `g_idx` buffer. `to_dict()` additionally writes `wbits` for vLLM's QQQ loader. Config bit parsing is inherited, but the QQQ runtime declares 4-bit support, not all base widths.
+Inherits all GPTQConfig fields; method/format are QQQ. Damping defaults differ: 0.005 and 0.001. `desc_act=True` is rejected globally and in any dynamic dictionary. QQQ's packed runtime has contiguous group scales and no GPTQ `g_idx` buffer. `to_dict()` additionally writes `wbits` for vLLM's QQQ loader. Config bit parsing is inherited, but the QQQ runtime declares 4-bit support, not all base widths. The inherited `gsq` field is accepted only with `FORMAT.QQQ` export and `learn_scales=False`; staged `gsq_training` is rejected outright for QQQ packing.
 
 ## VPTQConfig
 
@@ -407,6 +455,7 @@ Outlier residual codebooks are unsupported. `npercent` has no upper-bound check 
 | `opt_quantizer_impl` | `str` | `'reference'` | Lowercased quantizer implementation: fast or reference. |
 | `opt_channel_scale_clamp_min` | `float` | `PAROQUANT_OPT_SCALE_CLAMP_MIN_DEFAULT` | Positive float channel-scale lower bound, strictly less than the upper bound. Constant default resolves to 0.01. |
 | `opt_channel_scale_clamp_max` | `float` | `PAROQUANT_OPT_SCALE_CLAMP_MAX_DEFAULT` | Positive float channel-scale upper bound, strictly greater than the lower bound. Constant default resolves to 100.0. |
+| `gsq` | `Optional[GSQConfig]` | `None` | Optional GSQConfig/dict; requires `bits` 4, `opt_scope` `module`, and `opt_train_on_noisy_inputs` `False`. |
 
 ParoQuant's algorithm token is `METHOD.PARO = "paroquant"`, not `"paro"`. `format` is repaired to PAROQUANT. Integer/float fields are explicitly coerced before their bounds are checked; boolean-like options use Python bool conversion except for the explicit gradient-checkpointing string parser. Channel-scale clamp defaults are `1e-2` and `1e2`. Optimizer controls are stored under meta; `krot` is top-level and passed to layer constructors.
 
@@ -423,6 +472,8 @@ ParoQuant's algorithm token is `METHOD.PARO = "paroquant"`, not `"paro"`. `forma
 | `weight_scale_method` | `str` | `'row'` | FP8 scaling granularity: tensor, row, or block. block requires weight_block_size; a block size is forbidden with other methods. |
 | `weight_block_size` | `Optional[Union[List[int], Tuple[int, int]]]` | `None` | Optional 2-item positive integer [rows, cols] list/tuple, stored as list. Through the factory, specifying this without a scaling method infers block. |
 | `weight_scale_semantics` | `str` | `'inverse'` | Only inverse is accepted: quantization multiplies dense weights by scale_inv; reconstruction divides stored FP8 values by scale_inv. |
+| `gsq` | `Optional[GSQConfig]` | `None` | Optional GSQConfig/dict; requires fixed inverse scales (`learn_scales` rejected) and finite E4M3/E5M2 weight storage (`float8_e8m0fnu` rejected). |
+| `gsq_calibration` | `bool` | `False` | Collect calibration statistics for FP8 GSQ through the looper; requires enabled `gsq` and `weight_scale_method` row or block. Flips FP8 off the weight-only lifecycle. |
 
 FP8 forces `group_size=-1`, `desc_act=False`, `sym=True` and requires bits=8. Config construction checks that the installed Torch provides the selected float8 dtype. Hardware-native arithmetic support is a separate backend requirement. The factory infers block scaling when a block size is given without a scaling method; **direct** `FP8Config(weight_block_size=[...])` retains its declared method `row` and therefore requires explicitly setting `weight_scale_method="block"`.
 
@@ -929,12 +980,12 @@ print(json.dumps(payload, indent=2))
 | Method/format | Both method + quant_method and format + checkpoint_format are emitted. Canonical code fields are method and format. |
 | Common top-level | bits, dynamic, group_size, desc_act, lm_head, activation, pack_dtype name, rotation; None/empty dictionaries are omitted. sym is added by GPTQ/RTN/QQQ, while AWQ/ParoQuant use zero_point. |
 | Metadata | Starts from a shallow copy of meta; adds fallback, offload, telemetry, pack_impl, GC/finalization/forward-parallel and placement strategy settings; MoE when enabled. Hooks add method-specific data. |
-| GPTQ | meta contains scalar mse.norm, mock_quantization, act_group_aware, hessian and selected GPTAQ/FOEM branch. The model writer additionally records damping, static_groups, true_sequential, quantizer version and URI. |
-| AWQ | Adds zero_point, version, format and meta.scale_search_chunked_activations. |
+| GPTQ | meta contains scalar mse.norm, mock_quantization, act_group_aware, hessian and selected GPTAQ/FOEM branch. The model writer additionally records damping, static_groups, true_sequential, quantizer version and URI. `gsq` and `gsq_training` are emitted at top level when set. |
+| AWQ | Adds zero_point, version, format and meta.scale_search_chunked_activations; `gsq` and `gsq_training` are emitted at top level when set. |
 | RTN | Adds sym and meta.weight_only with smoothing descriptor. |
 | ParoQuant | Adds zero_point and krot at top level; all opt_* fields go under meta. |
 | VPTQ | Adds codebook, vector, grouping, k-means, norm, permutation, block and damping settings at top level. |
-| FP8 | Adds subtype and scale method/block size/semantics. |
+| FP8 | Adds subtype and scale method/block size/semantics, `gsq_calibration`, and `gsq` when set. |
 | BitsAndBytes | Adds subtype, block_size and compress_statistics. |
 | EXL3 | Adds fractional bits/head_bits, out_scales, codebook, tensor_storage and calibration when present. |
 | GGUF | Omits group_size, desc_act, pack_dtype and GPTQ-specific offload/fallback/packing/placement metadata; retains subtype and bits. |
@@ -949,7 +1000,7 @@ Keep canonical and compatibility keys consistent. In constructor kwargs, `method
 This is a checkpoint/inference descriptor, **not a lossless dump of every constructor field**:
 
 * MSE workspace budgets are not emitted by the GPTQ metadata hook: meta.mse remains the legacy scalar exponent. Reapply budgets in a new calibration job.
-* `to_dict()` aliases dynamic and removes adapter overrides in place; deep-copy the config first when you need a non-mutating inspection.
+* `to_dict()` serializes a deep copy of `dynamic`, so adapter keys and serialized bits are stripped from the payload without mutating the live config.
 * GPTQConfig's metadata override does not call the preprocessing parent hook, so its preprocessors are not automatically emitted. The same applies to GPTQ-derived QQQ/VPTQ; ParoConfig also overrides without calling that parent hook.
 * The standalone GPTQ metadata branch writes gptaq=None when gptaq is absent; FOEM-only provenance is supplied by the model writer. When both are present, the branch writes FOEM. Do not use config-only JSON as a complete calibration audit trail.
 * `static_groups` is recorded by the model writer under meta but is not included in the reader's meta-restoration map. `true_sequential` and damping are restored from meta. User meta keys can be overwritten by generated runtime/provenance keys.
@@ -972,6 +1023,7 @@ This is a checkpoint/inference descriptor, **not a lossless dump of every constr
 ## Source files
 
 * `gptqmodel/quantization/config.py` — all dataclasses, enums, normalization, dynamic rules and JSON serialization.
+* `gptqmodel/quantization/gsq_training_config.py` — `GSQTrainingConfig` fields and validation (see [GSQ](GSQ)).
 * `gptqmodel/quantization/__init__.py` — public configuration exports.
 * `gptqmodel/adapter/adapter.py` — Adapter/Lora, descriptor normalization and runtime application.
 * `gptqmodel/models/base.py` — quantize/requantize, embedding argument normalization and MARLIN export rejection.

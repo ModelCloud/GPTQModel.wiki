@@ -71,6 +71,7 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 - [GGUF](GGUF) — GGML block types, GPTQModel checkpoint directories, and eligible `.gguf` import paths; not a standalone `.gguf` exporter.
 - [BitsAndBytes](BitsAndBytes) — NF4/FP4/INT8 bitsandbytes quantization.
 - [EoRA (Eigenspace Low-Rank Adapter)](EoRA) — post-quantization accuracy recovery adapters.
+- [GSQ](GSQ) — opt-in Gumbel-Softmax refinement of scalar methods, plus staged dense-Llama block training exported through GPTQ or AWQ formats.
 - [Rotations, Smoothing, and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning) — Hadamard/random rotations, weight-block smoothing, FOEM, GAR, and post-quant norm refinement.
 
 ## Using a quantized model
@@ -100,6 +101,6 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 
 ## Documentation scope
 
-These pages describe [GPTQModel 7.7.0 at source revision `dc9421a`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
+These pages describe [GPTQModel 7.7.0 at source revision `c197691`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
 
 The workflow diagrams are SVGs with text alternatives. Each lane follows its arrows from left to right; the caption identifies alternatives, independent concerns, or nested loops. They complement the API references rather than replacing their validation rules.

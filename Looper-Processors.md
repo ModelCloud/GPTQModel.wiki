@@ -35,7 +35,7 @@
 
 Processors implement the algorithm-specific part of quantization: calibration hooks, statistics or activation capture, numerical conversion, reconstruction for sequential replay, packed-module installation, and adapter generation. The looper owns scheduling; the processor owns the work and state that scheduling invokes.
 
-This reference covers every direct `LoopProcessor` subclass in `gptqmodel/looper/` at source revision [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e), including the planning-only `ModulePreProcessor`. For the full call graph, stages, device pools, offload policy, and resume transactions, read [Quantization Lifecycle](Quantization-Lifecycle).
+This reference covers every direct `LoopProcessor` subclass in `gptqmodel/looper/` at source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375), including the planning-only `ModulePreProcessor`. For the full call graph, stages, device pools, offload policy, and resume transactions, read [Quantization Lifecycle](Quantization-Lifecycle).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -129,7 +129,7 @@ def __init__(
 
 When `calibration` is supplied, the base requires a nonempty sized input and a `prepare_dataset_func`. It delegates concatenation, sorting, batching, and separator handling to that function. Fewer than `256` supplied samples and prepared average sequence length below `256` generate warnings. Without supplied calibration it initializes zero batches and an empty calibration list; no-forward processors override verification as appropriate.
 
-Missing data and explicit empty data take different branches: `calibration=[]` is rejected by the supplied-data length check, but `calibration=None` creates `calibration_dataset=[]`. Several concrete verifiers reject only `None`, not an empty list, so their successful return does not prove that activation capture has usable batches. The base also does not forward the public `calibration_data_min_length` to `prepare_dataset_func`; ordinary preparation retains the helper's default `10` at this revision. See [Quantization Lifecycle](Quantization-Lifecycle) for the complete preparation chain and filtering caveat.
+Missing data and explicit empty data take different branches: `calibration=[]` is rejected by the supplied-data length check, but `calibration=None` creates `calibration_dataset=[]`. Several concrete verifiers reject only `None`, not an empty list, so their successful return does not prove that activation capture has usable batches. The base forwards the public `calibration_data_min_length` through `prepare_dataset_func` (a `functools.partial` binding), so the ordinary path honors the argument; multimodal `prepare_dataset` overrides receive it via `**kwargs` and may apply different filtering. See [Quantization Lifecycle](Quantization-Lifecycle) for the complete preparation chain.
 
 `result_save(key, value)`, `result_get(key, default=None)`, `result_pop(key, default=None)`, and `results()` provide locked result access; `results()` returns a mapping copy. The base is an override contract with no-op methods, not an `abc.ABC` implementation that automatically rejects missing overrides.
 

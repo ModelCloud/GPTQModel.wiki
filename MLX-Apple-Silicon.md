@@ -28,7 +28,7 @@
 
 ## Overview
 
-The contracts below describe [source revision dc9421a5](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e); installed MLX-LM behavior and supported architectures can also vary by dependency version.
+The contracts below describe [source revision c1976918](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375); installed MLX-LM behavior and supported architectures can also vary by dependency version.
 
 GPTQModel's MLX support has three separate entry points:
 

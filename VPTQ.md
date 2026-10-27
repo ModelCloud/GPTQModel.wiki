@@ -631,7 +631,7 @@ The script reports synchronized GPU-event timing and wall-clock latency, includi
 
 ## Source files
 
-The behavior above follows the implementation at [dc9421a5b708](https://github.com/ModelCloud/GPTQModel/commit/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Key source paths:
+The behavior above follows the implementation at [c1976918cfe3](https://github.com/ModelCloud/GPTQModel/commit/c1976918cfe3703fbcf6d1ce2440a82b26394375). Key source paths:
 
 | Path | Responsibility |
 | --- | --- |

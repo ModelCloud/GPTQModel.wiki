@@ -23,7 +23,7 @@
 
 Quantization represents numerical values with a smaller set of possible values than the original floating-point representation. For an LLM, the most common starting point is to replace FP16/BF16 linear-layer weights with low-bit integer codes plus the metadata needed to reconstruct their approximate values. The model still performs the same language-modeling task; the numerical representation and the implementation of some operations change.
 
-This page separates general quantization concepts from GPTQModel's configuration and runtime contracts. The implementation descriptions and defaults below refer to GPTQModel **7.7.0**, checked against source revision [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Older checkpoints, older releases, and external inference engines can have different defaults or supported combinations.
+This page separates general quantization concepts from GPTQModel's configuration and runtime contracts. The implementation descriptions and defaults below refer to GPTQModel **7.7.0**, checked against source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Older checkpoints, older releases, and external inference engines can have different defaults or supported combinations.
 
 Start with [Installation and Quickstart](Installation-and-Quickstart) for a complete runnable workflow, or [QuantizeConfig Reference](QuantizeConfig-Reference) for the complete configuration surface.
 
@@ -361,7 +361,7 @@ The Torch decoder reconstructs the equivalent of `scales[g_idx] * (codes - zeros
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375):
 
 - `README.md` — platform matrix, method/format/backend overview, and precision examples.
 - `docs/quantization-guide.md` — weight/activation distinction and end-to-end recipe map.

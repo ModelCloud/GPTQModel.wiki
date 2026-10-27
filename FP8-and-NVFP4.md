@@ -14,6 +14,7 @@
 - [Native FP8 and FP4 checkpoint sources](#native-fp8-and-fp4-checkpoint-sources)
 - [GPTQ W4A-FP8 and W4A-NVFP4](#gptq-w4a-fp8-and-w4a-nvfp4)
 - [Activation mathematics and kernels](#activation-mathematics-and-kernels)
+- [GSQ refinement](#gsq-refinement)
 - [Pitfalls and edge cases](#pitfalls-and-edge-cases)
 - [Source files](#source-files)
 - [See also](#see-also)
@@ -35,7 +36,7 @@ GPTQModel has several distinct floating-point quantization paths. They differ in
 
 The W4A paths do **not** save FP8 or FP4 weight checkpoints. They execute native GPTQ INT4 weights through floating tensor-core operands at runtime. Conversely, `FP8Config` is not a switch for the GPTQ W4A activation stream.
 
-This page describes [source revision dc9421a5b708b0b26bb3481be6104b35738f2a3e](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
+This page describes [source revision c1976918cfe3703fbcf6d1ce2440a82b26394375](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -696,6 +697,10 @@ Each entry in `boundaries` contains:
 
 The implementation calibrates producers in topological order using maximum calibration and each producer's runtime block-scale recipe. It caches one layer's sample state on CPU, then propagates calibrated carriers into the next layer. On failure it restores prior producer scales and policy/config metadata; the procedure does not update GPTQ weights.
 
+## GSQ refinement
+
+`FP8Config.gsq` refines FP8 weight export on finite E4M3/E5M2 storage — `float8_e8m0fnu` is rejected — with fixed inverse scales, so `learn_scales` is unsupported. The default mode is weight-only; `gsq_calibration=True` instead collects calibration statistics through a dedicated looper processor and requires `weight_scale_method` `"row"` or `"block"` plus calibration data. See [GSQ](GSQ).
+
 ## Pitfalls and edge cases
 
 | Symptom or assumption | Explanation/action |
@@ -746,6 +751,7 @@ The implementation calibrates producers in topological order using maximum calib
 - [QuantizeConfig Reference](QuantizeConfig-Reference)
 - [GPTQ](GPTQ)
 - [AWQ](AWQ)
+- [GSQ](GSQ)
 - [BitsAndBytes](BitsAndBytes)
 - [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
 - [Kernel Backends Reference](Kernel-Backends-Reference)

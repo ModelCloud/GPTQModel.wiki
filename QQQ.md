@@ -12,6 +12,7 @@
 - [Usage and configuration](#usage-and-configuration)
 - [Rotation and QQQ](#rotation-and-qqq)
 - [Implementation internals](#implementation-internals)
+- [GSQ refinement](#gsq-refinement)
 - [Pitfalls and edge cases](#pitfalls-and-edge-cases)
 - [Source files](#source-files)
 - [See also](#see-also)
@@ -382,6 +383,10 @@ Whole-row signed nibbles transfer to MLX affine **4-bit** storage without requan
 
 See [MLX on Apple Silicon](MLX-Apple-Silicon) for installation, model conversion, and runtime entry points.
 
+## GSQ refinement
+
+`QQQConfig.gsq` refines QQQ's 4-bit packing against captured calibration moments. It requires `FORMAT.QQQ` export and fixed scales — `learn_scales` is rejected — and skips non-`nn.Linear` or tensor-parallel-padded modules. Staged `gsq_training` is unsupported for QQQ. See [GSQ](GSQ).
+
 ## Pitfalls and edge cases
 
 | Symptom or misconception | Explanation/action |
@@ -399,7 +404,7 @@ See [MLX on Apple Silicon](MLX-Apple-Silicon) for installation, model conversion
 
 ## Source files
 
-The behavior above follows the implementation at [dc9421a5b708](https://github.com/ModelCloud/GPTQModel/commit/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Relevant paths in the repository:
+The behavior above follows the implementation at [c1976918cfe3](https://github.com/ModelCloud/GPTQModel/commit/c1976918cfe3703fbcf6d1ce2440a82b26394375). Relevant paths in the repository:
 
 | Path | Responsibility |
 | --- | --- |
@@ -426,6 +431,7 @@ The behavior above follows the implementation at [dc9421a5b708](https://github.c
 - [What Is Quantization](What-Is-Quantization)
 - [GPTQ](GPTQ)
 - [VPTQ](VPTQ)
+- [GSQ](GSQ)
 - [QuantizeConfig Reference](QuantizeConfig-Reference)
 - [Quantization Lifecycle](Quantization-Lifecycle)
 - [Looper Processors](Looper-Processors)

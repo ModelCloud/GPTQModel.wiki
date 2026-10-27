@@ -40,7 +40,7 @@ There are two distinct execution paths:
 | Calibration-based | `quantize_config.uses_weight_only_lifecycle()` returns `False` | `ModuleLooper` | Input capture, subset statistics, and post-process replay as required by the processors |
 | Weight-only | That method returns `True` | `WeightOnlyLooper` with `WeightOnlyProcessor` | None; conversion uses the source weights directly |
 
-This page follows the implementation at source revision [`dc9421a5b708b0b26bb3481be6104b35738f2a3e`](https://github.com/ModelCloud/GPTQModel/tree/dc9421a5b708b0b26bb3481be6104b35738f2a3e). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+This page follows the implementation at source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -112,7 +112,7 @@ def quantize(
 | `backend` | `BACKEND.AUTO` | Normalized together with method, format, activation mode, and device before validating/selecting the packing kernel |
 | `adapter` | `None` | Replaces `quantize_config.adapter` when supplied; a `Lora` requests EoRA processing |
 | `adapter_calibration_dataset` | `None` | Optional separate EoRA calibration dataset; otherwise EoRA uses `calibration` |
-| `calibration_data_min_length` | `10` | Present in this signature, but at this revision the ordinary processor-construction path does **not** forward it to `prepare_dataset`; see the ingestion caveat below |
+| `calibration_data_min_length` | `10` | Forwarded to dataset preparation on the ordinary path (see the forwarding note below); filters short examples |
 | `calibration_concat_separator` | `None` | Forwarded to preparation; the helper treats `None` as an empty separator when concatenating |
 | `embed_quant_config` | `None` | Normalized embedding conversion request; can also accept a `QuantizeEmbed` value |
 | `embed_quant_mode` | `None` | Compatibility alternative; cannot be supplied together with `embed_quant_config` |
@@ -248,7 +248,7 @@ Processing order matters:
 5. Sort ascending/descending by length, shuffle, or preserve order.
 6. Batch/collate according to `batch_size` and the model's batch-quantization support.
 
-**Minimum-length forwarding caveat:** this revision exposes `calibration_data_min_length` on `quantize()`, but `_quantize_with_calibration()` and `LoopProcessor.__init__()` do not pass that value to `prepare_dataset()`. The helper therefore uses its default on the ordinary path. Do not assume that changing only the public argument changes filtering. `prepare_dataset(..., calibration_data_min_length=...)` itself accepts the value, but calling it manually does not remove the ordinary path's subsequent preparation step.
+**Minimum-length forwarding:** the processor-construction paths bind `quantize()`'s `calibration_data_min_length` into `prepare_dataset_func` with `functools.partial`, so the public argument reaches the preparation helper on the ordinary path. Model `prepare_dataset` overrides accept it through `**kwargs`, but whether a multimodal adapter applies the same length filter is adapter-specific — check the adapter's own preparation contract rather than assuming uniform filtering.
 
 `LoopProcessor` computes `num_batches` and `total_calibration_tokens` from prepared batches; token counting uses attention masks when available. Batch indices are stored in thread-local state during forward replay so capture order can remain deterministic even with multiple forward workers. Each processor has a cache; processors that return `False` from `verify_calibration_dataset(index)` can reuse the preceding processor's cache. Raw prepared datasets are released once initial input capture is complete.
 

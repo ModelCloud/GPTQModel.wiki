@@ -18,6 +18,7 @@
 - [GGUF](GGUF)
 - [BitsAndBytes](BitsAndBytes)
 - [EoRA](EoRA)
+- [GSQ](GSQ)
 - [Rotations, Smoothing, Norm Tuning](Rotation-Smoothing-and-Norm-Tuning)
 
 **Using a model**
