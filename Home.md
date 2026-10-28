@@ -88,6 +88,7 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 - [Memory, Offload, and Multi-GPU](Memory-Offload-and-Multi-GPU) — VRAM strategies, DeviceThreadPool, LazyTurtle, disk offload, multi-GPU quantization.
 - [MLX (Apple Silicon)](MLX-Apple-Silicon) — the complete MLX backend and `GPTQModel.quantize_mlx`.
 - [Hugging Face Integration](HuggingFace-Integration) — transformers/optimum compatibility, hub uploads, PEFT, hf_kernels.
+- [Supported Models](Supported-Models) — the complete model registry: every supported `model_type`, its creator, Hugging Face base weights, and definition class.
 - [Multimodal and MoE Models](Multimodal-and-MoE-Models) — vision/audio towers and mixture-of-experts quantization.
 
 ## Internals

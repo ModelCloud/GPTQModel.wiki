@@ -33,6 +33,7 @@
 - [Memory, Offload, Multi-GPU](Memory-Offload-and-Multi-GPU)
 - [MLX (Apple Silicon)](MLX-Apple-Silicon)
 - [Hugging Face Integration](HuggingFace-Integration)
+- [Supported Models](Supported-Models)
 - [Multimodal and MoE Models](Multimodal-and-MoE-Models)
 
 **Internals**
