@@ -25,9 +25,9 @@
 
 ## Overview
 
-A model definition tells GPTQModel how a Hugging Face model is organized, which modules may be quantized, the order in which their activations must be collected, and which model-specific loading and replay hooks are necessary. Definitions are Python subclasses of `BaseQModel` in `gptqmodel/models/definitions/`; `MODEL_MAP` in `gptqmodel/models/auto.py` selects one using the checkpoint configuration's `model_type`.
+A model definition tells GPT-QModel how a Hugging Face model is organized, which modules may be quantized, the order in which their activations must be collected, and which model-specific loading and replay hooks are necessary. Definitions are Python subclasses of `BaseQModel` in `gptqmodel/models/definitions/`; `MODEL_MAP` in `gptqmodel/models/auto.py` selects one using the checkpoint configuration's `model_type`.
 
-This page describes the source at revision `c1976918cfe3703fbcf6d1ce2440a82b26394375`. Architecture names and Transformers layouts change between releases; inspect the definition shipped with the installed GPTQModel version, not just a checkpoint's marketing name.
+This page describes the source at revision `c1976918cfe3703fbcf6d1ce2440a82b26394375`. Architecture names and Transformers layouts change between releases; inspect the definition shipped with the installed GPT-QModel version, not just a checkpoint's marketing name.
 
 **The current declaration is named `module_tree`.** There is no `BaseQModel.layers_modules_tree` declaration in this revision. Similarly, “base modules” and “layer modules” describe computed plans: use `get_base_modules()`, `build_layer_modules()`, `simple_layer_modules()`, and `full_layer_modules()`, rather than assigning old `base_modules` or `layer_modules` lists.
 

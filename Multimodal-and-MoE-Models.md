@@ -25,7 +25,7 @@
 
 ## Overview
 
-GPTQModel supports architectures whose language model is embedded inside a larger vision/audio model, architectures whose feed-forward blocks contain routed experts, and models combining both. These are separate dimensions: a vision-language model need not be MoE, and a MoE model need not be multimodal.
+GPT-QModel supports architectures whose language model is embedded inside a larger vision/audio model, architectures whose feed-forward blocks contain routed experts, and models combining both. These are separate dimensions: a vision-language model need not be MoE, and a MoE model need not be multimodal.
 
 The model definition—not the presence of a vision encoder, audio tower, or `Linear` module—determines which weights are quantized. In the VL/Omni definitions below, the ordinary decoder quantization tree targets language/thinker layers. Towers, projectors, speech generators, routers, and normalization modules may still execute during calibration while remaining outside that plan.
 
@@ -160,9 +160,9 @@ Gemma3n likewise has specialized first-layer positional/per-layer-input capture 
 
 ### Gemma 3 checkpoint save/load compatibility
 
-`Gemma3ForConditionalGenerationGPTQ` ships dedicated checkpoint hooks that keep saved artifacts round-trippable between GPTQModel, Hugging Face, and vLLM:
+`Gemma3ForConditionalGenerationGPTQ` ships dedicated checkpoint hooks that keep saved artifacts round-trippable between GPT-QModel, Hugging Face, and vLLM:
 
-* `checkpoint_key_for_save()`/`checkpoint_key_for_load()` translate between released HF checkpoint names and GPTQModel's runtime tree through the reversed HF conversion map. Load additionally restores the missing `vision_tower.vision_model.*` hop: HF tensors live under `vision_tower.vision_model.*` while the shell exposes `model.vision_tower.*`.
+* `checkpoint_key_for_save()`/`checkpoint_key_for_load()` translate between released HF checkpoint names and GPT-QModel's runtime tree through the reversed HF conversion map. Load additionally restores the missing `vision_tower.vision_model.*` hop: HF tensors live under `vision_tower.vision_model.*` while the shell exposes `model.vision_tower.*`.
 * `prepare_quantize_config_for_save()` injects `dynamic` exclusions `r"-:vision_tower\..*"` and `r"-:multi_modal_projector\..*"` so a reload without the definition's module tree (for example under vLLM) does not try to interpret dense vision weights as quantized.
 * `copy_checkpoint_auxiliary_files_for_save()` copies `preprocessor_config.json`, `processor_config.json`, and `tokenizer_config.json` next to the checkpoint so the saved directory loads standalone.
 
@@ -282,7 +282,7 @@ The `MimoV2QModel` tree supports fused/unfused attention names and dense/MoE MLP
 
 ## MoE concepts and module handling
 
-A routed MoE layer selects experts using a router; a shared expert may run for every token. Calibration following only normal sparse routing can leave some experts with little or no data. GPTQModel separates three controls:
+A routed MoE layer selects experts using a router; a shared expert may run for every token. Calibration following only normal sparse routing can leave some experts with little or no data. GPT-QModel separates three controls:
 
 | Control | Purpose | Does not mean |
 |---|---|---|

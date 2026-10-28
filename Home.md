@@ -1,4 +1,4 @@
-# GPTQModel Documentation
+# GPT-QModel Documentation
 
 <!-- navigation:start -->
 <details>
@@ -16,7 +16,7 @@
 </details>
 <!-- navigation:end -->
 
-GPTQModel is an extensible platform for LLM quantization, calibration, validation, and deployment across diverse hardware accelerators. This wiki is the full documentation site: it covers the concepts behind quantization, every supported quantization method, the complete `QuantizeConfig` surface, the quantize→save→load→inference lifecycle, every inference kernel backend, and the internals needed to extend the project.
+GPT-QModel is an extensible platform for LLM quantization, calibration, validation, and deployment across diverse hardware accelerators. This wiki is the full documentation site: it covers the concepts behind quantization, every supported quantization method, the complete `QuantizeConfig` surface, the quantize→save→load→inference lifecycle, every inference kernel backend, and the internals needed to extend the project.
 
 New here? Read **[What is Quantization?](What-Is-Quantization)** for the concepts (W4A16, group size, symmetric vs asymmetric), then **[Installation and Quickstart](Installation-and-Quickstart)** for a runnable end-to-end workflow.
 
@@ -68,7 +68,7 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 - [ParoQuant](ParoQuant) — pairwise rotation quantization with optimized Givens rotations.
 - [EXL3 (ExLlamaV3)](EXL3) — fractional bit-width quantization for the exllamav3 ecosystem.
 - [FP8 and NVFP4](FP8-and-NVFP4) — FP8 weight formats, W4A-FP8 and NVFP4 activation paths.
-- [GGUF](GGUF) — GGML block types, GPTQModel checkpoint directories, and eligible `.gguf` import paths; not a standalone `.gguf` exporter.
+- [GGUF](GGUF) — GGML block types, GPT-QModel checkpoint directories, and eligible `.gguf` import paths; not a standalone `.gguf` exporter.
 - [BitsAndBytes](BitsAndBytes) — NF4/FP4/INT8 bitsandbytes quantization.
 - [EoRA (Eigenspace Low-Rank Adapter)](EoRA) — post-quantization accuracy recovery adapters.
 - [GSQ](GSQ) — opt-in Gumbel-Softmax refinement of scalar methods, staged dense-Llama block training exported through GPTQ or AWQ formats, and non-uniform per-block bit allocation via RCO.
@@ -101,6 +101,6 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 
 ## Documentation scope
 
-These pages describe [GPTQModel 7.7.0 at source revision `81ea93f`](https://github.com/ModelCloud/GPTQModel/tree/81ea93ffc475906dc54d8462a9543001206989b9). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
+These pages describe [GPT-QModel 7.7.0 at source revision `81ea93f`](https://github.com/ModelCloud/GPTQModel/tree/81ea93ffc475906dc54d8462a9543001206989b9). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
 
 The workflow diagrams are SVGs with text alternatives. Each lane follows its arrows from left to right; the caption identifies alternatives, independent concerns, or nested loops. They complement the API references rather than replacing their validation rules.

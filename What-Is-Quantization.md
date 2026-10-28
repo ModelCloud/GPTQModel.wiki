@@ -23,7 +23,7 @@
 
 Quantization represents numerical values with a smaller set of possible values than the original floating-point representation. For an LLM, the most common starting point is to replace FP16/BF16 linear-layer weights with low-bit integer codes plus the metadata needed to reconstruct their approximate values. The model still performs the same language-modeling task; the numerical representation and the implementation of some operations change.
 
-This page separates general quantization concepts from GPTQModel's configuration and runtime contracts. The implementation descriptions and defaults below refer to GPTQModel **7.7.0**, checked against source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Older checkpoints, older releases, and external inference engines can have different defaults or supported combinations.
+This page separates general quantization concepts from GPT-QModel's configuration and runtime contracts. The implementation descriptions and defaults below refer to GPT-QModel **7.7.0**, checked against source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Older checkpoints, older releases, and external inference engines can have different defaults or supported combinations.
 
 Start with [Installation and Quickstart](Installation-and-Quickstart) for a complete runnable workflow, or [QuantizeConfig Reference](QuantizeConfig-Reference) for the complete configuration surface.
 
@@ -64,7 +64,7 @@ Ignoring metadata, `N` weights at `b` bits require `N * b / 8` bytes. Reducing a
 
 ### Post-training quantization versus quantization-aware training
 
-| Approach | When quantization is introduced | Typical inputs | Relationship to GPTQModel |
+| Approach | When quantization is introduced | Typical inputs | Relationship to GPT-QModel |
 | --- | --- | --- | --- |
 | Post-training quantization (PTQ) | After the model has been trained | Trained weights; optionally representative calibration examples | The normal `load → quantize → save` workflow. GPTQ and AWQ use calibration; RTN, native GGUF, FP8-weight, and BitsAndBytes-weight lifecycles can quantize without it. |
 | Quantization-aware training (QAT) | During training or fine-tuning | Training data, loss, optimizer, and simulated or real quantization | A distinct training procedure, not something enabled by `bits=4` or `desc_act=True`. Training-capable backends and experimental optimization tools are not a guarantee that every backend supports QAT. |
@@ -108,7 +108,7 @@ Calibration-free configs override `uses_weight_only_lifecycle()` to return `True
 | `W4A16` | 4-bit weights, 16-bit activations | Usually INT4 weights with FP16 or BF16 activations in the ordinary GPTQ/AWQ workflow; **not** 4-bit activations |
 | `W4A8` | 4-bit weights, 8-bit activations | The 8-bit operand can be INT8 or FP8; the label alone does not say which. QQQ dynamically uses INT8 activation operands, while the experimental GPTQ `w4afp8` policy uses FP8. |
 | `W8A8` | 8-bit weights, 8-bit activations | Does not distinguish INT8 from FP8, scale granularity, or accumulation type. `FP8Config` alone is not a W8A8 switch. |
-| `W4A4` | 4-bit weights, 4-bit activations | Could describe INT4 or floating-point activation codes. GPTQModel's experimental `w4a_nvfp4` policy keeps INT4 GPTQ weights and uses NVFP4 activation transport. |
+| `W4A4` | 4-bit weights, 4-bit activations | Could describe INT4 or floating-point activation codes. GPT-QModel's experimental `w4a_nvfp4` policy keeps INT4 GPTQ weights and uses NVFP4 activation transport. |
 
 For example, a GPTQ W4A16 checkpoint stores packed 4-bit weight codes and associated scales/zeros. Its linear operation consumes 16-bit floating-point activations. It does **not** mean that every tensor in the model occupies 4 or 16 bits: embeddings, normalization, biases, output layers, attention state, accumulator precision, and KV-cache policy are separate concerns. The normal configuration has `lm_head=False`.
 
@@ -116,7 +116,7 @@ For ordinary GPTQ, `bits=4` chooses the weight width and the model-loading `dtyp
 
 ### Integer and floating-point low-bit representations
 
-| Representation | What its codes mean | GPTQModel connection |
+| Representation | What its codes mean | GPT-QModel connection |
 | --- | --- | --- |
 | INT4 | A 4-bit integer code: 16 possible codes. Signedness and zero offset depend on the format. | GPTQ/AWQ commonly use integer codes with group scales and zero points. Four bits are packed into integer storage words; they are not independent FP16 values. |
 | INT8 | An 8-bit integer code: 256 possible codes. | Integer weight recipes can use `bits=8`; QQQ uses dynamic INT8 activation operands internally. A particular kernel can support only a subset of these uses. |
@@ -146,7 +146,7 @@ This is the unsigned path in `gptqmodel/quantization/quantizer.py`. Some methods
 | Symmetric | Positive and negative magnitudes share a range policy, subject to the representable code grid | The signed formulation can use zero point 0; unsigned storage can use a fixed midpoint. In GPTQ's ordinary unsigned path, the midpoint is `(maxq + 1) / 2`, so 4-bit symmetric weights use zero point 8, not 0. The range finder mirrors the negative bound only when negative values are present. |
 | Asymmetric | Positive and negative bounds can differ | The affine zero point is chosen from the observed range, typically rounded from `-w_min / s`. It must be applied correctly during decoding. |
 
-In GPTQModel, `sym=True` requests symmetric quantization; `sym=False` requests asymmetric quantization where the method/backend supports it. The checkpoint parser treats the legacy `zero_point` flag as the negation of `sym`. That flag means “enable an asymmetric zero point,” not “this is the numeric zero-point value.”
+In GPT-QModel, `sym=True` requests symmetric quantization; `sym=False` requests asymmetric quantization where the method/backend supports it. The checkpoint parser treats the legacy `zero_point` flag as the negation of `sym`. That flag means “enable an asymmetric zero point,” not “this is the numeric zero-point value.”
 
 Checkpoint layouts can encode zero points differently. In particular, GPTQ/GPTQ_V2 compatibility conversion must be respected. Never infer the mathematical zero point from raw packed `qzeros` without identifying the format and its conversion path.
 
@@ -182,7 +182,7 @@ For native FP8 weights, use `weight_scale_method="tensor"`, `"row"`, or `"block"
 | Static | From calibration, then stored/reused at inference | Avoids re-estimating that scale on every input; calibration coverage and outliers matter |
 | Dynamic | From the current activation tensor, token, row, or block | Adapts to current inputs, with runtime scale-computation/packing cost |
 
-Static/dynamic describes a scale policy, not whether the model weights change. A recipe can combine static and dynamic components. GPTQModel's `w4afp8` transport carries one dynamic FP32 activation scale per token. `w4a_nvfp4` carries E2M1 codes with per-16 E4M3 block scales and an FP32 global scale; the global scale can be calibrated, while block packing is performed for runtime activations. QQQ dynamically quantizes activation operands inside the linear operation.
+Static/dynamic describes a scale policy, not whether the model weights change. A recipe can combine static and dynamic components. GPT-QModel's `w4afp8` transport carries one dynamic FP32 activation scale per token. `w4a_nvfp4` carries E2M1 codes with per-16 E4M3 block scales and an FP32 global scale; the global scale can be calibrated, while block packing is performed for runtime activations. QQQ dynamically quantizes activation operands inside the linear operation.
 
 Neither `static_groups` in GPTQ nor the `dynamic` per-module configuration dictionary is a general activation-scale toggle. They concern weight grouping and module configuration overrides, respectively.
 
@@ -212,7 +212,7 @@ For `N` weights and `T` evaluated tokens, the two scalar metrics above are:
 \qquad \operatorname{PPL}=\exp\left(-\frac{1}{T}\sum_t\log p(x_t\mid x_{<t})\right).
 ```
 
-These are general metric definitions, not promises that a particular `quantize()` log field is perplexity or ordinary MSE. In particular, GPTQModel's `mse` configuration controls shrink-grid search. A number such as `mse=2.4` is a legacy shorthand for `MSEConfig(norm=2.4)` and minimizes an absolute-error power objective, not ordinary squared error. `MSEConfig.norm` defaults to `0.0`, disabling that shrink-grid search. It does not disable GPTQ's entire error-compensation algorithm.
+These are general metric definitions, not promises that a particular `quantize()` log field is perplexity or ordinary MSE. In particular, GPT-QModel's `mse` configuration controls shrink-grid search. A number such as `mse=2.4` is a legacy shorthand for `MSEConfig(norm=2.4)` and minimizes an absolute-error power objective, not ordinary squared error. `MSEConfig.norm` defaults to `0.0`, disabling that shrink-grid search. It does not disable GPTQ's entire error-compensation algorithm.
 
 A lower weight MSE does not guarantee lower perplexity or better task accuracy. Compare the original model and quantized checkpoint using the same tokenizer, rendered prompts, token IDs, sequence/chunk policy, dtype, and generation settings. A successful generation is a save/load smoke check, not an accuracy evaluation. See [Evaluation](Evaluation).
 

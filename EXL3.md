@@ -22,7 +22,7 @@
 
 ## Overview
 
-EXL3 is GPTQModel's integration of the ExLlamaV3 trellis-quantized weight format. It is a separate quantization method and checkpoint format, not a GPTQ packing option:
+EXL3 is GPT-QModel's integration of the ExLlamaV3 trellis-quantized weight format. It is a separate quantization method and checkpoint format, not a GPTQ packing option:
 
 | Identifier | Value | Meaning |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ EXL3 is GPTQModel's integration of the ExLlamaV3 trellis-quantized weight format
 | `BACKEND.EXL3_TORCH` | `"exl3_torch"` | Torch reconstruction and multiplication runtime |
 | `BACKEND.MLX` | `"mlx"` | Explicit Apple Silicon/Metal inference route |
 
-Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPTQModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
+Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPT-QModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
 
 This page describes the implementation in [source revision c1976918cfe3703fbcf6d1ce2440a82b26394375](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
 
@@ -422,7 +422,7 @@ The record explains why a latency-bound trellis kernel can leave a large GPU und
 | CUDA works but ROCm takes a different inference path | ROCm intentionally uses reconstruct + GEMM rather than NVIDIA's small-batch binding |
 | BF16 input is assumed to imply BF16 extension arithmetic | The extension wrapper converts input to FP16 and converts output back |
 | Adapter, GPTAQ, or FOEM requested during EXL3 quantization | Unsupported in the public EXL3 processor branch |
-| An upstream ExLlamaV3 artifact is assumed interchangeable solely by its name | Validate GPTQModel's expected tensor layout and `tensor_storage`; format provenance alone is not a loader guarantee |
+| An upstream ExLlamaV3 artifact is assumed interchangeable solely by its name | Validate GPT-QModel's expected tensor layout and `tensor_storage`; format provenance alone is not a loader guarantee |
 
 ## Source files
 

@@ -24,7 +24,7 @@
 
 ## Overview
 
-GPTQModel separates the **quantization method**, the **checkpoint format**, and the **inference backend**. A method describes how the weights were quantized; a format describes the tensors stored on disk; a backend selects the implementation that consumes those tensors. Choosing a different backend does not, by itself, turn an AWQ checkpoint into GPTQ or change its quantization quality.
+GPT-QModel separates the **quantization method**, the **checkpoint format**, and the **inference backend**. A method describes how the weights were quantized; a format describes the tensors stored on disk; a backend selects the implementation that consumes those tensors. Choosing a different backend does not, by itself, turn an AWQ checkpoint into GPTQ or change its quantization quality.
 
 This reference describes the source at commit [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Hardware gates below are implementation requirements, not general claims about what an architecture could theoretically execute. In particular, Machete is **Hopper-only**, Swordfish checks specific Blackwell targets, and W4A NVFP4 has its own different capability floor.
 
@@ -254,7 +254,7 @@ The engine extras carry their own Torch/Transformers pins; use a dedicated envir
 | vLLM | External-loader format allowlist: GPTQ and GEMM. Runtime support also depends on the installed vLLM version and its own kernels. |
 | SGLang | External-loader format allowlist: GPTQ, GPTQ_V2, GEMM, and MARLIN. Engine initialization and generation are delegated to the SGLang integration. |
 
-The external-engine paths return a wrapper with `qlinear_kernel=None` before the local Marlin/BitBLAS restrictions above. They use their own format allowlists, not generic local qlinear selection; selecting them does not promise that the engine implements every GPTQModel local format. See [Serving](Serving).
+The external-engine paths return a wrapper with `qlinear_kernel=None` before the local Marlin/BitBLAS restrictions above. They use their own format allowlists, not generic local qlinear selection; selecting them does not promise that the engine implements every GPT-QModel local format. See [Serving](Serving).
 
 ### Profiles and native Q1_0 GGUF loading
 

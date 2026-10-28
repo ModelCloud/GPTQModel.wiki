@@ -23,10 +23,10 @@
 
 ## Overview
 
-GPTQModel supports GGUF in two related but distinct forms:
+GPT-QModel supports GGUF in two related but distinct forms:
 
-1. **GGML block-quantized linear weights in a GPTQModel checkpoint**, configured with `GGUFConfig`, saved through the normal checkpoint writer, and executed by GGUF-aware Torch, native ggml, Triton, or MLX kernels.
-2. **A `.gguf` model file**, resolved by the Hugging Face integration and imported either into a packed GPTQModel runtime or into a dense Transformers model, subject to the loader restrictions below.
+1. **GGML block-quantized linear weights in a GPT-QModel checkpoint**, configured with `GGUFConfig`, saved through the normal checkpoint writer, and executed by GGUF-aware Torch, native ggml, Triton, or MLX kernels.
+2. **A `.gguf` model file**, resolved by the Hugging Face integration and imported either into a packed GPT-QModel runtime or into a dense Transformers model, subject to the loader restrictions below.
 
 These are not interchangeable file formats. `FORMAT.GGUF` identifies the quantization family; it does not mean that `model.save(...)` writes a standalone llama.cpp model file. GGUF block compatibility, model-file compatibility, architecture support, and execution-kernel support are separate checks.
 
@@ -42,7 +42,7 @@ This page describes the implementation at [source revision c1976918](https://git
 <details>
 <summary>Text version of the workflow</summary>
 
-- **Create a GPTQModel checkpoint:** Choose a GGUF subtype → Pack source matrices → Save checkpoint directory.
+- **Create a GPT-QModel checkpoint:** Choose a GGUF subtype → Pack source matrices → Save checkpoint directory.
 - **Eligible packed .gguf import:** Check import eligibility → Install packed blocks → Execute block kernels.
 - **Dense HF .gguf import:** Resolve the model file → Decode GGUF tensors → Run the dense model.
 
@@ -236,7 +236,7 @@ The portable Torch class advertises all device/platform families, but actual ope
 
 ## Usage and checkpoint workflows
 
-### Quantize an HF source into a GPTQModel GGUF-family checkpoint
+### Quantize an HF source into a GPT-QModel GGUF-family checkpoint
 
 ```python
 from gptqmodel import GPTQModel
@@ -256,7 +256,7 @@ loaded = GPTQModel.load(
 
 The source directory must contain a supported, unquantized HF model. This weight-only lifecycle ignores any supplied calibration dataset: it performs no activation capture, Hessian solve, or calibration replay. Configured preprocessing is planned without forward passes; optional smoothing acts on weight blocks. Adapter/EoRA generation, GPTAQ, and FOEM are rejected in this lifecycle. `GGUFTorchLinear.pack_original(...)` ignores GPTQ `scales`, `zeros`, and `g_idx`, applies an optional smoother, pads the source width to a complete GGML block, and packs the source weight matrix.
 
-The output is a GPTQModel checkpoint directory, not a new llama.cpp `.gguf` artifact. Native C++ inference classes deliberately disable `pack`, `pack_block`, `pack_gpu`, and `pack_original`; use a packing-capable backend for quantization and select C++ at load time.
+The output is a GPT-QModel checkpoint directory, not a new llama.cpp `.gguf` artifact. Native C++ inference classes deliberately disable `pack`, `pack_block`, `pack_gpu`, and `pack_original`; use a packing-capable backend for quantization and select C++ at load time.
 
 ### Load a `.gguf` file
 
@@ -316,16 +316,16 @@ print(model.tokenizer.decode(tokens, skip_special_tokens=True))
 
 | Direction | What the implementation provides |
 |---|---|
-| Dense HF → GGUF blocks | `GGUFConfig` plus the weight-only lifecycle and normal GPTQModel checkpoint writer |
+| Dense HF → GGUF blocks | `GGUFConfig` plus the weight-only lifecycle and normal GPT-QModel checkpoint writer |
 | `.gguf` → HF model/runtime | HF integration with internal GGUF reader/dequantizers; packed native import only under the restrictions above |
 | GGUF byte rows → Torch dense tensor | `internal_gguf.dequantize_to_torch(...)` and linear-layer `dequantize_weight()` |
 | GGUF byte rows → MLX | Exact packed-layout transcoding for the supported subset, not quantizing already-dequantized weights again |
-| GPTQModel checkpoint → standalone llama.cpp file | No general `.gguf` writer branch in the reviewed `GPTQModel.export` implementation; a real model-level converter is required |
+| GPT-QModel checkpoint → standalone llama.cpp file | No general `.gguf` writer branch in the reviewed `GPTQModel.export` implementation; a real model-level converter is required |
 | GGUF linear model → `GPTQModel.export(..., format="hf")` | Not a general GGUF export route: this branch calls the Torch GPTQ dequantizer, which rejects non-`TorchLinear` quantized modules |
 
 Do not rename a safetensors file to `.gguf`, assume every llama.cpp architecture has an HF mapping, or assume quality-suffix presets and packed bytes alone supply tokenizer and architecture metadata.
 
-The native bridge uses llama.cpp's ggml libraries through `ctypes`; it runs linear operations inside GPTQModel, not llama.cpp's full tokenization, KV-cache, scheduler, or generation engine.
+The native bridge uses llama.cpp's ggml libraries through `ctypes`; it runs linear operations inside GPT-QModel, not llama.cpp's full tokenization, KV-cache, scheduler, or generation engine.
 
 ## Packing and reader internals
 

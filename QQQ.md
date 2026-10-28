@@ -22,7 +22,7 @@
 
 ## Overview
 
-QQQ is a calibration-based, 4-bit weight quantization method with dynamically quantized 8-bit activations at inference. The project cites **QQQ: Quality Quattuor-Bit Quantization for Large Language Models** ([paper](https://arxiv.org/abs/2406.09904), [reference implementation](https://github.com/HandH1998/QQQ)). GPTQModel supplies its own quantizer, looper processor, packed checkpoint format, native GPU runtime, portable Torch runtime, and Apple-silicon paths. Native device declarations and actual extension requirements are distinguished in the backend reference below.
+QQQ is a calibration-based, 4-bit weight quantization method with dynamically quantized 8-bit activations at inference. The project cites **QQQ: Quality Quattuor-Bit Quantization for Large Language Models** ([paper](https://arxiv.org/abs/2406.09904), [reference implementation](https://github.com/HandH1998/QQQ)). GPT-QModel supplies its own quantizer, looper processor, packed checkpoint format, native GPU runtime, portable Torch runtime, and Apple-silicon paths. Native device declarations and actual extension requirements are distinguished in the backend reference below.
 
 QQQ's quality optimization uses activation statistics and a quadratic, Hessian-weighted error model. It is not simply a different name for ordinary GPTQ INT4 storage: the packed weights, scale hierarchy, and INT8 activation arithmetic have their own contract.
 

@@ -24,7 +24,7 @@
 
 ## Overview
 
-VPTQ (**Vector Post-Training Quantization**) compresses a linear layer with learned vector codebooks rather than independently rounding every scalar weight. Each small weight vector is represented by an index into a table of centroids; an optional residual codebook refines the reconstruction. GPTQModel learns these tables from model weights and calibration activations, then applies GPTQ-style Hessian error compensation across input columns.
+VPTQ (**Vector Post-Training Quantization**) compresses a linear layer with learned vector codebooks rather than independently rounding every scalar weight. Each small weight vector is represented by an index into a table of centroids; an optional residual codebook refines the reconstruction. GPT-QModel learns these tables from model weights and calibration activations, then applies GPTQ-style Hessian error compensation across input columns.
 
 The implementation follows the recipe described by [microsoft/VPTQ](https://github.com/microsoft/VPTQ) and [VPTQ: Extreme Low-bit Vector Post-Training Quantization for Large Language Models](https://arxiv.org/abs/2409.17066). It contains a Torch quantizer, a calibration looper processor, a portable Torch runtime, and a hybrid native CUDA runtime. No external VPTQ package or pre-generated Hessian files are required by this implementation.
 
@@ -62,7 +62,7 @@ Both VPTQ runtimes consume the same checkpoint layout. The method is **calibrati
 
 A linear weight is treated as `[out_features, in_features]`. For each input column, VPTQ splits the output-feature axis into vectors of `vector_lens[1]` elements. With vector length 8, each index reconstructs eight adjacent output weights from one centroid, rather than one scalar weight.
 
-| Term | Meaning in GPTQModel |
+| Term | Meaning in GPT-QModel |
 | --- | --- |
 | Vector | A slice down one input column along `out_features`; the last slice is zero-padded when necessary |
 | Centroid | A learned floating vector of the same length as the weight vector |
@@ -572,8 +572,8 @@ The repository's dependency baseline is Python `>=3.10`, PyTorch `>=2.14.1`, and
 | Torch versus CUDA | Same `FORMAT.VPTQ`; choose the runtime at load time |
 | Configuration persistence | VPTQ serializes its vector/centroid/group/k-means/normalization/permutation/block/damping fields so the layer can reconstruct the same layout |
 | Generic GPTQ loaders | Not compatible: these are codebooks and indices, not GPTQ scalar `qweight/qzeros/scales` |
-| External VPTQ checkpoints | A compatible per-row index bitstream alone does not establish complete checkpoint compatibility; use the layout and metadata expected by GPTQModel |
-| Stock Transformers/vLLM/SGLang | The repository guide does not expose these as supported VPTQ checkpoint runtimes; load through GPTQModel's VPTQ backends |
+| External VPTQ checkpoints | A compatible per-row index bitstream alone does not establish complete checkpoint compatibility; use the layout and metadata expected by GPT-QModel |
+| Stock Transformers/vLLM/SGLang | The repository guide does not expose these as supported VPTQ checkpoint runtimes; load through GPT-QModel's VPTQ backends |
 | Mid-quantization checkpoint/resume | Not available for the VPTQ processor chain; it is absent from the supported checkpoint adapter chains |
 | Dynamic mixed recipes | Nonempty per-layer overrides rejected; configure codebooks globally or use supported layer exclusion |
 | Training | Not supported by either VPTQ kernel contract; adapter application at inference is separate |

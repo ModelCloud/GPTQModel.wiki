@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375), which declares GPTQModel `7.7.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375), which declares GPT-QModel `7.7.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -129,11 +129,11 @@ The tables enumerate its named consumers, dynamic JIT controls, and related oper
 | `NVCC_THREADS` | `"8"` unless an explicit thread argument is passed | CUDA compiler `--threads` setting; not the number of concurrent Ninja build jobs. |
 | `GPTQMODEL_EXT_VERBOSE` | False through `env_flag` | Verbose shared extension builds. The CPU helpers `load_pack_block_extension(verbose=True)` and `load_floatx_cpu_extension(verbose=True)` in `utils/cpp.py` temporarily set it and restore the prior environment. The public `extension.load()` has no `verbose` parameter; set the environment variable for that API. ExLlama v3's early module-level parser uses a false-list rather than `TRUTHFUL`. |
 | `GPTQMODEL_EXT_BUILD` | Unset | Build-root override shared by CPU pack-block, FloatX, and INT4 qzero-group-scaled extensions. Otherwise their roots are separate subdirectories under the default root. |
-| `TORCH_CUDA_ARCH_LIST` | Unset | PyTorch CUDA target override. GPTQModel may temporarily merge visible GPU capabilities into an override, then restore it. A manual target list does not bypass hardware/kernel checks. |
-| `TORCH_EXTENSIONS_DIR` | Torch-owned | Included in failure diagnostics; distinct from GPTQModel's own explicit build-root control. Setting it alone does not replace `GPTQMODEL_TORCH_EXTENSIONS_DIR`. |
+| `TORCH_CUDA_ARCH_LIST` | Unset | PyTorch CUDA target override. GPT-QModel may temporarily merge visible GPU capabilities into an override, then restore it. A manual target list does not bypass hardware/kernel checks. |
+| `TORCH_EXTENSIONS_DIR` | Torch-owned | Included in failure diagnostics; distinct from GPT-QModel's own explicit build-root control. Setting it alone does not replace `GPTQMODEL_TORCH_EXTENSIONS_DIR`. |
 | `CUDA_PATH` | Unset | Explicit CUDA toolkit root considered by shared build helpers in addition to Torch's detected CUDA home. |
 | `ROCM_PATH`, `HIP_PATH`, `ROCM_HOME` | Unset | ROCm-root candidates used by shared build helpers; detection also considers the Torch-provided ROCm home and `/opt/rocm`. |
-| `GPTQMODEL_CACHE_DIR` | Unset | General GPTQModel cache root for Machete/ParoQuant cache helpers; otherwise `$XDG_CACHE_HOME/gptqmodel`, then `~/.cache/gptqmodel`. Not the same control as the Torch extension build root. |
+| `GPTQMODEL_CACHE_DIR` | Unset | General GPT-QModel cache root for Machete/ParoQuant cache helpers; otherwise `$XDG_CACHE_HOME/gptqmodel`, then `~/.cache/gptqmodel`. Not the same control as the Torch extension build root. |
 | `XDG_CACHE_HOME` | Unset | Fallback parent for those general caches. |
 | `GPTQMODEL_OFFLINE` | False; `env_flag` | Suppresses Machete online precompiled-cache probing; it is **not** a global Hugging Face/dataset offline switch. |
 | `GPTQMODEL_CUTLASS_DIR` | Unset | Machete CUTLASS search override; it must contain the expected CUTLASS header tree. See `utils/machete.py`. |
@@ -190,7 +190,7 @@ Each row below names the complete override variables. Build-root variables defau
 | `GPTQMODEL_NPU_CHOLESKY_BLOCK_SIZE` | `64`; direct integer conversion | NPU Cholesky block size; `quantization/npu_linalg.py`. |
 | `AWQ_BATCH_SIZE` | `1` in the utility's fallback | Set from AWQ/ParoQuant quantization `batch_size` and read for post-init sizing. Prefer the public `batch_size` argument to manual environment changes. |
 | `BITBLAS_ENABLE_TUNING` | Unset: enabled for non-repack, disabled for GPTQ repack | If set, values other than trimmed case-insensitive `0`, `false`, `no`, `off` enable tuning; `utils/bitblas.py`. |
-| `TVM_TARGET` | Set by BitBLAS initialization | Receives the normalized detected CUDA target. A user value is not a supported replacement for GPTQModel's target-selection checks. |
+| `TVM_TARGET` | Set by BitBLAS initialization | Receives the normalized detected CUDA target. A user value is not a supported replacement for GPT-QModel's target-selection checks. |
 | `GPTQMODEL_AWQ_TRITON_SCHEDULE` | `"auto"`, lowercased | AWQ Triton scheduler mode: `auto` or `legacy`; other values raise in the scheduling entry point. `quantization/awq/modules/triton/scheduler.py`. |
 
 ### ParoQuant flags
@@ -466,7 +466,7 @@ See [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU) and [Quantizati
 
 ## Device selection problems
 
-Set visibility before importing Torch/GPTQModel. After `CUDA_VISIBLE_DEVICES=2`, the visible physical GPU is generally logical `cuda:0`, not `cuda:2`. Use the logical device indices visible inside the process when constructing maps. Avoid changing visibility midway through a job or between checkpoint attempts.
+Set visibility before importing Torch/GPT-QModel. After `CUDA_VISIBLE_DEVICES=2`, the visible physical GPU is generally logical `cuda:0`, not `cuda:2`. Use the logical device indices visible inside the process when constructing maps. Avoid changing visibility midway through a job or between checkpoint attempts.
 
 The selector accepts device information through normalization helpers, including `torch.device`, strings, the project's `DEVICE` values, integer indices, and device-map values. Integer values refer to the active accelerator namespace (CUDA/ROCm, XPU, or NPU), **not always CUDA**; without an active accelerator they raise. An automatic/unspecified hint is not a fixed physical-GPU assignment. Invalid, unavailable, out-of-range, mixed-family, or backend-incompatible devices must be diagnosed from the actual normalized map.
 
@@ -474,7 +474,7 @@ The selector accepts device information through normalization helpers, including
 | --- | --- |
 | Several GPU families in one map | Importer validation rejects maps spanning different accelerator families. CPU offload plus one accelerator family is not equivalent to combining CUDA/XPU/MPS/NPU families. |
 | Different GPU compute capabilities in one map | The selector also rejects heterogeneous CUDA/ROCm capability tuples, even within one accelerator family. Report each visible device's capability, not only its family. |
-| ROCm shown as CUDA in Torch | Expected API convention; GPTQModel checks `IS_ROCM` and backend support separately. Do not select a CUDA-only extension based solely on `torch.cuda.is_available()`. |
+| ROCm shown as CUDA in Torch | Expected API convention; GPT-QModel checks `IS_ROCM` and backend support separately. Do not select a CUDA-only extension based solely on `torch.cuda.is_available()`. |
 | CPU fallback unexpectedly used | Inspect requested versus AUTO backend, optional import failures, actual tensor placement and device validation. |
 | Wrong ordinal after masking | Report original visibility variables and in-process enumerated names/capabilities. |
 | Unsupported NPU or XPU operation | Check the selected qlinear class and platform API support. `hw/ascend_npu.md` lists missing CUDA-equivalent capability/memory APIs. |
@@ -528,7 +528,7 @@ Recommended diagnosis:
 
 1. Confirm the Python executable used by the process and use `python -m pip`, not an unrelated `pip`.
 2. Run `python -m pip check` and record package versions.
-3. Distinguish GPTQModel core loading, Optimum integration, and a separate engine's loader.
+3. Distinguish GPT-QModel core loading, Optimum integration, and a separate engine's loader.
 4. Reproduce with the package's current declared dependencies in an isolated environment.
 5. If model-specific version checks conflict with broad package requirements, include both in the report. Do not invent a silent downgrade workaround.
 
@@ -662,7 +662,7 @@ This is a Bash example; `pipefail` preserves failure status through `tee`. Keep 
 
 Before changing quantization settings, run the original dense model with the same tokenizer, template, calibration/evaluation tasks, sequence lengths, generation settings and dependency versions. Compare exact rendered prompt text, input IDs, attention masks, special tokens and template behavior as well as scores.
 
-Reusable tokenizer/chat-template corrections belong in Tokenicer. `AGENTS.md` explicitly rejects accumulating GPTQModel loader workarounds to avoid fixing that dependency. Task-specific few-shot/evaluation formatting belongs to the evaluator rather than a tokenizer normalization shim.
+Reusable tokenizer/chat-template corrections belong in Tokenicer. `AGENTS.md` explicitly rejects accumulating GPT-QModel loader workarounds to avoid fixing that dependency. Task-specific few-shot/evaluation formatting belongs to the evaluator rather than a tokenizer normalization shim.
 
 For kernel numerical reports, distinguish arithmetic error from final FP16/BF16 rounding, and identify both the kernel actually executed and the independent reference. A low perplexity score alone does not validate packing, every activation dtype, or fallback correctness. See [Evaluation](Evaluation) and [Developer Guide](Developer-Guide).
 
@@ -672,7 +672,7 @@ Open an issue in [ModelCloud/GPTQModel](https://github.com/ModelCloud/GPTQModel/
 
 | Category | Required information |
 | --- | --- |
-| Source | GPTQModel release/version and commit for source installs; whether local edits are present. |
+| Source | GPT-QModel release/version and commit for source installs; whether local edits are present. |
 | Environment | OS, Python executable/version/GIL mode, Torch build, Transformers, Accelerate, Tokenicer, Safetensors, relevant optional backend/engine versions, `pip check` output. |
 | Hardware/toolchain | GPU/accelerator model, in-process logical devices, capability, driver/toolkit/compiler versions, CUDA versus HIP build, host RAM/disk if relevant. |
 | Model | Model ID and revision or reproducible local layout, config `model_type`, trust setting, tokenizer/template revision, attention implementation. |

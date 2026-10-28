@@ -206,7 +206,7 @@ GPTQModel.adapter.generate(
 )
 ```
 
-Here `existing-gptq-base` is a previously quantized base checkpoint without an active adapter descriptor. It is an alternative workflow to generating the adapter during quantization above. This method generates **and saves** the adapter; it returns without returning a model. At this revision it explicitly loads the quantized base using `BACKEND.GPTQ_TORCH` and finds `TorchLinear` modules. It is not a backend-independent post-hoc adapter generator for every format in GPTQModel. The original and quantized checkpoints must represent corresponding modules and compatible dimensions.
+Here `existing-gptq-base` is a previously quantized base checkpoint without an active adapter descriptor. It is an alternative workflow to generating the adapter during quantization above. This method generates **and saves** the adapter; it returns without returning a model. At this revision it explicitly loads the quantized base using `BACKEND.GPTQ_TORCH` and finds `TorchLinear` modules. It is not a backend-independent post-hoc adapter generator for every format in GPT-QModel. The original and quantized checkpoints must represent corresponding modules and compatible dimensions.
 
 The exact classmethod signature from `gptqmodel/models/auto.py` is:
 
@@ -284,7 +284,7 @@ model = GPTQModel.load("./llama-gptq", adapter=adapter)
 
 ### PEFT-compatible `LoraConfig`
 
-`gptqmodel/adapter/peft.py` defines GPTQModel's own dataclass, separate from `peft.LoraConfig`. It reads/writes PEFT-compatible metadata; it is not a complete implementation of every PEFT training feature. The runtime `Lora.apply` only adds its two-matmul correction: it does not implement dropout, DoRA, extra bias terms, layer replication, or alpha scaling from this metadata.
+`gptqmodel/adapter/peft.py` defines GPT-QModel's own dataclass, separate from `peft.LoraConfig`. It reads/writes PEFT-compatible metadata; it is not a complete implementation of every PEFT training feature. The runtime `Lora.apply` only adds its two-matmul correction: it does not implement dropout, DoRA, extra bias terms, layer replication, or alpha scaling from this metadata.
 
 | Field | Type | Default | Purpose / limits |
 |---|---|---|---|
@@ -335,7 +335,7 @@ def from_pretrained(
 ):
 ```
 
-Do not mistake accepted metadata for executable support in the minimal GPTQModel adapter runtime. For an independently trained PEFT adapter with non-unit alpha scaling or other PEFT features, use the PEFT model-loading path described below rather than assuming `Lora.apply` reproduces those features.
+Do not mistake accepted metadata for executable support in the minimal GPT-QModel adapter runtime. For an independently trained PEFT adapter with non-unit alpha scaling or other PEFT features, use the PEFT model-loading path described below rather than assuming `Lora.apply` reproduces those features.
 
 ## Save, load, and correction lifecycle
 
@@ -358,7 +358,7 @@ Saved `A` has shape `(rank, in_features)` and saved `B` has shape `(out_features
 
 `eora_save` constructs `LoraConfig` with `r=quantize_config.adapter.rank`, `lora_alpha=r`, collected terminal module names as `target_modules`, and extracted dynamic rank patterns. Matching the base alpha and rank gives unit conventional LoRA scaling for modules using the base rank; the EoRA factors already encode the required correction.
 
-For dynamically overridden ranks, the writer does **not** set `alpha_pattern`. An external PEFT runtime using conventional alpha/rank scaling can therefore rescale those modules differently: base `r=64`, `lora_alpha=64`, and a module rank of `32` imply a factor of `2`, whereas GPTQModel's `Lora.apply` uses unit scaling. Before using a variable-rank export with PEFT, make the per-module alpha equal its effective rank using PEFT-compatible patterns, and verify matching and tensor shapes. Do not assume format compatibility alone guarantees identical outputs.
+For dynamically overridden ranks, the writer does **not** set `alpha_pattern`. An external PEFT runtime using conventional alpha/rank scaling can therefore rescale those modules differently: base `r=64`, `lora_alpha=64`, and a module rank of `32` imply a factor of `2`, whereas GPT-QModel's `Lora.apply` uses unit scaling. Before using a variable-rank export with PEFT, make the per-module alpha equal its effective rank using PEFT-compatible patterns, and verify matching and tensor shapes. Do not assume format compatibility alone guarantees identical outputs.
 
 ### Saving
 
@@ -501,7 +501,7 @@ The documented integration requires `optimum>=2.3.0` and a current PEFT release.
 | Base quantization | Transformers-facing backend |
 |---|---|
 | GPTQ | `"gptq_torch"` |
-| AWQ | `"torch_awq"` (alias for GPTQModel's `AWQ_TORCH`) |
+| AWQ | `"torch_awq"` (alias for GPT-QModel's `AWQ_TORCH`) |
 
 The PEFT training recipe must not use ordinary inference-only kernels that do not propagate gradients through the quantized layer.
 
@@ -596,7 +596,7 @@ The evaluation script's task choices are `"mmlu"`, `"arc"`, and `"all"` (default
 - Choose a rank compatible with module dimensions. Oversized ranks do not create additional components, and saved metadata can then misrepresent effective tensor rank.
 - When loading, omit rank checking by explicitly passing `rank=None`, or supply the saved **base** rank; dynamic rank overrides are applied afterward.
 - Generated/saved A/B orientation differs from runtime orientation. Do not pass saved matrices directly to runtime `apply` without the transpose performed by normal loading.
-- EoRA export uses the base `lora_alpha=r` without per-module alpha overrides. Variable-rank exports need special attention when loading through external PEFT. GPTQModel's minimal runtime does not reproduce arbitrary PEFT alpha/dropout/DoRA semantics merely because a JSON config contains those fields.
+- EoRA export uses the base `lora_alpha=r` without per-module alpha overrides. Variable-rank exports need special attention when loading through external PEFT. GPT-QModel's minimal runtime does not reproduce arbitrary PEFT alpha/dropout/DoRA semantics merely because a JSON config contains those fields.
 - Saving consumes `lora_results`; do not assume a second adapter export from the same consumed result state will work.
 - Supply a directory, not `adapter_model.safetensors`, as `Lora.path`.
 - Explicit external adapters and checkpoint-relative manifests have different trust/path rules. Do not disable those restrictions to make a stale path load.

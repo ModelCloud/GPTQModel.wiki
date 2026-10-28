@@ -25,7 +25,7 @@
 
 ## Overview
 
-GPTQModel provides several independent ways to change the numerical problem around quantization. They operate at different points in the lifecycle and are not interchangeable:
+GPT-QModel provides several independent ways to change the numerical problem around quantization. They operate at different points in the lifecycle and are not interchangeable:
 
 | Technique | When it runs | What changes | Main entry point |
 | --- | --- | --- | --- |
@@ -162,7 +162,7 @@ The loader's `_setup_rotation_online_had()` finds `BaseQuantLinear` modules whos
 Backend selection in `import_fast_hadamard_transform()` is lazy and cached:
 
 1. Installed `fast_hadamard_transform` Python package.
-2. GPTQModel's vendored JIT Hadamard extension, when available.
+2. GPT-QModel's vendored JIT Hadamard extension, when available.
 3. TorchAO's Triton Hadamard helper, when importable.
 4. Portable Torch butterfly implementation, with a warning.
 

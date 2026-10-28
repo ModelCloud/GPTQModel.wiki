@@ -28,7 +28,7 @@
 
 ## Overview
 
-GPTQModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
+GPT-QModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
 
 This guide describes the source tree at revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375), whose `gptqmodel/version.py` declares `7.7.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
 
@@ -101,7 +101,7 @@ Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors]
 | `gptqmodel_ext/awq/` | AWQ CUDA bindings and GEMM/GEMV sources. |
 | `gptqmodel_ext/exllamav2/`, `exllamav3/` | ExLlama native implementations and bindings. |
 | `gptqmodel_ext/marlin/` | GPTQ/AWQ repacking, FP16/BF16 Marlin GEMM sources, generated kernel support. |
-| `gptqmodel_ext/machete/`, `cutlass_extensions/` | CUTLASS-based Machete implementation, code generation, shared native helpers. Machete's `Readme.md` documents its prepacking and code-generation model; it is not the public GPTQModel loading API. |
+| `gptqmodel_ext/machete/`, `cutlass_extensions/` | CUTLASS-based Machete implementation, code generation, shared native helpers. Machete's `Readme.md` documents its prepacking and code-generation model; it is not the public GPT-QModel loading API. |
 | `gptqmodel_ext/swordfish/`, `qqq/`, `vptq/`, `paroquant/` | Native operators for the corresponding kernel/method families. |
 | `gptqmodel_ext/gptq_block/` | GPTQ block quantization operators. |
 | `gptqmodel_ext/hadamard/` | Hadamard-transform operators. |
@@ -183,7 +183,7 @@ For every MLX inference kernel, `AGENTS.md` explicitly requires independent FP16
 
 Read `.agents/skills/gptqmodel-tokenizer-normalization/SKILL.md` for tokenizer initialization, normalization, special-token compatibility, prompt rendering, chat templates, or unexpectedly low evaluation/generation quality.
 
-Reusable corrections belong in [Tokenicer](https://github.com/ModelCloud/Tokenicer). Add upstream tests, increment its version, run its complete suite, and submit the upstream change. GPTQModel should consume the corrected dependency, not accumulate model-loader patches to avoid fixing it.
+Reusable corrections belong in [Tokenicer](https://github.com/ModelCloud/Tokenicer). Add upstream tests, increment its version, run its complete suite, and submit the upstream change. GPT-QModel should consume the corrected dependency, not accumulate model-loader patches to avoid fixing it.
 
 Before calling poor output a quantization regression, establish a non-quantized baseline with the same task/settings. Compare raw text, rendered prompts, input IDs, attention masks, special-token behavior, tokenizer/template versions, and aggregate scores. Task-specific few-shot formatting belongs to the evaluator; reusable tokenizer and template normalization belongs to Tokenicer.
 

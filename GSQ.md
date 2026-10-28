@@ -35,7 +35,7 @@ GSQ adapts the Gumbel-Softmax quantization ideas from the [IST-DASLab GSQ paper]
 
 GSQ is **not a new runtime format**: every path saves each method's existing scales, zero points, packing, and checkpoint layout. External runtimes and training integrations keep supporting only the formats they already accept. All options are off by default, they increase quantization time, and they are experimental adaptations: the paper's reported quality gains do not transfer automatically to any path. Measure downstream quality on your own workload before adopting GSQ broadly.
 
-This page documents source revision [`536b7f9b6af3c1e39f1e7a1b2e58a50d8793af4e`](https://github.com/ModelCloud/GPTQModel/tree/536b7f9b6af3c1e39f1e7a1b2e58a50d8793af4e). Constraint details are version-dependent; use the source matching your installed GPTQModel version.
+This page documents source revision [`536b7f9b6af3c1e39f1e7a1b2e58a50d8793af4e`](https://github.com/ModelCloud/GPTQModel/tree/536b7f9b6af3c1e39f1e7a1b2e58a50d8793af4e). Constraint details are version-dependent; use the source matching your installed GPT-QModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance

@@ -23,11 +23,11 @@
 
 ## Overview
 
-GPTQModel supports BitsAndBytes weight-only checkpoints with four-bit **FP4** or **NF4** weights and eight-bit **INT8** weights. `BitsAndBytesConfig` selects the quantization representation; `BACKEND.BITSANDBYTES` executes it through the BitsAndBytes package on supported CPU/CUDA installations. Apple Silicon has a separate packed MLX execution route.
+GPT-QModel supports BitsAndBytes weight-only checkpoints with four-bit **FP4** or **NF4** weights and eight-bit **INT8** weights. `BitsAndBytesConfig` selects the quantization representation; `BACKEND.BITSANDBYTES` executes it through the BitsAndBytes package on supported CPU/CUDA installations. Apple Silicon has a separate packed MLX execution route.
 
 This is a distinct quantization method, not a four-bit GPTQ packing variant. Its codebooks, block maxima, nested statistics, and state tensors must stay together. A nominal bit width alone does not identify a compatible checkpoint.
 
-This page describes [source revision c1976918](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). GPTQModel's `BitsAndBytesConfig` is its own configuration class; it is not `transformers.BitsAndBytesConfig` and does not accept an interchangeable set of constructor arguments.
+This page describes [source revision c1976918](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). GPT-QModel's `BitsAndBytesConfig` is its own configuration class; it is not `transformers.BitsAndBytesConfig` and does not accept an interchangeable set of constructor arguments.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -193,7 +193,7 @@ See [QuantizeConfig Reference](QuantizeConfig-Reference), [Quantization Lifecycl
 | MLX runtime | Apple Silicon (`Darwin`, `arm64`), Metal, `mlx`, and `mlx_lm`; install `gptqmodel[mlx]` |
 | MLX extra versions | `mlx>=0.32.4`; `mlx_lm>=0.31.3` on Python <3.11 or `>=0.32.2` on Python ≥3.11 |
 
-The package-extra minimum and the kernel's internal compatibility floor are deliberately reported separately. A class declaring CPU/CUDA and all platforms does not guarantee that every upstream BitsAndBytes build implements every device/dtype/operation. GPTQModel does not advertise a separate ROCm BitsAndBytes backend here; verify upstream wheel/build support rather than inferring it from the backend name.
+The package-extra minimum and the kernel's internal compatibility floor are deliberately reported separately. A class declaring CPU/CUDA and all platforms does not guarantee that every upstream BitsAndBytes build implements every device/dtype/operation. GPT-QModel does not advertise a separate ROCm BitsAndBytes backend here; verify upstream wheel/build support rather than inferring it from the backend name.
 
 The MLX checkpoint holder inherits BitsAndBytes state handling and quantization machinery. Installing MLX alone is not a guarantee that the BitsAndBytes dependency can be omitted from the checkpoint setup path.
 
@@ -243,7 +243,7 @@ MLX additionally validates model/module compatibility and Metal availability. It
 
 `GPTQModel.load(...)` recognizes supported quantization metadata, including the `bitsandbytes` method, and dispatches to the quantized loader. The loader restricts `FORMAT.BITSANDBYTES` to `AUTO`, `BITSANDBYTES`, or `MLX`; `AUTO` becomes `BITSANDBYTES`.
 
-Hub location does not define a storage schema. The reviewed GPTQModel kernels consume the following module-local state:
+Hub location does not define a storage schema. The reviewed GPT-QModel kernels consume the following module-local state:
 
 | Representation | Required/potential state keys under a module prefix |
 |---|---|
@@ -266,7 +266,7 @@ Four-bit schema allocation therefore has a temporary dense CPU template of the l
 
 `_load_from_state_dict(...)` resizes the packed quant-state buffer to the serialized tensor shape, restores canonical CPU packing state before loading, and resets the CPU-packing-disabled flag. `post_init()` force-rebuilds four-bit `QuantState`; normal inference also refreshes it when required. `_save_to_state_dict(...)` restores the canonical packed layout before serialization. Private CPU execution packing is not the checkpoint representation.
 
-**Do not assume arbitrary Transformers BNB checkpoints are directly interchangeable.** Recognition of `quant_method="bitsandbytes"` is metadata recognition, not a generic translation of all Transformers `load_in_4bit`/`load_in_8bit` arguments, BNB config keys, or alternative tensor-key layouts. The verified GPTQModel loader/state-dict path expects the schema above. Incompatible external checkpoints require a schema-aware conversion or loading/dequantization in their producing library first; changing metadata alone does not convert packed state.
+**Do not assume arbitrary Transformers BNB checkpoints are directly interchangeable.** Recognition of `quant_method="bitsandbytes"` is metadata recognition, not a generic translation of all Transformers `load_in_4bit`/`load_in_8bit` arguments, BNB config keys, or alternative tensor-key layouts. The verified GPT-QModel loader/state-dict path expects the schema above. Incompatible external checkpoints require a schema-aware conversion or loading/dequantization in their producing library first; changing metadata alone does not convert packed state.
 
 ### Dequantization to dense HF safetensors
 
@@ -404,7 +404,7 @@ MLX packed inference is not a dense dequantized-weight cache. Quantized codes, c
 | Invalid format/width | NF4/FP4 require four bits; INT8 requires eight bits |
 | `group_size` used to tune BNB blocks | Use `block_size`; top-level grouping/ordering/symmetry options are coerced to the BNB conventions |
 | Loaded bytes but incorrect results | Preserve format codebook and all quantization-state tensors; do not reinterpret FP4 as NF4 |
-| Arbitrary HF BNB checkpoint fails | Compare config and tensor names with the verified GPTQModel schema; method metadata alone is insufficient |
+| Arbitrary HF BNB checkpoint fails | Compare config and tensor names with the verified GPT-QModel schema; method metadata alone is insufficient |
 | Packed CPU path not selected | Enable with a truthy value; verify BF16 compute, AVX512-BF16, helpers, row/thread gates, and prior accuracy failures |
 | Different INT8 output after CPU-path change | Standard BNB quantizes activations; tiled dense fallback does not use the same arithmetic |
 | MLX import/selection failure | Verify Apple Silicon/Metal and both checkpoint and MLX dependencies; a Torch MPS tensor is not the MLX runtime |

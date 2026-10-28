@@ -30,12 +30,12 @@
 
 The contracts below describe [source revision c1976918](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375); installed MLX-LM behavior and supported architectures can also vary by dependency version.
 
-GPTQModel's MLX support has three separate entry points:
+GPT-QModel's MLX support has three separate entry points:
 
 | Workflow | Entry point | Result |
 | --- | --- | --- |
 | Quantize a dense MLX-LM model without loading a Torch model | `GPTQModel.quantize_mlx(...)` | Saved MLX-LM checkpoint; supports `method="gptq"` or `"awq"` |
-| Load an existing GPTQModel checkpoint for MLX inference | `GPTQModel.load(..., backend="mlx")` | Converts supported packed layers into an MLX model and uses MLX-LM generation |
+| Load an existing GPT-QModel checkpoint for MLX inference | `GPTQModel.load(..., backend="mlx")` | Converts supported packed layers into an MLX model and uses MLX-LM generation |
 | Use individual native quantization primitives | Functions in `gptqmodel/quantization/mlx_*.py` | Weight-level pseudo-quantized tensors, checkpoint payloads, optimization results, or processor bridges, depending on the function |
 
 The third row is not an extended method list for the first row. In particular, `quantize_mlx(method="exl3")`, `method="rtn"`, `method="fp8"`, `method="qqq"`, and `method="paroquant"` are not accepted by the high-level native MLX-LM factory in this source tree. The existence of a native weight primitive does not imply a complete model calibration/export interface for that method.
@@ -87,7 +87,7 @@ The native compute kernels use `mx.fast.metal_kernel` and target Apple Silicon/M
 | Native/custom runtime | Some converted layers require project MLX modules that MLX-LM's ordinary `QuantizedLinear` loader cannot reconstruct. Runtime construction and portable checkpoint serialization are different promises. |
 | FP8 and GGUF | Quantized byte payloads have their own scale and block conventions; they are not integer-affine aliases. |
 
-See [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility) before interchanging files between GPTQModel, Transformers, MLX-LM, and GGUF consumers.
+See [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility) before interchanging files between GPT-QModel, Transformers, MLX-LM, and GGUF consumers.
 
 ## Quantize a model directly in MLX
 
@@ -191,7 +191,7 @@ GPTQModel.quantize_mlx(
 )
 ```
 
-AWQ delegates to MLX-LM: it looks up `AWQ_MODEL_CONFIGS[config["model_type"]]`, rejects unsupported model types, distributes calibration with `dist_split(..., mx.distributed.init())`, calls `awq_quantize`, and runs `update_config`. The supported model table and AWQ keyword defaults belong to the installed MLX-LM version, not GPTQModel's Torch AWQ processor. See [AWQ](AWQ).
+AWQ delegates to MLX-LM: it looks up `AWQ_MODEL_CONFIGS[config["model_type"]]`, rejects unsupported model types, distributes calibration with `dist_split(..., mx.distributed.init())`, calls `awq_quantize`, and runs `update_config`. The supported model table and AWQ keyword defaults belong to the installed MLX-LM version, not GPT-QModel's Torch AWQ processor. See [AWQ](AWQ).
 
 ## Native weight-level quantization APIs
 
@@ -451,7 +451,7 @@ model = GPTQModel.load("organization/quantized-model", backend="mlx")
 text = model.generate(prompt="Explain groupwise quantization.", max_tokens=128)
 ```
 
-This is the **GPTQModel checkpoint conversion route**, not the direct native MLX-LM quantization route. To consume the latter's saved artifact, use MLX-LM:
+This is the **GPT-QModel checkpoint conversion route**, not the direct native MLX-LM quantization route. To consume the latter's saved artifact, use MLX-LM:
 
 ```python
 from mlx_lm import load, generate

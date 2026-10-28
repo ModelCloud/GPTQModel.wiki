@@ -36,7 +36,7 @@
 
 ## Overview
 
-This page describes the quantized linear implementations, packing boundaries, support declarations, and native extension sources in GPTQModel. Use [Inference Backends](Inference-Backends) to choose a backend; use this reference to understand exactly which class executes a layer, what it stores, and why validation can reject a seemingly compatible checkpoint.
+This page describes the quantized linear implementations, packing boundaries, support declarations, and native extension sources in GPT-QModel. Use [Inference Backends](Inference-Backends) to choose a backend; use this reference to understand exactly which class executes a layer, what it stores, and why validation can reject a seemingly compatible checkpoint.
 
 The implementation baseline is commit [`81ea93ffc475906dc54d8462a9543001206989b9`](https://github.com/ModelCloud/GPTQModel/tree/81ea93ffc475906dc54d8462a9543001206989b9). Optional dependencies, installed Torch operators, target architecture, tensor qtype, and per-layer dimensions remain part of the executable contract. Declaration tables are not a promise that every declared combination works without runtime validation.
 

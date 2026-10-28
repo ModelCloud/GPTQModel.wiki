@@ -9,7 +9,7 @@
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Requirements and platform selection](#requirements-and-platform-selection)
-- [Install GPTQModel](#install-gptqmodel)
+- [Install GPT-QModel](#install-gptqmodel)
 - [Check the environment before downloading a model](#check-the-environment-before-downloading-a-model)
 - [End-to-end quickstart: GPTQ W4A16](#end-to-end-quickstart-gptq-w4a16)
 - [Calibration inputs accepted by the native text workflow](#calibration-inputs-accepted-by-the-native-text-workflow)
@@ -25,11 +25,11 @@
 
 ## Overview
 
-GPTQModel provides model loading, post-training quantization, checkpoint saving, and quantized inference. Start by choosing hardware/runtime dependencies and a quantization configuration, then prepare a dense model with `GPTQModel.load(..., quantize_config=...)`. The GPTQ quickstart below calls `model.quantize(calibration)`, saves the result, reloads the saved checkpoint, and generates text.
+GPT-QModel provides model loading, post-training quantization, checkpoint saving, and quantized inference. Start by choosing hardware/runtime dependencies and a quantization configuration, then prepare a dense model with `GPTQModel.load(..., quantize_config=...)`. The GPTQ quickstart below calls `model.quantize(calibration)`, saves the result, reloads the saved checkpoint, and generates text.
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPTQModel 7.7.0**, verified against source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.7.0**, verified against source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -102,13 +102,13 @@ The README's platform matrix lists the following support. This is a **platform o
 | macOS / Apple Silicon | M1+ | Torch MPS/CPU, or optional MLX conversion/native MLX quantization. MLX requires Apple Silicon and Metal availability. |
 | Windows 11 / NVIDIA or CPU | NVIDIA/CPU entries in the support matrix | The README lists Torch. Do not assume the Linux CUDA-kernel matrix applies unchanged. |
 
-Install the Torch distribution appropriate to your driver, accelerator, OS, and Python version, following the [official PyTorch installation selector](https://pytorch.org/get-started/locally/). GPTQModel's base requirement is a Torch version lower bound, not a universal CUDA/ROCm wheel index or driver minimum. The repository's uv configuration sets `torch-backend = "auto"`; confirm the installed build instead of assuming that a resolver chose the desired accelerator.
+Install the Torch distribution appropriate to your driver, accelerator, OS, and Python version, following the [official PyTorch installation selector](https://pytorch.org/get-started/locally/). GPT-QModel's base requirement is a Torch version lower bound, not a universal CUDA/ROCm wheel index or driver minimum. The repository's uv configuration sets `torch-backend = "auto"`; confirm the installed build instead of assuming that a resolver chose the desired accelerator.
 
 On ROCm, PyTorch uses the `torch.cuda` API and device names such as `cuda:0`; inspect `torch.version.hip` to distinguish a HIP build from NVIDIA CUDA. ROCm pip SDK installations exposing `_rocm_sdk_core` as `ROCM_HOME` need the matching `rocm-sdk-devel` package and `rocm-sdk init` before JIT builds, as documented in the README.
 
 The experimental W4A FP8 stream requires Linux CUDA SM89+ and Triton FP8 support. The NVFP4 stream documents the GB10/SM121 path; its validator requires compute capability >=12.1 and native Torch FP4/block-scaled GEMM APIs. These are **not** the requirements for ordinary GPTQ W4A16. See [FP8 and NVFP4](FP8-and-NVFP4).
 
-## Install GPTQModel
+## Install GPT-QModel
 
 Use one environment per application or serving engine. In particular, vLLM and SGLang impose their own Torch/Transformers constraints; do not install every engine extra into one environment and assume their requirements are compatible.
 
@@ -218,12 +218,12 @@ Run only the commands relevant to the chosen environment. The Python markers mat
 
 | Backend / integration | What to install or provide | Important distinction |
 | --- | --- | --- |
-| Portable GPTQ/AWQ Torch | Base GPTQModel plus the correct Torch build | A baseline for diagnosing packed-layout/device issues; not necessarily the fastest path |
+| Portable GPTQ/AWQ Torch | Base GPT-QModel plus the correct Torch build | A baseline for diagnosing packed-layout/device issues; not necessarily the fastest path |
 | BitBLAS | `gptqmodel[bitblas]` | Installing BitBLAS does not convert arbitrary packed weights or make unsupported dtypes valid |
 | ExLlama V2 | Bundled source integration plus C++/CUDA build prerequisites and Ninja | There is no `exllama` or `exllamav2` extra in this `pyproject.toml`. The integration uses first-use `torch.ops` JIT builds. Its GPTQ/AWQ kernel declarations exclude ROCm despite HIP-related build code. |
 | ExLlama V3 / EXL3 | Bundled integration, compatible CUDA/HIP toolchain, and Python `pydantic` used by its utility code | There is no `exl3` extra in this revision. EXL3 quantization uses the ExLlama V3 integration; `EXL3_TORCH` is an inference alternative, not the EXL3 quantizer. |
 | Marlin | NVIDIA CUDA: GPTQ requires compute capability >=7.5 (FP16 only on 7.5); AWQ requires >=8.0. Matching headers/libraries, a local `nvcc`, C++ compiler, Ninja | CUDA runtime wheels alone do not provide the entire compiler toolchain; ROCm is explicitly rejected |
-| vLLM | `gptqmodel[vllm]` in an engine-aligned environment | Engine support for a method/layout is independent of native GPTQModel support |
+| vLLM | `gptqmodel[vllm]` in an engine-aligned environment | Engine support for a method/layout is independent of native GPT-QModel support |
 | SGLang | `gptqmodel[sglang]` in an engine-aligned environment | Same dependency-isolation and format-compatibility considerations |
 | MLX | `gptqmodel[mlx]` on Apple Silicon with Metal available | Converted/native MLX runtime, not a CUDA backend |
 
@@ -280,9 +280,9 @@ if hasattr(torch, "xpu"):
     print("XPU available:", torch.xpu.is_available())
 ```
 
-This reports availability; it does not prove that a particular model/backend combination is supported. `gptqmodel.__version__` is the public package version imported from `gptqmodel/version.py`. The startup banner also reports GPTQModel, Transformers, and Torch versions.
+This reports availability; it does not prove that a particular model/backend combination is supported. `gptqmodel.__version__` is the public package version imported from `gptqmodel/version.py`. The startup banner also reports GPT-QModel, Transformers, and Torch versions.
 
-For package metadata without importing GPTQModel's runtime:
+For package metadata without importing GPT-QModel's runtime:
 
 ```bash
 python -m pip show GPTQModel torch transformers
@@ -497,7 +497,7 @@ Use `qcfg.requires_calibration_dataset()` when sharing workflow code across meth
 
 The repository's BitsAndBytes recipe warns that FP16 scale casting and compressed 4-bit statistics can cause reload issues. Its conservative NF4/FP4 recipe disables statistics compression and reloads with `dtype=torch.float32`; that reload is not W4A16. Do not silently substitute it into the FP16 quickstart above without retaining its dtype override. See [BitsAndBytes](BitsAndBytes).
 
-For vLLM and SGLang, validate the engine's supported checkpoint method, format, bits, dtype, and hardware before deployment. A native GPTQModel success does not establish external-engine compatibility. See [Serving](Serving), [HuggingFace Integration](HuggingFace-Integration), and [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility).
+For vLLM and SGLang, validate the engine's supported checkpoint method, format, bits, dtype, and hardware before deployment. A native GPT-QModel success does not establish external-engine compatibility. See [Serving](Serving), [HuggingFace Integration](HuggingFace-Integration), and [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility).
 
 ## Apple Silicon: native MLX path
 

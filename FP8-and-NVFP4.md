@@ -24,7 +24,7 @@
 
 ## Overview
 
-GPTQModel has several distinct floating-point quantization paths. They differ in what is stored in the checkpoint, whether activations are quantized, and which runtime is required. The word “FP8” alone is not enough to choose a configuration or backend.
+GPT-QModel has several distinct floating-point quantization paths. They differ in what is stored in the checkpoint, whether activations are quantized, and which runtime is required. The word “FP8” alone is not enough to choose a configuration or backend.
 
 | Path | Saved weights | Activation contract | Configuration/runtime |
 | --- | --- | --- | --- |
@@ -75,7 +75,7 @@ This page describes [source revision c1976918cfe3703fbcf6d1ce2440a82b26394375](h
 
 ### Inverse scales versus direct scales
 
-GPTQModel's FP8 weight format supports only `weight_scale_semantics="inverse"`. For a scale region with maximum absolute weight `amax` and dtype limit `fp8_max`, the packer computes:
+GPT-QModel's FP8 weight format supports only `weight_scale_semantics="inverse"`. For a scale region with maximum absolute weight `amax` and dtype limit `fp8_max`, the packer computes:
 
 ```python
 # Conceptual form of the implementation; all scale arithmetic uses FP32.
@@ -443,7 +443,7 @@ This class is a forward wrapper for already-packed weights, not a generic `FP4Co
 
 Direct loading of a ModelOpt checkpoint with activation quantization metadata is rejected by `_configure_modelopt_runtime()`. The error explicitly distinguishes supported dense-activation weight-only variants such as W8A16/FP8 and W4A16/FP4 from unsupported ModelOpt activation-quantized runtime execution.
 
-A ModelOpt FP8/NVFP4 checkpoint can still be a **source** for fresh weight-only GPTQ/AWQ quantization when the auto-module decoder is active; its original activation metadata is not used as the runtime policy. This exception does not mean ModelOpt activation quantization and GPTQModel's own `activation` stream are interchangeable.
+A ModelOpt FP8/NVFP4 checkpoint can still be a **source** for fresh weight-only GPTQ/AWQ quantization when the auto-module decoder is active; its original activation metadata is not used as the runtime policy. This exception does not mean ModelOpt activation quantization and GPT-QModel's own `activation` stream are interchangeable.
 
 ## GPTQ W4A-FP8 and W4A-NVFP4
 

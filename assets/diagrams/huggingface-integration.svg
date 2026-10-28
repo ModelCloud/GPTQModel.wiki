@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="885" viewBox="0 0 1000 885" role="img" aria-labelledby="title description">
 <title id="title">Hugging Face integration boundaries</title>
-<desc id="description">Transformers loading and Hub publication use different entry points. Transformers loading: Import gptqmodel. Apply available process-local compatibility patches Then Read checkpoint config. AutoConfig supplies quantization metadata Then Choose method backend. Use a backend compatible with the saved method and format Then AutoModel loading. Transformers and its quantizer integration load the model Publish a local artifact: GPTQModel writer. model.save serializes the quantized wrapper locally Then Check artifact contents. Include configs, weights, tokenizer, and required auxiliaries Then Reload for verification. Check the saved artifact with its intended consumer Then Upload with Hub client. Publish that directory using the external Hub API or CLI Independent concerns, not consecutive lanes. Forwarded Transformers push_to_hub is not GPTQModel&#x27;s quantized writer; Hub hosting does not guarantee runtime compatibility.</desc>
+<desc id="description">Transformers loading and Hub publication use different entry points. Transformers loading: Import gptqmodel. Apply available process-local compatibility patches Then Read checkpoint config. AutoConfig supplies quantization metadata Then Choose method backend. Use a backend compatible with the saved method and format Then AutoModel loading. Transformers and its quantizer integration load the model Publish a local artifact: GPT-QModel writer. model.save serializes the quantized wrapper locally Then Check artifact contents. Include configs, weights, tokenizer, and required auxiliaries Then Reload for verification. Check the saved artifact with its intended consumer Then Upload with Hub client. Publish that directory using the external Hub API or CLI Independent concerns, not consecutive lanes. Forwarded Transformers push_to_hub is not GPT-QModel&#x27;s quantized writer; Hub hosting does not guarantee runtime compatibility.</desc>
 <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
 <rect x="1" y="1" width="998" height="883" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
 <g font-family="DejaVu Sans, Arial, sans-serif">
@@ -26,7 +26,7 @@
 <text x="770.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Transformers</tspan><tspan x="770.0" dy="25">and its</tspan><tspan x="770.0" dy="25">quantizer</tspan><tspan x="770.0" dy="25">integration</tspan><tspan x="770.0" dy="25">load the model</tspan></text>
 <text x="40" y="445" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Publish a local artifact</tspan></text>
 <rect x="40.0" y="461" width="206.0" height="260" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
-<text x="56.0" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">GPTQModel</tspan><tspan x="56.0" dy="26">writer</tspan></text>
+<text x="56.0" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">GPT-QModel</tspan><tspan x="56.0" dy="26">writer</tspan></text>
 <text x="56.0" y="558" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">model.save</tspan><tspan x="56.0" dy="25">serializes the</tspan><tspan x="56.0" dy="25">quantized</tspan><tspan x="56.0" dy="25">wrapper locally</tspan></text>
 <path d="M251.0 591.0 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
 <rect x="278.0" y="461" width="206.0" height="260" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
@@ -41,5 +41,5 @@
 <text x="770.0" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Upload with</tspan><tspan x="770.0" dy="26">Hub client</tspan></text>
 <text x="770.0" y="558" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Publish that</tspan><tspan x="770.0" dy="25">directory using</tspan><tspan x="770.0" dy="25">the external</tspan><tspan x="770.0" dy="25">Hub API or CLI</tspan></text>
 <path d="M40 763 H960" stroke="#e2e8f0"/>
-<text x="40" y="793" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">Independent concerns, not consecutive lanes. Forwarded Transformers push_to_hub is not</tspan><tspan x="40" dy="25">GPTQModel&#x27;s quantized writer; Hub hosting does not guarantee runtime compatibility.</tspan></text>
+<text x="40" y="793" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">Independent concerns, not consecutive lanes. Forwarded Transformers push_to_hub is not</tspan><tspan x="40" dy="25">GPT-QModel&#x27;s quantized writer; Hub hosting does not guarantee runtime compatibility.</tspan></text>
 </g></svg>

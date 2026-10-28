@@ -27,7 +27,7 @@
 
 ## Overview
 
-Quantization quality needs more than a successful load or plausible generated sentence. GPTQModel's current model-test evaluation delegates benchmark execution to [Evalution](https://github.com/ModelCloud/Evalution), while repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
+Quantization quality needs more than a successful load or plausible generated sentence. GPT-QModel's current model-test evaluation delegates benchmark execution to [Evalution](https://github.com/ModelCloud/Evalution), while repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
 
 This page documents source revision [`c1976918`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
 
@@ -86,7 +86,7 @@ Record at least checkpoint revision/hashes, runtime revision, dependency version
 
 ### Relationship to the external repository
 
-The package is spelled **Evalution**, imported as `evalution`, and maintained at [ModelCloud/Evalution](https://github.com/ModelCloud/Evalution). GPTQModel's README points users there for post-quantization benchmarking. Evalution owns its benchmark factories, engines, sessions, results, and most task-specific prompting/scoring. GPTQModel's repository adds a compatibility/test adapter and a local ARC-Challenge loglikelihood suite; it does not vendor the entire benchmark library.
+The package is spelled **Evalution**, imported as `evalution`, and maintained at [ModelCloud/Evalution](https://github.com/ModelCloud/Evalution). GPT-QModel's README points users there for post-quantization benchmarking. Evalution owns its benchmark factories, engines, sessions, results, and most task-specific prompting/scoring. GPT-QModel's repository adds a compatibility/test adapter and a local ARC-Challenge loglikelihood suite; it does not vendor the entire benchmark library.
 
 The README's native-engine usage is:
 
@@ -134,7 +134,7 @@ def evaluate(
 | `trust_remote_code` | `False` | Model/config custom-code permission. |
 | `output_path` | `None` | Result writing only occurs for a path whose suffix is `.json`. A directory path does not automatically create a result filename. |
 | `llm_backend` | `"gptqmodel"` | Only `gptqmodel`, `vllm`, `sglang`, normalized case/whitespace. Chooses the Evalution engine family. |
-| `backend` | `BACKEND.AUTO` | GPTQModel inference backend for the native-engine path; distinct from `llm_backend`. |
+| `backend` | `BACKEND.AUTO` | GPT-QModel inference backend for the native-engine path; distinct from `llm_backend`. |
 | `model_args` | `None` | Split into known engine options and remaining model-load kwargs. |
 | `gen_kwargs` in `**args` | `None` | Mapping or comma-separated `key=value` settings, interpreted by the suite builder. |
 | `apply_chat_template` in `**args` | `False` | Requested chat formatting for suites that consume it. |
@@ -190,9 +190,9 @@ The builder does not forward every parsed `gen_kwargs` field to every task. Its 
 | Target/engine | Construction |
 |---|---|
 | Path + native `gptqmodel` | Builds `evalution.GPTQModel` with backend, device/map, dtype, attention policy, seed, batch size, trust, padding side (default left), and supported graph settings; then builds an `evalution.Model`. |
-| Loaded Transformers/PEFT model or GPTQModel-like wrapper | Requires a resolvable model path and attached tokenizer; builds a `TransformersCompatSession` retaining the wrapper so composite-model forward shims remain active. |
-| `vllm` | Builds Evalution's VLLM engine; wrapper defaults include tensor parallel size 1 and GPU memory utilization 0.9, unless supplied. This is separate from GPTQModel's `utils/vllm.py` Python-generation adapter. |
-| `sglang` | Builds Evalution's SGLang engine with translated engine options. This is also separate from the direct GPTQModel runtime wrapper. |
+| Loaded Transformers/PEFT model or GPT-QModel-like wrapper | Requires a resolvable model path and attached tokenizer; builds a `TransformersCompatSession` retaining the wrapper so composite-model forward shims remain active. |
+| `vllm` | Builds Evalution's VLLM engine; wrapper defaults include tensor parallel size 1 and GPU memory utilization 0.9, unless supplied. This is separate from GPT-QModel's `utils/vllm.py` Python-generation adapter. |
+| `sglang` | Builds Evalution's SGLang engine with translated engine options. This is also separate from the direct GPT-QModel runtime wrapper. |
 
 Known engine options include device/map, dtype, attention implementation/backend, seed/random seed, padding side, tensor/pipeline/data parallel settings, memory/context limits, tokenizer configuration, quantization/load format, and engine-specific kwargs. Reserved model-identity/backend/tokenizer entries are dropped rather than blindly passed as loader kwargs. `safe_kwargs_call()` is used for selected engine constructors to tolerate changed optional signatures.
 

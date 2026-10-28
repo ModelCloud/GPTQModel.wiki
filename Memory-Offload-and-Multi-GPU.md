@@ -21,7 +21,7 @@
 
 ## Overview
 
-GPTQModel has several independent memory and placement controls: quantization calculation pools, calibration-cache placement, optional forward data parallelism, lazy checkpoint materialization, and completed-module disk offload. These controls solve different problems. Merely exposing more GPUs does not enable parallel quantization, and inference `device_map="auto"` is not the quantization pool scheduler.
+GPT-QModel has several independent memory and placement controls: quantization calculation pools, calibration-cache placement, optional forward data parallelism, lazy checkpoint materialization, and completed-module disk offload. These controls solve different problems. Merely exposing more GPUs does not enable parallel quantization, and inference `device_map="auto"` is not the quantization pool scheduler.
 
 This page describes commit [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Device availability, model-definition strategy support, quantization method, Python threading mode, host RAM, and disk bandwidth affect the actual execution path.
 
@@ -293,7 +293,7 @@ For replacement, `_offload_disk_locked()` writes a sibling `.tmp` directory refe
 
 After serialization, Accelerate `disk_offload(..., offload_buffers=True, execution_device=original_device)` installs hooks and replaces resident state with offload-backed/meta state. Weight tying is restored where the root supports it. The module's apparent meta parameters therefore need not mean the original checkpoint was never loaded; they can indicate completed offloaded state.
 
-Importing this utility also replaces `accelerate.utils.modeling.clear_device_cache` with a no-op to avoid its thread-unsafe clearing behavior. The original callable is retained as `ACCELERATE_CLEAR_DEVICE_CACHE`. GPTQModel has its own coordinated cleanup paths; do not assume every Accelerate helper still has its unmodified process-global behavior after import.
+Importing this utility also replaces `accelerate.utils.modeling.clear_device_cache` with a no-op to avoid its thread-unsafe clearing behavior. The original callable is retained as `ACCELERATE_CLEAR_DEVICE_CACHE`. GPT-QModel has its own coordinated cleanup paths; do not assume every Accelerate helper still has its unmodified process-global behavior after import.
 
 ### Restoring ordinary resident tensors
 

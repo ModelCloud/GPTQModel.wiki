@@ -25,7 +25,7 @@
 
 ## Overview
 
-GPTQModel provides three related weight-quantization paths:
+GPT-QModel provides three related weight-quantization paths:
 
 | Path | Configuration | Calibration | What it optimizes |
 | --- | --- | --- | --- |
@@ -72,7 +72,7 @@ $$
 \min_{\widehat W}\;\lVert XW^T-X\widehat W^T\rVert_F^2.
 $$
 
-For an individual output row, the quadratic error is controlled by the input Gram matrix. GPTQModel accumulates unnormalized `X.T @ X` contributions and materializes
+For an individual output row, the quadratic error is controlled by the input Gram matrix. GPT-QModel accumulates unnormalized `X.T @ X` contributions and materializes
 
 $$
 H=\frac{2}{N}\sum_b X_b^T X_b,

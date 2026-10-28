@@ -60,7 +60,7 @@ This page describes revision `c1976918cfe3703fbcf6d1ce2440a82b26394375`. The bac
 
 Marlin inference can consume ordinary GPTQ weights; it does not require producing `format="marlin"`. A backend's private, post-initialization buffer ABI is not automatically a portable checkpoint format. Conversely, equal tensor names do not imply equal layouts: GPTQ and AWQ GEMM both use qweight/qzeros/scales but pack different axes and code orders.
 
-The on-disk container is usually SafeTensors, not the format enum itself. GGUF is especially important: GPTQModel's GGUF-family **SafeTensors checkpoint** contains GGUF block bytes inside `qweight`; a standalone `.gguf` file is a different container with GGUF headers, tensor names and metadata.
+The on-disk container is usually SafeTensors, not the format enum itself. GGUF is especially important: GPT-QModel's GGUF-family **SafeTensors checkpoint** contains GGUF block bytes inside `qweight`; a standalone `.gguf` file is a different container with GGUF headers, tensor names and metadata.
 
 ## Every FORMAT value
 
@@ -69,7 +69,7 @@ The following names and values are the complete enum in `gptqmodel/quantization/
 | Member / serialized family | Producing method / lifecycle | Storage contract | Consumers and portability |
 | --- | --- | --- | --- |
 | `GPTQ` / `gptq` | GPTQ; RTN can export it | Continuous GPTQ code stream; legacy v1 qzeros convention | Broadest GPTQ interchange target. Many GPTQ kernels; selected external GPTQ loaders when contract matches. |
-| `GPTQ_V2` / `gptq_v2` | GPTQ; RTN | Same continuous weight packing; corrected true-zero qzeros | GPTQModel >=0.9.0; do not assume AutoGPTQ accepts it. |
+| `GPTQ_V2` / `gptq_v2` | GPTQ; RTN | Same continuous weight packing; corrected true-zero qzeros | GPT-QModel >=0.9.0; do not assume AutoGPTQ accepts it. |
 | `GPTQ_P` / `gptq_p` | GPTQ; RTN; automatic for GPTQ 5/6/7-bit | Word-aligned split bit planes; true-zero semantics | Planar-aware Torch/MLX consumers in this revision; not legacy GPTQ interchange. |
 | `GGUF` / `gguf` | GGUF weight-only config | GGUF subtype-specific block bytes in uint8 qweight, or native GGUF input | GGUF Torch/C++/CUDA/Triton/MLX paths with different subtype coverage; native GGUF architecture profiles are separately gated. |
 | `FP8` / `fp8` | FP8 weight-only config | float8 weight + FP32 weight_scale_inv | FP8 Torch/MLX; subtype and inverse-scale semantics must match. |
@@ -105,7 +105,7 @@ Classic continuous widths are 2,3,4,8. Three-bit codes cross word boundaries; de
 
 Logical reconstruction is `scale[group, output] * (code - zero[group, output])`. GPTQ v1 stores the historical zero-point-minus-one representation; readers apply its correction before using kernels that require v2. GPTQ_V2 stores actual zero points. `REQUIRES_FORMAT_V2` determines whether load-time conversion is necessary for a selected kernel.
 
-`MIN_VERSION_WITH_V2 = "0.9.0"`. Saving GPTQ_V2 emits a warning naming this minimum GPTQModel version. The v1↔v2 conversion is a zero-point convention change, not calibration/requantization, but asymmetric extrema can underflow/overflow under the historical v1 encoding. Do not promise lossless symmetric/asymmetric interchange indiscriminately.
+`MIN_VERSION_WITH_V2 = "0.9.0"`. Saving GPTQ_V2 emits a warning naming this minimum GPT-QModel version. The v1↔v2 conversion is a zero-point convention change, not calibration/requantization, but asymmetric extrema can underflow/overflow under the historical v1 encoding. Do not promise lossless symmetric/asymmetric interchange indiscriminately.
 
 ### GPTQ_P: planar GPTQ
 
@@ -144,7 +144,7 @@ GEMV stores qweight as `[N, K/(W/b)]`; codes run along inputs, not outputs. qzer
 
 GEMV_FAST's `pack_intweight(unpacked_qweight, interleave, kstride)` permutes 32-code input blocks, reorders eight-code groups as 0,2,4,6,1,3,5,7, interleaves four output rows, and packs four nibbles into int16 words. With `interleave=4`, qweight is `[N/4, K]` for four-bit weights. The scale and zero grids are FP16 and have padded group extent derived from `calculate_zeros_width`, not packed GPTQ integer zeros.
 
-LLM_AWQ uses this packing family but distinguishes the scaled-zero tensor naming/handling from ordinary GEMV_FAST. `backend="llm-awq"` in an external AWQ config forces method AWQ, format LLM_AWQ and pack_dtype int16 during import. This `backend` field is the AWQ packing-producer tag, **not** GPTQModel's BACKEND enum. Do not discard it before detecting the layout. See [AWQ](AWQ).
+LLM_AWQ uses this packing family but distinguishes the scaled-zero tensor naming/handling from ordinary GEMV_FAST. `backend="llm-awq"` in an external AWQ config forces method AWQ, format LLM_AWQ and pack_dtype int16 during import. This `backend` field is the AWQ packing-producer tag, **not** GPT-QModel's BACKEND enum. Do not discard it before detecting the layout. See [AWQ](AWQ).
 
 ### MARLIN
 
@@ -215,9 +215,9 @@ Config recognizes E4M3FN, E5M2, FNUZ variants and E8M0FNU when the installed Tor
 
 ### GGUF-family SafeTensors and native GGUF
 
-GPTQModel's GGUF linear stores subtype-specific block bytes as **uint8 qweight `[N, bytes_per_row]`**, padding K to the encoding's block size. Each block embeds its own scales, signs/high bits/codebook information according to the GGUF subtype; this is not a separate GPTQ qzeros/scales representation. Bits and public format reconstruct the combined GGUFBits alias. Optional bias is dense FP16.
+GPT-QModel's GGUF linear stores subtype-specific block bytes as **uint8 qweight `[N, bytes_per_row]`**, padding K to the encoding's block size. Each block embeds its own scales, signs/high bits/codebook information according to the GGUF subtype; this is not a separate GPTQ qzeros/scales representation. Bits and public format reconstruct the combined GGUFBits alias. Optional bias is dense FP16.
 
-Native `.gguf` input has GGUF architecture/tensor metadata instead. The loader detects a direct file or a directory/repository containing exactly one GGUF and no dense weight files, then dispatches an architecture/subtype-appropriate path. The utility `normalize_model_id_or_path_for_hf_gguf()` forwards an **internal** gguf_file kwarg to Transformers; GPTQModel's public APIs reject caller-supplied `gguf_file` and ask for the artifact as model_id_or_path. Multiple GGUF variants in one directory are not auto-selected.
+Native `.gguf` input has GGUF architecture/tensor metadata instead. The loader detects a direct file or a directory/repository containing exactly one GGUF and no dense weight files, then dispatches an architecture/subtype-appropriate path. The utility `normalize_model_id_or_path_for_hf_gguf()` forwards an **internal** gguf_file kwarg to Transformers; GPT-QModel's public APIs reject caller-supplied `gguf_file` and ask for the artifact as model_id_or_path. Multiple GGUF variants in one directory are not auto-selected.
 
 The internal runtime can install Prism Q1_0_g128 compatibility for Transformers builds lacking it. The direct-to-Torch internal GGUF loader is a separately gated optimization, not universal architecture coverage. Loading GGUF through a dense HF conversion path may materialize floating-point weights; that is not the same as native packed GGUF inference. See [GGUF](GGUF).
 
@@ -331,13 +331,13 @@ There are three different questions: whether a library can parse metadata, wheth
 | Artifact | Interoperability guidance |
 | --- | --- |
 | Conventional GPTQ v1, int32, standard 2/3/4/8-bit contract | Intended compatibility target for GPTQ/AutoGPTQ-style readers. Check their actual bit/group/desc_act/kernel restrictions; custom dynamic widths, adapters or model-specific modules can exceed them. |
-| GPTQ_V2 | GPTQModel minimum version is 0.9.0. Do not assume an older AutoGPTQ/Transformers integration recognizes or corrects its zeros. Use the explicit symmetric v2→v1 compatibility helper when applicable. |
+| GPTQ_V2 | GPT-QModel minimum version is 0.9.0. Do not assume an older AutoGPTQ/Transformers integration recognizes or corrects its zeros. Use the explicit symmetric v2→v1 compatibility helper when applicable. |
 | GPTQ_P | Requires explicit planar-aware loading. Neither legacy continuous-code readers nor a generic quant_method=gptq label establish support. |
 | AWQ GEMM/GEMV/GEMV_FAST/LLM_AWQ | Match the external AWQ version and producer tag, not only quant_method=awq. Word dtype, scale orientation and scaled-zero names matter. |
 | MARLIN/BITBLAS | Private/transformed layouts require the corresponding loader ABI. A library supporting Marlin runtime on GPTQ does not necessarily accept every artifact labeled marlin. |
 | FP8 | Match exact dtype, weight/scaling names, granularity and inverse semantics. A Transformers FP8 quantizer with different scale conventions is not interchangeable by metadata aliasing. |
-| BitsAndBytes | HF's BitsAndBytesConfig and GPTQModel's BitsAndBytesConfig are distinct APIs/schema contracts. Verify QuantState tensor names/mapping before exchanging saved files. |
-| GGUF | HF dense GGUF import and GPTQModel packed-native GGUF are separate paths. Architecture/subtype recognition and custom Prism support are version-sensitive. |
+| BitsAndBytes | HF's BitsAndBytesConfig and GPT-QModel's BitsAndBytesConfig are distinct APIs/schema contracts. Verify QuantState tensor names/mapping before exchanging saved files. |
+| GGUF | HF dense GGUF import and GPT-QModel packed-native GGUF are separate paths. Architecture/subtype recognition and custom Prism support are version-sensitive. |
 | QQQ/EXL3/VPTQ/ParoQuant | Need their specific loaders and auxiliary tensors; no general AutoGPTQ compatibility follows from being “low-bit.” |
 
 The repository provides stable **hf_-prefixed integration hooks**, not a blanket guarantee about every external release. `gptqmodel.utils.hf` handles Transformers version/API/model-config compatibility (including pre-5/5.x imports, tied weights, dtype keywords and GGUF bridges); it is not a universal quantized format converter. `gptqmodel.nn_modules.converter.MODULE_CONVERTER_MAP` is currently empty and its comments delegate selected architecture defusion to Defuser>=0.0.10. Do not mistake that module for checkpoint bit repacking.

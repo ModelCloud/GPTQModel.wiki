@@ -24,15 +24,15 @@
 
 ## Overview
 
-GPTQModel has three distinct serving/inference integration paths:
+GPT-QModel has three distinct serving/inference integration paths:
 
-| Path | What GPTQModel provides | What it does not provide |
+| Path | What GPT-QModel provides | What it does not provide |
 |---|---|---|
 | `model.serve()` | A small FastAPI/Uvicorn HTTP shim around an already-loaded model's `generate()`. | A complete OpenAI Chat Completions implementation, authentication, streaming, or an engine scheduler. |
 | `BACKEND.VLLM` | Checkpoint loading into a vLLM `LLM`, HF-style sampling conversion, prompt/token handling, and a token-tensor result adapter. | Starting vLLM's HTTP server or full compatibility with every HF generation kwarg. |
 | `BACKEND.SGLANG` | Checkpoint loading into SGLang `Engine` or legacy `Runtime`, runtime-option normalization, prompt/token handling, and text extraction. | Starting SGLang's HTTP server or making legacy Runtime support every Engine feature. |
 
-The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPTQModel kernel is not automatically supported by either external engine.
+The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
 This page follows source revision [`c1976918`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
 
@@ -64,7 +64,7 @@ The optional dependencies are declared in `pyproject.toml`. Engine extras have t
 | Built-in HTTP server | `openai`: `uvicorn>=0.54.0`, `fastapi>=0.161.1`, `pydantic>=2.14.1` | Import raises with `pip install gptqmodel[openai] --no-build-isolation`. |
 | vLLM | `vllm>=0.31.0` for Python `<3.11`; `vllm>=0.32.0` for Python `>=3.11,<3.15` | Adapter raises `ValueError` with installation/import diagnostics. Its missing-install hint is `pip install -U vllm`. |
 | SGLang | `sglang[srt]>=0.5.21` for Python `<3.11`; `sglang[srt]>=0.5.22` for Python `>=3.11` | Adapter raises `ValueError` with diagnostics. Its missing-install hint is `pip install -U 'sglang[srt]'`. |
-| GPTQModel Python | `>=3.10` | Each engine can further restrict supported interpreters/platforms. |
+| GPT-QModel Python | `>=3.10` | Each engine can further restrict supported interpreters/platforms. |
 | Tokenizer normalization | Core `tokenicer>=0.0.14` | Checkpoint tokenizer construction routes through Tokenicer. |
 
 ```shell
@@ -247,7 +247,7 @@ The async route calls synchronous generation directly. This code provides no exp
 | `BACKEND.VLLM` | `GPTQ`, `GEMM` | `gptq`, `gemm` |
 | `BACKEND.SGLANG` | `GPTQ`, `GPTQ_V2`, `GEMM`, `MARLIN` | `gptq`, `gptq_v2`, `gemm`, `marlin` |
 
-These are GPTQModel integration gates, not the external engines' full upstream format matrices. For example, `FORMAT.GPTQ_P`, GGUF, EXL3, VPTQ, BitBLAS-native layouts, and other formats are not implicitly accepted by this gate. Passing a different backend does not repack an unsupported artifact before the gate.
+These are GPT-QModel integration gates, not the external engines' full upstream format matrices. For example, `FORMAT.GPTQ_P`, GGUF, EXL3, VPTQ, BitBLAS-native layouts, and other formats are not implicitly accepted by this gate. Passing a different backend does not repack an unsupported artifact before the gate.
 
 After that check, the engine must still support the architecture, metadata, bit width, group size, symmetry, activation ordering, device, and any dynamic overrides. Fused projections can require compatible settings across all members of a fused unit; independent per-module overrides are not automatically executable by an engine that fuses them. See [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility) and [QuantizeConfig Reference](QuantizeConfig-Reference).
 
@@ -283,7 +283,7 @@ output_ids = model.generate(
 print(model.tokenizer.decode(output_ids[0], skip_special_tokens=True))
 ```
 
-The numeric values here are explicit example choices, not GPTQModel defaults. The wrapper does not start an HTTP server. When deploying through vLLM's own server, give that engine a compatible saved checkpoint and use its installed version's server configuration; the Python conversion helper is not an OpenAI request parser.
+The numeric values here are explicit example choices, not GPT-QModel defaults. The wrapper does not start an HTTP server. When deploying through vLLM's own server, give that engine a compatible saved checkpoint and use its installed version's server configuration; the Python conversion helper is not an OpenAI request parser.
 
 #### Loader arguments are not all engine arguments
 
@@ -293,7 +293,7 @@ The numeric values here are explicit example choices, not GPTQModel defaults. Th
 
 `vllm.py` records `VLLM_VERSION`, `VLLM_AVAILABLE`, and `VLLM_IMPORT_ERROR`. It detects the distribution through `importlib.metadata.version()` and separately imports `LLM` and `SamplingParams`. `TokensPrompt` is imported first from `vllm`, then `vllm.inputs`, with a legacy token-ID call fallback if neither export exists.
 
-`_require_vllm()` distinguishes unavailable/import-failing engines in its diagnostics. A package installed with incompatible Python dependencies or PyTorch/CUDA binaries must be fixed as an environment problem; re-installing only GPTQModel does not necessarily repair it.
+`_require_vllm()` distinguishes unavailable/import-failing engines in its diagnostics. A package installed with incompatible Python dependencies or PyTorch/CUDA binaries must be fixed as an environment problem; re-installing only GPT-QModel does not necessarily repair it.
 
 ### HF generation-parameter conversion
 
@@ -473,10 +473,10 @@ Legacy default-backend registration is process-global behavior; do not assume th
 
 | Topic | Guidance |
 |---|---|
-| Wrapper tokenizer versus engine tokenizer | GPTQModel constructs its tokenizer through Tokenicer, but a runtime may tokenize raw text internally. Compare exact IDs/template output if the two paths differ. Pretokenized input avoids retokenizing that prompt, but requires an Engine/API that accepts it. |
+| Wrapper tokenizer versus engine tokenizer | GPT-QModel constructs its tokenizer through Tokenicer, but a runtime may tokenize raw text internally. Compare exact IDs/template output if the two paths differ. Pretokenized input avoids retokenizing that prompt, but requires an Engine/API that accepts it. |
 | Chat formatting | Wrapper string generation sends plain prompts. Apply a chat template explicitly or use the engine server's appropriate chat endpoint/template configuration. Do not apply a template twice. |
 | Model trust | Model/tokenizer custom-code trust and adapter remote-download permissions are separate. See [Loading and Inference](Loading-and-Inference). |
-| Adapters | GPTQModel's native LoRA attachment is not automatically translated into an engine request. vLLM exposes `lora_request` forwarding; configure the engine's adapter support itself. |
+| Adapters | GPT-QModel's native LoRA attachment is not automatically translated into an engine request. vLLM exposes `lora_request` forwarding; configure the engine's adapter support itself. |
 | OpenAI HTTP | The built-in shim's text-choice response is not the full OpenAI chat schema. vLLM/SGLang Python adapters are not HTTP servers. |
 | Environment knobs | `vllm.py` and `sglang.py` do not read their own `os.getenv`/`os.environ` switches. They use Python kwargs and inspect engine APIs/versions. Engine-owned environment variables are governed by that engine's installed version, not by `utils/env.py`. |
 | Common loader environment | `GPTQMODEL_USE_MODELSCOPE` affects Hub selection, `GPTQMODEL_PRINT_MODULE_TREE` affects loader diagnostics, and other native-kernel controls are covered in [Loading and Inference](Loading-and-Inference). They are not HTTP startup flags. |

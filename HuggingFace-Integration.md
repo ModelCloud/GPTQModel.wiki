@@ -9,7 +9,7 @@
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Integration layers and ownership](#integration-layers-and-ownership)
-- [Loading through GPTQModel and Transformers](#loading-through-gptqmodel-and-transformers)
+- [Loading through GPT-QModel and Transformers](#loading-through-gptqmodel-and-transformers)
 - [Config, dtype, tokenizer, and remote-code compatibility](#config-dtype-tokenizer-and-remote-code-compatibility)
 - [GGUF artifacts hosted on the Hub](#gguf-artifacts-hosted-on-the-hub)
 - [Hub download and ModelScope integration](#hub-download-and-modelscope-integration)
@@ -27,7 +27,7 @@
 
 ## Overview
 
-GPTQModel integrates with the Hugging Face ecosystem at several distinct levels: model/configuration/tokenizer loading, Transformers and Optimum quantized-layer selection and packing, checkpoint serialization, PEFT adapter interoperability, and local replacements for optional Hub kernels. These layers should not be confused: a checkpoint being hosted on the Hub does not imply that every Transformers backend can execute its packing format.
+GPT-QModel integrates with the Hugging Face ecosystem at several distinct levels: model/configuration/tokenizer loading, Transformers and Optimum quantized-layer selection and packing, checkpoint serialization, PEFT adapter interoperability, and local replacements for optional Hub kernels. These layers should not be confused: a checkpoint being hosted on the Hub does not imply that every Transformers backend can execute its packing format.
 
 This page describes [source revision c1976918](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
 
@@ -42,13 +42,13 @@ Backend availability still depends on hardware and optional dependencies. Select
 
 ![Hugging Face integration boundaries. Transformers loading and Hub publication use different entry points.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/huggingface-integration.svg)
 
-**Reading the diagram:** Independent concerns, not consecutive lanes. Forwarded Transformers push_to_hub is not GPTQModel's quantized writer; Hub hosting does not guarantee runtime compatibility.
+**Reading the diagram:** Independent concerns, not consecutive lanes. Forwarded Transformers push_to_hub is not GPT-QModel's quantized writer; Hub hosting does not guarantee runtime compatibility.
 
 <details>
 <summary>Text version of the workflow</summary>
 
 - **Transformers loading:** Import gptqmodel → Read checkpoint config → Choose method backend → AutoModel loading.
-- **Publish a local artifact:** GPTQModel writer → Check artifact contents → Reload for verification → Upload with Hub client.
+- **Publish a local artifact:** GPT-QModel writer → Check artifact contents → Reload for verification → Upload with Hub client.
 
 </details>
 
@@ -70,9 +70,9 @@ Backend availability still depends on hardware and optional dependencies. Select
 | Adapter interchange | `gptqmodel/adapter/peft.py`, `adapter/remote.py`, `models/writer.py` | PEFT-compatible LoRA config and EoRA serialization; explicit remote adapter resolution |
 | Checkpoint writer | `gptqmodel/models/writer.py` | Local packed safetensors, model/quantization config, tokenizer, processor, and remote-code files |
 
-## Loading through GPTQModel and Transformers
+## Loading through GPT-QModel and Transformers
 
-For a supported quantized checkpoint, GPTQModel owns backend selection:
+For a supported quantized checkpoint, GPT-QModel owns backend selection:
 
 ```python
 from gptqmodel import GPTQModel
@@ -100,7 +100,7 @@ The explicit backend above is a GPTQ example, not a backend valid for all method
 
 ### `GptqHfQuantizer` compatibility patches
 
-GPTQModel calls both patch functions below during package initialization. They use `_MONKEY_PATCH_LOCK`, detect repeat application, and return without patching if the required Transformers imports are unavailable.
+GPT-QModel calls both patch functions below during package initialization. They use `_MONKEY_PATCH_LOCK`, detect repeat application, and return without patching if the required Transformers imports are unavailable.
 
 ```python
 def _patch_transformers_gptq_device_map_compat():
@@ -113,11 +113,11 @@ def _patch_transformers_paroquant_quantizer_compat():
 | Patch | Exact behavior | Why it matters |
 | --- | --- | --- |
 | GPTQ device map | Wraps `GptqHfQuantizer._process_model_before_weight_loading`. If `device_map` is a nonempty dict with exactly one unique value, and the model has no `hf_device_map`, assigns a copy of the map before invoking the original method. | Preserves a single-device map for Optimum's later packing step. It does not invent a map for `"auto"`, an empty dict, or a multi-value dict, and does not overwrite an existing attribute. The wrapper itself does not validate that shared value as a supported device. |
-| ParoQuant | Uses `setdefault("paroquant", GPTQConfig)` in `AUTO_QUANTIZATION_CONFIG_MAPPING` and `setdefault("paroquant", GptqHfQuantizer)` in `AUTO_QUANTIZER_MAPPING`. | Allows checkpoints with `quant_method="paroquant"` to enter GPTQModel/Optimum loading semantics instead of being rejected as unknown before loading. Existing upstream registrations win. |
+| ParoQuant | Uses `setdefault("paroquant", GPTQConfig)` in `AUTO_QUANTIZATION_CONFIG_MAPPING` and `setdefault("paroquant", GptqHfQuantizer)` in `AUTO_QUANTIZER_MAPPING`. | Allows checkpoints with `quant_method="paroquant"` to enter GPT-QModel/Optimum loading semantics instead of being rejected as unknown before loading. Existing upstream registrations win. |
 
 ParoQuant registration does not convert a ParoQuant checkpoint into ordinary GPTQ weights or remove its rotations. Its runtime still needs a compatible ParoQuant backend. See [ParoQuant](ParoQuant).
 
-Another optional import-time patch broadens OpenVINO's GPTQ layer-type recognition by replacing its `supported_quant_types` membership container. This compatibility change alone is not a guarantee that every GPTQModel kernel or checkpoint can be exported to OpenVINO.
+Another optional import-time patch broadens OpenVINO's GPTQ layer-type recognition by replacing its `supported_quant_types` membership container. This compatibility change alone is not a guarantee that every GPT-QModel kernel or checkpoint can be exported to OpenVINO.
 
 ## Config, dtype, tokenizer, and remote-code compatibility
 
@@ -161,7 +161,7 @@ def ensure_qwen_drive_registered(model_id_or_path: Optional[str] = None) -> bool
     ...
 ```
 
-The native-support probe loads `AutoConfig` with `trust_remote_code=False` and checks `AutoModelForCausalLM._model_mapping[type(config)]`. If a caller requested remote code but the installed Transformers supplies a native causal-LM class, GPTQModel changes the effective setting to `False` and emits a warning once per model/type/class tuple. If native support cannot be established, it preserves the remote-code request. Thus a different Transformers installation can change which class is used.
+The native-support probe loads `AutoConfig` with `trust_remote_code=False` and checks `AutoModelForCausalLM._model_mapping[type(config)]`. If a caller requested remote code but the installed Transformers supplies a native causal-LM class, GPT-QModel changes the effective setting to `False` and emits a warning once per model/type/class tuple. If native support cannot be established, it preserves the remote-code request. Thus a different Transformers installation can change which class is used.
 
 Qwen-Drive is deliberately not bundled. A local config with `model_type="qwen_drive"` triggers import of the official `qwen_drive` package before `AutoConfig`; missing support produces an installation hint pointing to `https://github.com/QwenLM/Qwen-Drive-1.0`. Unrelated model loads do not eagerly import that optional stack.
 
@@ -252,12 +252,12 @@ def get_hf_gguf_load_kwargs(kwargs: dict[str, Any]) -> dict[str, str]:
 | Hub repo ID | Uses `list_repo_files(repo_id=...)` and the same uniqueness rule. Discovery errors fall back to the original input. |
 | Dense model files | Any `.safetensors`, `.bin`, `.pt`, `.pth`, or `.ckpt` prevents automatic single-GGUF inference, even alongside one GGUF file. |
 | Multiple GGUF files | No automatic selection; use a local explicit file rather than expecting a quantization variant to be chosen. |
-| Public `gguf_file=` | A non-`None` value raises `TypeError` in GPTQModel's normalizer. Put the artifact in `model_id_or_path` instead. |
+| Public `gguf_file=` | A non-`None` value raises `TypeError` in GPT-QModel's normalizer. Put the artifact in `model_id_or_path` instead. |
 | Internal handoff | `_gptqmodel_hf_gguf_file` is translated to Transformers' `gguf_file` only at the internal HF boundary. Do not use this private key in application code. |
 
 Artifact discovery is `lru_cache`-cached. A repository's contents changing within one process is not guaranteed to trigger rediscovery.
 
-The compatibility path installs GPTQModel's internal GGUF runtime and, if missing upstream, supplies the local Prism `Q1_0_g128` symbols/dequantizer to Transformers. A separate optional direct-to-Torch GGUF loading path avoids a NumPy tensor staging path only when all of its guards hold: tensor loading requested, a target model supplied, the internal loader enabled, `model_type` Qwen3, and the ordinary `TensorProcessor` rather than an architecture-specific processor. Other cases delegate to the original loader; exceptions also fall back.
+The compatibility path installs GPT-QModel's internal GGUF runtime and, if missing upstream, supplies the local Prism `Q1_0_g128` symbols/dequantizer to Transformers. A separate optional direct-to-Torch GGUF loading path avoids a NumPy tensor staging path only when all of its guards hold: tensor loading requested, a target model supplied, the internal loader enabled, `model_type` Qwen3, and the ordinary `TensorProcessor` rather than an architecture-specific processor. Other cases delegate to the original loader; exceptions also fall back.
 
 | Internal GGUF environment variable | Effect |
 | --- | --- |
@@ -279,7 +279,7 @@ These controls concern the compatibility loader, not native MLX GGUF packing or 
 | `disable_progress_bar` | Transformers logging |
 | `list_repo_files(*args, **kwargs)`, `model_info(*args, **kwargs)`, `repo_info(*args, **kwargs)` | The existing bound Hub API client obtained from `list_repo_tree.__self__` |
 
-Use the Hub library's supported credentials, access controls, revisions, and cache options at its API boundary. The facade does not add an `upload_folder` wrapper or a GPTQModel-specific authentication flow.
+Use the Hub library's supported credentials, access controls, revisions, and cache options at its API boundary. The facade does not add an `upload_folder` wrapper or a GPT-QModel-specific authentication flow.
 
 ### ModelScope
 
@@ -290,7 +290,7 @@ pip install modelscope
 GPTQMODEL_USE_MODELSCOPE=1 python quantize.py
 ```
 
-`ensure_modelscope_available()` returns `False` when not requested, returns `True` after a successful import when requested, and raises an actionable `ModuleNotFoundError` otherwise. `models/loader.py` chooses ModelScope's `snapshot_download` when enabled. Package initialization also calls `modelscope.utils.hf_util.patcher.patch_hub()`. Set the environment before importing GPTQModel: this changes process-wide Hub integration, not just one model-call parameter. Failure while importing or patching ModelScope is surfaced as an installation error, so check the underlying exception if the package is already present.
+`ensure_modelscope_available()` returns `False` when not requested, returns `True` after a successful import when requested, and raises an actionable `ModuleNotFoundError` otherwise. `models/loader.py` chooses ModelScope's `snapshot_download` when enabled. Package initialization also calls `modelscope.utils.hf_util.patcher.patch_hub()`. Set the environment before importing GPT-QModel: this changes process-wide Hub integration, not just one model-call parameter. Failure while importing or patching ModelScope is surfaced as an installation error, so check the underlying exception if the package is already present.
 
 ## Stable `hf_` kernel packing API
 
@@ -361,7 +361,7 @@ def hf_select_quant_linear_v2(
     ...
 ```
 
-It normalizes backend aliases and method/format strings, accepts dtype strings with or without `torch.`, and uses `meta["pack_dtype"]` when supplied. Packing storage otherwise defaults to int32, except AWQ `GEMV_FAST` defaults to int16. `LLM_AWQ` additionally forces int16 after this default/override resolution. `zero_point` expresses AWQ asymmetry and overrides `sym` as `not bool(zero_point)`. With no `device_map`, selection starts from CPU. AWQ version names must already be mapped to GPTQModel's `format`/`quant_method` concepts by the caller.
+It normalizes backend aliases and method/format strings, accepts dtype strings with or without `torch.`, and uses `meta["pack_dtype"]` when supplied. Packing storage otherwise defaults to int32, except AWQ `GEMV_FAST` defaults to int16. `LLM_AWQ` additionally forces int16 after this default/override resolution. `zero_point` expresses AWQ asymmetry and overrides `sym` as `not bool(zero_point)`. With no `device_map`, selection starts from CPU. AWQ version names must already be mapped to GPT-QModel's `format`/`quant_method` concepts by the caller.
 
 The `LLM_AWQ` override specifically tests the original argument with `format == FORMAT.LLM_AWQ`, not the normalized local `fmt`. Pass the enum or its canonical string value `"llm-awq"`; an uppercase spelling can normalize for selection without triggering this int16 override.
 
@@ -536,9 +536,9 @@ model = PeftModel.from_pretrained(base, "./adapter")
 
 This `peft.LoraConfig` is the external training configuration. It is **not** the similarly named serialization dataclass in `gptqmodel.adapter.peft`.
 
-### GPTQModel's PEFT-compatible config dataclass
+### GPT-QModel's PEFT-compatible config dataclass
 
-`gptqmodel.adapter.peft.LoraConfig` serializes adapter config for GPTQModel/EoRA interchange. It does not create or train a PEFT model.
+`gptqmodel.adapter.peft.LoraConfig` serializes adapter config for GPT-QModel/EoRA interchange. It does not create or train a PEFT model.
 
 | Field | Default |
 | --- | --- |
@@ -578,7 +578,7 @@ It resolves the file through `adapter.remote.resolve_path`, discards unknown/emp
 
 ### Explicit adapters and checkpoint-manifest paths
 
-Full adapter loading through GPTQModel distinguishes a caller's explicit `adapter=` from an adapter path embedded in a checkpoint:
+Full adapter loading through GPT-QModel distinguishes a caller's explicit `adapter=` from an adapter path embedded in a checkpoint:
 
 | Input/control | Contract in `adapter/remote.py` and `models/auto.py` |
 | --- | --- |
@@ -589,7 +589,7 @@ Full adapter loading through GPTQModel distinguishes a caller's explicit `adapte
 | Explicit remote reference | Supports Hub repository IDs, nested adapter subfolders, and supported HTTPS Hugging Face blob URLs. A URL's revision must match the caller's pinned commit. |
 | Checkpoint-manifest adapter path | Must resolve to an existing directory inside the checkpoint. Absolute paths, Windows drive paths, `..`, backslashes, and symlinked directory components are rejected. Adapter-file symlinks are checked separately, with a narrow exception for the checkpoint's Hub-cache blob storage. |
 
-These controls apply to GPTQModel's adapter resolver, not to the separate external `peft.PeftModel.from_pretrained` API. Do not treat a checkpoint's embedded adapter path as authorization to fetch arbitrary external files. See [EoRA](EoRA) for GPTQModel adapter use.
+These controls apply to GPT-QModel's adapter resolver, not to the separate external `peft.PeftModel.from_pretrained` API. Do not treat a checkpoint's embedded adapter path as authorization to fetch arbitrary external files. See [EoRA](EoRA) for GPT-QModel adapter use.
 
 The writer's EoRA path saves `adapter_model.safetensors` using PEFT-style `lora_A.weight`/`lora_B.weight` keys and writes a matching config (`lora_alpha` equals adapter rank). Dynamic adapter ranks become `rank_pattern`. See [EoRA](EoRA).
 
@@ -640,7 +640,7 @@ else:
     trainer.save_model()
 ```
 
-The launch recipe uses BF16, max length 2048, batch size 1 per GPU, gradient accumulation 4, gradient checkpointing, and LoRA rank 8/alpha 16/dropout 0.1. Keep `--use_4bit_quantization False` for the already-GPTQ checkpoint: that option would enable a separate bitsandbytes QLoRA path. Reduce sequence length if memory is insufficient. Consult the source recipe for all SFT script arguments; they belong to that external example script, not GPTQModel's quantization API.
+The launch recipe uses BF16, max length 2048, batch size 1 per GPU, gradient accumulation 4, gradient checkpointing, and LoRA rank 8/alpha 16/dropout 0.1. Keep `--use_4bit_quantization False` for the already-GPTQ checkpoint: that option would enable a separate bitsandbytes QLoRA path. Reduce sequence length if memory is insufficient. Consult the source recipe for all SFT script arguments; they belong to that external example script, not GPT-QModel's quantization API.
 
 ### Adapter merging
 
@@ -655,21 +655,21 @@ PEFT cannot add dense LoRA deltas directly into packed GPTQ/AWQ weights. The pro
 model.save("./quantized-output")
 ```
 
-`BaseQModel.save` dispatches quantized models to the quantized writer (or the specialized embedding-only writer). `save_pretrained` on the GPTQModel wrapper is a warning-emitting alias that redirects to `save_quantized`; it is not the generic Transformers writer. `save_quantized` requires `self.quantized` and writes packed safetensors with optional sharding/index, model config containing `quantization_config`, standalone `quantize_config.json`, and generation config. It preserves first-match ordering of dynamic rules after Transformers config serialization.
+`BaseQModel.save` dispatches quantized models to the quantized writer (or the specialized embedding-only writer). `save_pretrained` on the GPT-QModel wrapper is a warning-emitting alias that redirects to `save_quantized`; it is not the generic Transformers writer. `save_quantized` requires `self.quantized` and writes packed safetensors with optional sharding/index, model config containing `quantization_config`, standalone `quantize_config.json`, and generation config. It preserves first-match ordering of dynamic rules after Transformers config serialization.
 
 The writer also saves tokenizer files, then the multimodal processor so a processor-aware chat template is not overwritten by a text-only tokenizer template. For trusted remote-code checkpoints it copies Python source files. It restores a source-compatible tokenizer class name instead of leaving an incompatible modern backend name in saved metadata. EoRA adapter output may be in a separate directory selected by adapter path or `eora_path`; include it intentionally when publishing.
 
-### `push_to_hub` versus GPTQModel serialization
+### `push_to_hub` versus GPT-QModel serialization
 
-There is no dedicated `GPTQModel.push_to_hub` implementation or upload-folder pipeline in this tree. `BaseQModel.__getattr__` forwards unknown attributes to the underlying HF model, so an apparent `model.push_to_hub(...)` may be the **Transformers** method. It must not be assumed to run GPTQModel's quantized writer, preserve all auxiliary artifacts, or serialize the intended checkpoint ABI.
+There is no dedicated `GPTQModel.push_to_hub` implementation or upload-folder pipeline in this tree. `BaseQModel.__getattr__` forwards unknown attributes to the underlying HF model, so an apparent `model.push_to_hub(...)` may be the **Transformers** method. It must not be assumed to run GPT-QModel's quantized writer, preserve all auxiliary artifacts, or serialize the intended checkpoint ABI.
 
-For reliable publication, save with GPTQModel first, inspect/reload that directory with the intended runtime, and upload the directory using the supported Hugging Face Hub client/CLI. `utils/hub.py` exposes `create_repo` for repository creation, but does not expose `upload_folder` or `upload_file`. Those are Hub-library operations, not extra `model.save` parameters. Upload the quantization configs, safetensors and index, tokenizer/processor files, required trusted code, and intended adapter artifacts together. Avoid uploading unrelated local calibration data or credentials.
+For reliable publication, save with GPT-QModel first, inspect/reload that directory with the intended runtime, and upload the directory using the supported Hugging Face Hub client/CLI. `utils/hub.py` exposes `create_repo` for repository creation, but does not expose `upload_folder` or `upload_file`. Those are Hub-library operations, not extra `model.save` parameters. Upload the quantization configs, safetensors and index, tokenizer/processor files, required trusted code, and intended adapter artifacts together. Avoid uploading unrelated local calibration data or credentials.
 
 The same separation applies to an MLX-native output: save the MLX-LM checkpoint with `GPTQModel.quantize_mlx`, then publish that artifact as MLX-LM output rather than advertising it as a GPTQ safetensors checkpoint.
 
 ## Pitfalls and edge cases
 
-* Import GPTQModel before relying on its process-local Transformers monkeypatches. Availability checks are defensive and may skip patches for missing/incompatible imports.
+* Import GPT-QModel before relying on its process-local Transformers monkeypatches. Availability checks are defensive and may skip patches for missing/incompatible imports.
 * Do not equate method (`gptq`, `awq`, `paroquant`), checkpoint format, and execution backend. These are separate contracts.
 * A single concrete device map is not the same as `device_map="auto"`; the compatibility patch only backfills the former.
 * Prefer modern `dtype=` and avoid conflicting legacy `torch_dtype=` arguments.
@@ -678,7 +678,7 @@ The same separation applies to an MLX-native output: save the MLX-LM checkpoint 
 * A local Mamba compatibility port may intentionally ignore optimized-kernel options. Check its implementation before depending on varlen-state return behavior or throughput.
 * Do not train through inference-only quantized kernels or merge LoRA directly into packed weights.
 * Check nonempty adapter weights after FSDP saving, and record the actual library versions used.
-* Do not use forwarded HF `push_to_hub` as a substitute for GPTQModel's checkpoint writer.
+* Do not use forwarded HF `push_to_hub` as a substitute for GPT-QModel's checkpoint writer.
 
 ## Source files
 
