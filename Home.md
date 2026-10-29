@@ -80,7 +80,7 @@ Config modifiers that attach to several quantization lifecycles rather than stan
 - [Rotations, Smoothing, and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning) — Hadamard/random rotations, weight-block smoothing, FOEM, GAR, and post-quant norm refinement.
 - [EoRA (Eigenspace Low-Rank Adapter)](EoRA) — post-quantization accuracy recovery adapters.
 - [MSEConfig (`mse=`)](QuantizeConfig-Reference#mseconfig) — calibration-workspace budgets and MSE objective controls shared across methods.
-- [SmootherConfig / Smooth* descriptors](QuantizeConfig-Reference#smootherconfig) — clip/smoothing methods (SmoothMSE, SmoothMAD, SmoothOutlier, SmoothSoftNorm, SmoothLog, RowCol) usable with any lifecycle that accepts preprocessors.
+- [SmootherConfig / Smooth* descriptors](QuantizeConfig-Reference#every-smooth-method) — clip/smoothing methods (SmoothPercentile, SmoothPercentileAsymmetric, SmoothMAD, SmoothMSE, SmoothOutlier, SmoothSoftNorm, SmoothLog, SmoothRowCol) usable with any lifecycle that accepts preprocessors.
 
 ## Using a quantized model
 

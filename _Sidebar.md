@@ -23,7 +23,7 @@
 - [Rotations, Smoothing, Norm Tuning](Rotation-Smoothing-and-Norm-Tuning)
 - [EoRA adapter](EoRA)
 - [MSEConfig (`mse=`)](QuantizeConfig-Reference#mseconfig)
-- [SmootherConfig / Smooth*](QuantizeConfig-Reference#smootherconfig)
+- [SmootherConfig / Smooth*](QuantizeConfig-Reference#every-smooth-method)
 
 **Using a model**
 - [Loading and Inference](Loading-and-Inference)
