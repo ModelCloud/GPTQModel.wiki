@@ -8,7 +8,7 @@
 - [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
 
 **Quantization methods**
-- [GPTQ, GPTQv2, GPTAQ, RTN](GPTQ)
+- [GPTQ, GPTAQ, RTN](GPTQ)
 - [AWQ](AWQ)
 - [QQQ](QQQ)
 - [VPTQ](VPTQ)

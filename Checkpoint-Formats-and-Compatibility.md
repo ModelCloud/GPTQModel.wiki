@@ -103,7 +103,7 @@ Notation: K is in_features, N is out_features, G is the number of quantization g
 
 Classic continuous widths are 2,3,4,8. Three-bit codes cross word boundaries; decoding must stitch split fields. It is not equivalent to using `32 // 3` complete codes per word. Config accepts other integer storage word dtypes but kernel support and special INT3 handling are narrower; int32 is the portable default here.
 
-Logical reconstruction is `scale[group, output] * (code - zero[group, output])`. GPTQ v1 stores the historical zero-point-minus-one representation; readers apply its correction before using kernels that require v2. GPTQ_V2 stores actual zero points. `REQUIRES_FORMAT_V2` determines whether load-time conversion is necessary for a selected kernel.
+Logical reconstruction is `scale[group, output] * (code - zero[group, output])`. `gptq` (v1) stores the historical zero-point-minus-one representation; readers apply its correction before using kernels that require v2. GPTQ_V2 stores actual zero points. `REQUIRES_FORMAT_V2` determines whether load-time conversion is necessary for a selected kernel.
 
 `MIN_VERSION_WITH_V2 = "0.9.0"`. Saving GPTQ_V2 emits a warning naming this minimum GPT-QModel version. The v1↔v2 conversion is a zero-point convention change, not calibration/requantization, but asymmetric extrema can underflow/overflow under the historical v1 encoding. Do not promise lossless symmetric/asymmetric interchange indiscriminately.
 
@@ -121,7 +121,7 @@ Logical reconstruction is `scale[group, output] * (code - zero[group, output])`.
 | 7 | 4 + 2 + 1 | lo OR (mid << 4) OR (hi << 6) |
 | 8 | 8 | single plane |
 
-Planar zeros always use v2 semantics. They never undergo a GPTQ v1 +1 correction. Packed dimensions must be divisible by 32 and words must be int32; misaligned embeddings/vocabularies are a known limitation. At 2/4/8 bits the plane words are identical to the continuous representation, but this is **not** permission to relabel v1 zeros. At 3 bits the packing changes. Five/six/seven-bit configs automatically route GPTQ/GPTQ_V2 to planar, even when only a dynamic layer needs those widths.
+Planar zeros always use v2 semantics. They never undergo a v1 +1 correction. Packed dimensions must be divisible by 32 and words must be int32; misaligned embeddings/vocabularies are a known limitation. At 2/4/8 bits the plane words are identical to the continuous representation, but this is **not** permission to relabel v1 zeros. At 3 bits the packing changes. Five/six/seven-bit configs automatically route GPTQ/GPTQ_V2 to planar, even when only a dynamic layer needs those widths.
 
 Use a declared GPTQ_P consumer, rather than assuming a CUDA backend that accepts GPTQ_V2 also understands planes. The source design note describes GPU-native planar kernels as a later phase; current portable execution must be selected according to the actual registry.
 
@@ -330,7 +330,7 @@ There are three different questions: whether a library can parse metadata, wheth
 
 | Artifact | Interoperability guidance |
 | --- | --- |
-| Conventional GPTQ v1, int32, standard 2/3/4/8-bit contract | Intended compatibility target for GPTQ/AutoGPTQ-style readers. Check their actual bit/group/desc_act/kernel restrictions; custom dynamic widths, adapters or model-specific modules can exceed them. |
+| Conventional `gptq` v1, int32, standard 2/3/4/8-bit contract | Intended compatibility target for GPTQ/AutoGPTQ-style readers. Check their actual bit/group/desc_act/kernel restrictions; custom dynamic widths, adapters or model-specific modules can exceed them. |
 | GPTQ_V2 | GPT-QModel minimum version is 0.9.0. Do not assume an older AutoGPTQ/Transformers integration recognizes or corrects its zeros. Use the explicit symmetric v2→v1 compatibility helper when applicable. |
 | GPTQ_P | Requires explicit planar-aware loading. Neither legacy continuous-code readers nor a generic quant_method=gptq label establish support. |
 | AWQ GEMM/GEMV/GEMV_FAST/LLM_AWQ | Match the external AWQ version and producer tag, not only quant_method=awq. Word dtype, scale orientation and scaled-zero names matter. |
@@ -463,8 +463,8 @@ Repacking into an already-selected backend returns the original module. Unsuppor
 
 | From → to | Source utility/path | Limits and safe use |
 | --- | --- | --- |
-| GPTQ v1 → internal v2 | utils.model.convert_gptq_v1_to_v2_format/module; hf_convert_gptq_v1_to_v2_format | Correct only modules requiring v2; preserve each module's bits/pack dtype. This is not planar conversion. |
-| GPTQ v2 → v1 | convert_gptq_v2_to_v1_format/module; hf_convert_gptq_v2_to_v1_format | Stable HF helper converts only sym=True and checkpoint_format=gptq_v2, returning (model, True); otherwise unchanged/False. Asymmetric export has historical underflow risk. |
+| `gptq` v1 → `gptq_v2` | utils.model.convert_gptq_v1_to_v2_format/module; hf_convert_gptq_v1_to_v2_format | Correct only modules requiring v2; preserve each module's bits/pack dtype. This is not planar conversion. |
+| `gptq_v2` → v1 | convert_gptq_v2_to_v1_format/module; hf_convert_gptq_v2_to_v1_format | Stable HF helper converts only sym=True and checkpoint_format=gptq_v2, returning (model, True); otherwise unchanged/False. Asymmetric export has historical underflow risk. |
 | Continuous ↔ planar | Planar-aware pack/unpack primitives in qlinear packing paths | Must unpack logical codes/repack and preserve true-zero flavor. No documented whole-checkpoint CLI merely relabels a three-bit artifact. 5/6/7 must remain planar. |
 | GPTQ/AWQ → Marlin/ExllamaV2 and compatible consumers | hf_repack_layer plus post_init | Runtime kernel conversion, not generic cross-family quantization. Keep original checkpoint-layout source. |
 | GPTQ/AWQ → BitBLAS | prepare_model_for_bitblas_load, convert_to_bitblas, native repack hooks | Method-sensitive axes/scales/zero conventions; direct BitBLAS loading differs from repack loading. |

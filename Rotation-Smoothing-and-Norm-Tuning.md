@@ -812,13 +812,13 @@ Replacement-only saving currently requires source checkpoint shards in safetenso
 
 - Meta parameters or buffers, including unresolved meta-backed offload state. Ordinary materialized CPU tensors are not rejected merely for being on CPU.
 - Inference tensors among model parameters.
-- `TorchLinear` modules in GPTQ-v1 format whose runtime zero points have not been converted to v2 form (`qzero_format() != 2`).
+- `TorchLinear` modules in `gptq` (v1) format whose runtime zero points have not been converted to v2 form (`qzero_format() != 2`).
 
-The recovery is to save the quantized model, then reload with `backend=BACKEND.TORCH`. The loader owns the zero-point conversion. The tuner does not silently mutate checkpoint layout or tensor ownership to make backward work. Native GPTQ-v2/planar modules are not rejected just because a conversion marker remains at its default.
+The recovery is to save the quantized model, then reload with `backend=BACKEND.TORCH`. The loader owns the zero-point conversion. The tuner does not silently mutate checkpoint layout or tensor ownership to make backward work. Native `gptq_v2`/planar modules are not rejected just because a conversion marker remains at its default.
 
 Before enabling autograd, it clears TorchLinear inference weight caches and disables streaming, then restores streaming settings afterwards. This is a training-time runtime adjustment, not permission for serving kernels to retain expanded weight caches.
 
-Embedding requantization and norm tuning can share a call for a training-capable GPTQ-v2 model. A combined GPTQ-v1 embedding/norm call is explicitly rejected before either mutation. Use separate passes:
+Embedding requantization and norm tuning can share a call for a training-capable `gptq_v2` model. A combined `gptq` (v1) embedding/norm call is explicitly rejected before either mutation. Use separate passes:
 
 ```python
 from gptqmodel import BACKEND, GPTQModel, NormConfig, QuantizeEmbed

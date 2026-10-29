@@ -1,4 +1,4 @@
-# GPTQ, GPTQv2, GPTAQ, and RTN
+# GPTQ, GPTAQ, and RTN
 
 <!-- navigation:start -->
 [Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
@@ -35,9 +35,9 @@ GPT-QModel provides three related weight-quantization paths:
 
 These are **quantization algorithms**, not inference kernels. Quantization produces rounded weights and scale/zero/group metadata; packing then encodes them for a checkpoint and runtime backend. RTN can produce a GPTQ-format checkpoint without running the GPTQ algorithm. Similarly, GPTAQ still belongs to the `METHOD.GPTQ` family. `RTNConfig` also uses `METHOD.GPTQ`; there is no `METHOD.RTN`. Its `uses_weight_only_lifecycle()` selects the calibration-free path, while the export format determines the checkpoint's method family.
 
-The name **GPTQv2** needs particular care:
+The name **GPTAQ** needs particular care:
 
-- The activation-aware algorithm lineage is implemented by `GPTAQ` in `gptqmodel/quantization/gptaq.py`, whose source credits the GPTQv2 project. Select it with `gptaq=GPTAQConfig(...)`.
+- The activation-aware algorithm is implemented by `GPTAQ` in `gptqmodel/quantization/gptaq.py`. Select it with `gptaq=GPTAQConfig(...)`.
 - `FORMAT.GPTQ_V2`, whose string value is `"gptq_v2"`, is a **checkpoint zero-point convention**. It is not a switch for the GPTAQ algorithm.
 - There is **no `v2` field** in the current `GPTQConfig`. Do not copy `v2=True` from a different API or an older example into a current configuration.
 
@@ -377,7 +377,7 @@ qcfg = GPTQConfig(
 
 This selects affine asymmetric weight quantization and v2 checkpoint zero semantics. It does **not** enable GPTAQ. Conversely, `gptaq=GPTAQConfig(...)` does not require `sym=False`.
 
-Legacy GPTQ-v1 serialization shifts packed zeros by one; loading for a v2-requiring kernel applies the corresponding correction. This matters particularly for asymmetric zero points. `MIN_VERSION_WITH_V2` is `"0.9.0"`: the loader guards asymmetric `format="gptq"` checkpoints using quantizer producer/version metadata. Its helper methods have historical names such as `is_quantized_by_gptaq()`, but the actual check is for a `gptqmodel` producer version at or above that minimum; the name is not proof that GPTAQ ran.
+Legacy `gptq` (v1) serialization shifts packed zeros by one; loading for a v2-requiring kernel applies the corresponding correction. This matters particularly for asymmetric zero points. `MIN_VERSION_WITH_V2` is `"0.9.0"`: the loader guards asymmetric `format="gptq"` checkpoints using quantizer producer/version metadata. Its helper methods have historical names such as `is_quantized_by_gptaq()`, but the actual check is for a `gptqmodel` producer version at or above that minimum; the name is not proof that GPTAQ ran.
 
 Do not fix compatibility by editing `checkpoint_format`, `sym`, or packed `qzeros` manually. Format conversion is bit-layout-aware; for example, INT3 zero fields can span packed words. Choose a compatible exporter/loader/backend and preserve the recorded producer metadata. See [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility).
 
@@ -770,7 +770,7 @@ For fresh quantization, activation replay rounds selected Linear inputs before H
 
 The W4A backends have zero AUTO-selection priority. An ordinary GPTQ run does not opt into them by merely importing their module definitions. See [FP8 and NVFP4](FP8-and-NVFP4) for full activation-policy and kernel requirements.
 
-Both current W4A backends require 4-bit symmetric group-128 GPTQ/GPTQ-v2 checkpoints, `desc_act=False`, int32 packing, and `lm_head=False`. They declare input features divisible by 128 and output features divisible by 32, without automatic padding, training, or adapter support. The activation config rejects dynamic weight-layout overrides containing `bits`, `sym`, `group_size`, or `desc_act`. NVFP4 additionally checks for Triton activation packing, `torch.float4_e2m1fn_x2`, and `torch.nn.functional.scaled_mm`, `ScalingType`, and `SwizzleType` support. These restrictions also apply to the FP8 policy where applicable; the package dependency floor does not replace the native FP4 API checks. Do not assume that a CUDA device with FP8 support can execute NVFP4.
+Both current W4A backends require 4-bit symmetric group-128 `gptq`/`gptq_v2` checkpoints, `desc_act=False`, int32 packing, and `lm_head=False`. They declare input features divisible by 128 and output features divisible by 32, without automatic padding, training, or adapter support. The activation config rejects dynamic weight-layout overrides containing `bits`, `sym`, `group_size`, or `desc_act`. NVFP4 additionally checks for Triton activation packing, `torch.float4_e2m1fn_x2`, and `torch.nn.functional.scaled_mm`, `ScalingType`, and `SwizzleType` support. These restrictions also apply to the FP8 policy where applicable; the package dependency floor does not replace the native FP4 API checks. Do not assume that a CUDA device with FP8 support can execute NVFP4.
 
 For an eligible model and device, the current explicit opt-in configuration can be written as:
 

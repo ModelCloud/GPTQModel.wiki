@@ -535,7 +535,7 @@ def repack_awq_bitblas(qweight, qzeros, scales, in_features, out_features, bits=
 
 | Source representation | Target mapping / caveat |
 | --- | --- |
-| GPTQ v2 continuous/planar | Unpack input-axis codes and output-axis raw zeros; transpose scales to `[out,groups]`; additive bias `-zero*scale`; target uint32 row streams. Planar default is enabled for bits `5,6,7`; caller may explicitly select source layout. |
+| `gptq_v2` continuous/planar | Unpack input-axis codes and output-axis raw zeros; transpose scales to `[out,groups]`; additive bias `-zero*scale`; target uint32 row streams. Planar default is enabled for bits `5,6,7`; caller may explicitly select source layout. |
 | Native affine rows | Bits `2,4,8` fit integer codes per uint32; `3,5,6` cross uint32 boundaries in a continuous little-endian bitstream. |
 | Seven-bit source | No native affine 7-bit target; preserves code values in packed 8-bit target words. Storage grows; it is not a lossy change of levels. |
 | Large/full-row affine groups | Metadata repeats scales/biases into supported subgroups of at most 128 without changing codes. |
@@ -700,7 +700,7 @@ The native-quantization plan is a design/acceptance document, not a current supp
 * Choose the correct entry point: the high-level `quantize_mlx` factory accepts only GPTQ/AWQ, while native method primitives and Torch-processor bridges are separate interfaces.
 * Do not confuse custom runtime availability with a stock MLX-LM reloadable artifact. Exercise the intended consumer before publishing.
 * Check actual per-layer config after native GPTQ: fallback six-bit layers and skipped modules may coexist with the requested four-bit layers.
-* Preserve zero conventions and source packing metadata; GPTQ-v1, GPTQ-v2, GPTQ_P, AWQ, and legacy Marlin are not interchangeable byte streams.
+* Preserve zero conventions and source packing metadata; `gptq` (v1), `gptq_v2`, `gptq_p`, AWQ, and legacy Marlin are not interchangeable byte streams.
 * Nontrivial GPTQ activation order cannot be passed to the exact affine holder by ignoring `g_idx`.
 * A seven-bit source maps to eight-bit packed target storage; group-16 may use two quantized matmuls. Account for both storage and work in benchmarks.
 * GGUF `_S`/`_M` aliases in a block packer do not choose model-wide mixed precision. A raw block array is not a complete GGUF file.

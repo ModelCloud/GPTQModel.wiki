@@ -61,7 +61,7 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 
 ## Quantization methods
 
-- [GPTQ, GPTQv2, GPTAQ, and RTN](GPTQ) — calibrated Hessian-based solvers, GPTQ serialization variants, and calibration-free round-to-nearest.
+- [GPTQ, GPTAQ, and RTN](GPTQ) — calibrated Hessian-based solvers, GPTQ serialization variants, and calibration-free round-to-nearest.
 - [AWQ](AWQ) — activation-aware weight quantization with scale/clip search.
 - [QQQ](QQQ) — Hessian-compensated 4-bit weights and dynamic INT8 activations; no automatic model rotation.
 - [VPTQ](VPTQ) — vector-quantized weights with learned codebooks.
