@@ -549,7 +549,7 @@ There are several distinct cases:
 
 The serialized method field is `quant_method`; the public dataclass attribute is `method`. Use the current config API and inspect both the normalized object and serialized payload. Do not “fix” an incompatible checkpoint by editing `desc_act`, `sym`, group size, or format metadata without converting/requantizing the tensors.
 
-The concrete config methods `allowed_quant_methods()` and `supported_export_formats()` are part of validation. Use [QuantizeConfig Reference](QuantizeConfig-Reference) for supported fields and [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility) for layout conversion.
+The concrete config methods `allowed_quant_methods()` and `supported_export_formats()` are part of validation. Use [QuantizeConfig Reference](QuantizeConfig-Reference) for supported fields and [Packing Formats and Compatibility](Packing-Formats-and-Compatibility) for layout conversion.
 
 ## Checkpoint resume and interruption recovery
 
@@ -711,7 +711,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU)
 - [Inference Backends](Inference-Backends)
 - [Kernel Backends Reference](Kernel-Backends-Reference)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Hugging Face Integration](HuggingFace-Integration)
 - [ParoQuant](ParoQuant)
 - [GGUF](GGUF)

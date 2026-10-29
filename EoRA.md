@@ -637,5 +637,5 @@ Paths are relative to the [repository](https://github.com/ModelCloud/GPTQModel/t
 - [Kernel backends reference](Kernel-Backends-Reference)
 - [Hugging Face integration](HuggingFace-Integration)
 - [Evaluation](Evaluation)
-- [Checkpoint formats and compatibility](Checkpoint-Formats-and-Compatibility)
+- [packing formats and compatibility](Packing-Formats-and-Compatibility)
 - [Troubleshooting and FAQ](Troubleshooting-and-FAQ)

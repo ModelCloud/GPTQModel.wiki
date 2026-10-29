@@ -436,7 +436,7 @@ Paths below are relative to the repository and link to the documented revision.
 
 ## See also
 
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [HuggingFace Integration](HuggingFace-Integration)
 - [Loading and Inference](Loading-and-Inference)
 - [Inference Backends](Inference-Backends)

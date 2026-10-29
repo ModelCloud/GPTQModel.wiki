@@ -613,7 +613,7 @@ Before publishing, check Markdown links and anchors, SVG XML and text bounds, ex
 - [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree)
 - [Kernel Backends Reference](Kernel-Backends-Reference)
 - [Inference Backends](Inference-Backends)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU)
 - [Hugging Face Integration](HuggingFace-Integration)
 - [Troubleshooting and FAQ](Troubleshooting-and-FAQ)

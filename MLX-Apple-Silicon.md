@@ -87,7 +87,7 @@ The native compute kernels use `mx.fast.metal_kernel` and target Apple Silicon/M
 | Native/custom runtime | Some converted layers require project MLX modules that MLX-LM's ordinary `QuantizedLinear` loader cannot reconstruct. Runtime construction and portable checkpoint serialization are different promises. |
 | FP8 and GGUF | Quantized byte payloads have their own scale and block conventions; they are not integer-affine aliases. |
 
-See [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility) before interchanging files between GPT-QModel, Transformers, MLX-LM, and GGUF consumers.
+See [Packing Formats and Compatibility](Packing-Formats-and-Compatibility) before interchanging files between GPT-QModel, Transformers, MLX-LM, and GGUF consumers.
 
 ## Quantize a model directly in MLX
 
@@ -739,7 +739,7 @@ The native-quantization plan is a design/acceptance document, not a current supp
 * [Loading and Inference](Loading-and-Inference)
 * [Inference Backends](Inference-Backends)
 * [Kernel Backends Reference](Kernel-Backends-Reference)
-* [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+* [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 * [QuantizeConfig Reference](QuantizeConfig-Reference)
 * [GPTQ](GPTQ), [AWQ](AWQ), [GGUF](GGUF), [FP8 and NVFP4](FP8-and-NVFP4)
 * [BitsAndBytes](BitsAndBytes), [QQQ](QQQ), [ParoQuant](ParoQuant), [EXL3](EXL3)

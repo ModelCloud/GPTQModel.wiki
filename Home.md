@@ -8,6 +8,7 @@
 - [Find your starting point](#find-your-starting-point)
 - [Getting started](#getting-started)
 - [Quantization methods](#quantization-methods)
+- [Complementary configs](#complementary-configs)
 - [Using a quantized model](#using-a-quantized-model)
 - [Platform support](#platform-support)
 - [Internals](#internals)
@@ -46,7 +47,7 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 | Understand W4A16, W8A8, groups, and scales | [What is Quantization?](What-Is-Quantization) | [Methods](#quantization-methods) · [Configuration](QuantizeConfig-Reference) |
 | Quantize my first model | [Installation and Quickstart](Installation-and-Quickstart) | [Quantization Lifecycle](Quantization-Lifecycle) · [Evaluation](Evaluation) |
 | Load an existing quantized model | [Loading and Inference](Loading-and-Inference) | [Inference Backends](Inference-Backends) · [Serving](Serving) |
-| Choose hardware or solve a compatibility error | [Checkpoint Formats](Checkpoint-Formats-and-Compatibility) | [Kernel Reference](Kernel-Backends-Reference) · [Troubleshooting](Troubleshooting-and-FAQ) |
+| Choose hardware or solve a compatibility error | [Packing Formats](Packing-Formats-and-Compatibility) | [Kernel Reference](Kernel-Backends-Reference) · [Troubleshooting](Troubleshooting-and-FAQ) |
 | Reduce memory use or resume interrupted work | [Memory, Offload, and Multi-GPU](Memory-Offload-and-Multi-GPU) | [Checkpoint and resume lifecycle](Quantization-Lifecycle#9-checkpoints-and-continuationresume) |
 | Add a model, method, or kernel | [Developer Guide](Developer-Guide) | [Model Definitions](Model-Definitions-and-Module-Tree) · [Looper Processors](Looper-Processors) |
 
@@ -57,7 +58,7 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 - [What is Quantization?](What-Is-Quantization) — core concepts: PTQ vs QAT, weight-only vs weight+activation, W4A16/W8A8 notation, group size, sym/asym, packing and dequant math.
 - [Installation and Quickstart](Installation-and-Quickstart) — install paths, extras, hardware requirements, and a complete quantize→save→load→generate walkthrough.
 - [QuantizeConfig Reference](QuantizeConfig-Reference) — every field of `BaseQuantizeConfig`/`QuantizeConfig` and every sub-config dataclass, with declared types, defaults, and normalization rules.
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility) — every `FORMAT` value, `quantize_config.json` fields, and HF/optimum interoperability.
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility) — every `FORMAT` value, `quantize_config.json` fields, and HF/optimum interoperability.
 
 ## Quantization methods
 
@@ -70,9 +71,16 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 - [FP8 and NVFP4](FP8-and-NVFP4) — FP8 weight formats, W4A-FP8 and NVFP4 activation paths.
 - [GGUF](GGUF) — GGML block types, GPT-QModel checkpoint directories, and eligible `.gguf` import paths; not a standalone `.gguf` exporter.
 - [BitsAndBytes](BitsAndBytes) — NF4/FP4/INT8 bitsandbytes quantization.
-- [EoRA (Eigenspace Low-Rank Adapter)](EoRA) — post-quantization accuracy recovery adapters.
 - [GSQ](GSQ) — opt-in Gumbel-Softmax refinement of scalar methods, staged dense-Llama block training exported through GPTQ or AWQ formats, and non-uniform per-block bit allocation via RCO.
+
+## Complementary configs
+
+Config modifiers that attach to several quantization lifecycles rather than standalone methods.
+
 - [Rotations, Smoothing, and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning) — Hadamard/random rotations, weight-block smoothing, FOEM, GAR, and post-quant norm refinement.
+- [EoRA (Eigenspace Low-Rank Adapter)](EoRA) — post-quantization accuracy recovery adapters.
+- [MSEConfig (`mse=`)](QuantizeConfig-Reference#mseconfig) — calibration-workspace budgets and MSE objective controls shared across methods.
+- [SmootherConfig / Smooth* descriptors](QuantizeConfig-Reference#smootherconfig) — clip/smoothing methods (SmoothMSE, SmoothMAD, SmoothOutlier, SmoothSoftNorm, SmoothLog, RowCol) usable with any lifecycle that accepts preprocessors.
 
 ## Using a quantized model
 

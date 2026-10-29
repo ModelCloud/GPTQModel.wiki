@@ -663,7 +663,7 @@ The behavior above follows the implementation at [c1976918cfe3](https://github.c
 - [Looper Processors](Looper-Processors)
 - [Inference Backends](Inference-Backends)
 - [Kernel Backends Reference](Kernel-Backends-Reference)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU)
 - [EoRA](EoRA)
 - [Evaluation](Evaluation)

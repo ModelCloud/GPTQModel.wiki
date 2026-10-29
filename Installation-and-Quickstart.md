@@ -497,7 +497,7 @@ Use `qcfg.requires_calibration_dataset()` when sharing workflow code across meth
 
 The repository's BitsAndBytes recipe warns that FP16 scale casting and compressed 4-bit statistics can cause reload issues. Its conservative NF4/FP4 recipe disables statistics compression and reloads with `dtype=torch.float32`; that reload is not W4A16. Do not silently substitute it into the FP16 quickstart above without retaining its dtype override. See [BitsAndBytes](BitsAndBytes).
 
-For vLLM and SGLang, validate the engine's supported checkpoint method, format, bits, dtype, and hardware before deployment. A native GPT-QModel success does not establish external-engine compatibility. See [Serving](Serving), [HuggingFace Integration](HuggingFace-Integration), and [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility).
+For vLLM and SGLang, validate the engine's supported checkpoint method, format, bits, dtype, and hardware before deployment. A native GPT-QModel success does not establish external-engine compatibility. See [Serving](Serving), [HuggingFace Integration](HuggingFace-Integration), and [Packing Formats and Compatibility](Packing-Formats-and-Compatibility).
 
 ## Apple Silicon: native MLX path
 
@@ -704,7 +704,7 @@ Paths are relative to the [verified source revision](https://github.com/ModelClo
 - [Quantization Lifecycle](Quantization-Lifecycle)
 - [Loading and Inference](Loading-and-Inference)
 - [Inference Backends](Inference-Backends) and [Kernel Backends Reference](Kernel-Backends-Reference)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [MLX Apple Silicon](MLX-Apple-Silicon)
 - [Serving](Serving) and [HuggingFace Integration](HuggingFace-Integration)
 - [Evaluation](Evaluation)

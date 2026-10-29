@@ -504,7 +504,7 @@ The lower-level `pack_awq_columns()` packs complete words and ignores an incompl
 
 `calculate_zeros_width()` pads the group axis in blocks of eight, with additional multipliers for group sizes 64, 32, and 16. The fast formats' padded scales/offsets must be preserved. Do not infer scale shapes from `K/G` alone or change only `version` in JSON to convert formats.
 
-`AWQConfig` writes both `version` and `format` for AWQ compatibility and derives `zero_point` from `not sym`. Config loading also recognizes LLM-AWQ metadata conventions. For serialized fields, model shards, and external checkpoint compatibility, see [Checkpoint formats and compatibility](Checkpoint-Formats-and-Compatibility).
+`AWQConfig` writes both `version` and `format` for AWQ compatibility and derives `zero_point` from `not sym`. Config loading also recognizes LLM-AWQ metadata conventions. For serialized fields, model shards, and external checkpoint compatibility, see [packing formats and compatibility](Packing-Formats-and-Compatibility).
 
 ## AWQ inference kernels
 
@@ -726,7 +726,7 @@ Paths below are relative to the [verified source tree](https://github.com/ModelC
 * [QuantizeConfig reference](QuantizeConfig-Reference)
 * [GSQ](GSQ)
 * [Rotation, smoothing, and norm tuning](Rotation-Smoothing-and-Norm-Tuning)
-* [Checkpoint formats and compatibility](Checkpoint-Formats-and-Compatibility)
+* [packing formats and compatibility](Packing-Formats-and-Compatibility)
 * [Loading and inference](Loading-and-Inference)
 * [Inference backends](Inference-Backends)
 * [Kernel backends reference](Kernel-Backends-Reference)

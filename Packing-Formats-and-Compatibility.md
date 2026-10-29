@@ -1,4 +1,4 @@
-# Checkpoint Formats and Compatibility
+# Packing Formats and Compatibility
 
 <!-- navigation:start -->
 [Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)

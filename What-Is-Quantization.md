@@ -310,7 +310,7 @@ The actual `FORMAT` family values are `gptq`, `gptq_v2`, `gptq_p`, `gguf`, `fp8`
 
 A GPTQ-format checkpoint can run through Marlin without being saved in legacy Marlin format. Fresh quantization with `FORMAT.MARLIN` is rejected; use GPTQ output and select a compatible Marlin inference backend. Likewise, selecting `BACKEND.VLLM` does not convert an unsupported checkpoint into a format supported by vLLM.
 
-`BACKEND.AUTO` selects among compatible local implementations; it cannot install missing dependencies or make unsupported bit widths, layouts, devices, and dtypes valid. Consult [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility), [Inference Backends](Inference-Backends), and [Kernel Backends Reference](Kernel-Backends-Reference).
+`BACKEND.AUTO` selects among compatible local implementations; it cannot install missing dependencies or make unsupported bit widths, layouts, devices, and dtypes valid. Consult [Packing Formats and Compatibility](Packing-Formats-and-Compatibility), [Inference Backends](Inference-Backends), and [Kernel Backends Reference](Kernel-Backends-Reference).
 
 ## Implementation internals
 
@@ -383,6 +383,6 @@ Paths are relative to the [verified source revision](https://github.com/ModelClo
 - [QuantizeConfig Reference](QuantizeConfig-Reference)
 - [GPTQ](GPTQ), [AWQ](AWQ), [QQQ](QQQ), and [VPTQ](VPTQ)
 - [FP8 and NVFP4](FP8-and-NVFP4), [GGUF](GGUF), and [EXL3](EXL3)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Inference Backends](Inference-Backends)
 - [Evaluation](Evaluation)

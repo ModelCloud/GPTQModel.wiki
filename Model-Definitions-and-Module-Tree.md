@@ -688,7 +688,7 @@ The following table lists the literal `MODEL_MAP` entries and the conditional re
 * [Looper Processors](Looper-Processors)
 * [QuantizeConfig Reference](QuantizeConfig-Reference)
 * [Loading and Inference](Loading-and-Inference)
-* [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+* [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 * [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU)
 * [HuggingFace Integration](HuggingFace-Integration)
 * [Developer Guide](Developer-Guide)

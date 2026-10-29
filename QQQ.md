@@ -289,7 +289,7 @@ For a layer with input width `K` and output width `N`:
 def pack(self, linear: torch.nn.Module, scales: torch.Tensor, s_extra=None):
 ```
 
-Grouped packing requires `s_extra`; whole-row packing does not. Both runtimes consume the same saved buffers. QQQ configuration serialization retains `bits` and also writes `wbits`, which the vLLM QQQ config loader expects. That compatibility field is not a promise that every serving engine or model architecture supports every QQQ checkpoint. See [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility) and [Serving](Serving).
+Grouped packing requires `s_extra`; whole-row packing does not. Both runtimes consume the same saved buffers. QQQ configuration serialization retains `bits` and also writes `wbits`, which the vLLM QQQ config loader expects. That compatibility field is not a promise that every serving engine or model architecture supports every QQQ checkpoint. See [Packing Formats and Compatibility](Packing-Formats-and-Compatibility) and [Serving](Serving).
 
 ### Kernel/backend reference
 
@@ -436,7 +436,7 @@ The behavior above follows the implementation at [c1976918cfe3](https://github.c
 - [Quantization Lifecycle](Quantization-Lifecycle)
 - [Looper Processors](Looper-Processors)
 - [Kernel Backends Reference](Kernel-Backends-Reference)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Rotation, Smoothing, and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning)
 - [MLX on Apple Silicon](MLX-Apple-Silicon)
 - [Troubleshooting and FAQ](Troubleshooting-and-FAQ)

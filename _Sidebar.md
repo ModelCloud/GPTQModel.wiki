@@ -5,7 +5,7 @@
 - [Installation and Quickstart](Installation-and-Quickstart)
 - [Quantization Lifecycle](Quantization-Lifecycle)
 - [QuantizeConfig Reference](QuantizeConfig-Reference)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 
 **Quantization methods**
 - [GPTQ, GPTAQ, RTN](GPTQ)
@@ -17,9 +17,13 @@
 - [FP8 and NVFP4](FP8-and-NVFP4)
 - [GGUF](GGUF)
 - [BitsAndBytes](BitsAndBytes)
-- [EoRA](EoRA)
 - [GSQ](GSQ)
+
+**Complementary configs**
 - [Rotations, Smoothing, Norm Tuning](Rotation-Smoothing-and-Norm-Tuning)
+- [EoRA adapter](EoRA)
+- [MSEConfig (`mse=`)](QuantizeConfig-Reference#mseconfig)
+- [SmootherConfig / Smooth*](QuantizeConfig-Reference#smootherconfig)
 
 **Using a model**
 - [Loading and Inference](Loading-and-Inference)

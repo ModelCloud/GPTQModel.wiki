@@ -102,7 +102,7 @@ def load(
 
 String names can be normalized by `normalize_backend`. Prefer method-specific enum members in new code: `GPTQ_TORCH` or `AWQ_TORCH` is less ambiguous than the legacy `TORCH` spelling. In generic local qlinear selection, explicit selection is a requirement, not a hint: a failed hardware, format, dtype, or dependency check raises an error instead of silently choosing a different backend. Model-level loader branches can take a different path before this selector runs; the native Q1_0 GGUF FAST profile described below is one such exception.
 
-For an AWQ GEMM checkpoint, the portable alternative is `BACKEND.AWQ_TORCH`, not `GPTQ_TORCH`. For GGUF, EXL3, FP8, VPTQ, QQQ, or bitsandbytes, use the matching family in the tables below. See [Loading and Inference](Loading-and-Inference) for generation and [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility) for serialization.
+For an AWQ GEMM checkpoint, the portable alternative is `BACKEND.AWQ_TORCH`, not `GPTQ_TORCH`. For GGUF, EXL3, FP8, VPTQ, QQQ, or bitsandbytes, use the matching family in the tables below. See [Loading and Inference](Loading-and-Inference) for generation and [Packing Formats and Compatibility](Packing-Formats-and-Compatibility) for serialization.
 
 ## Complete BACKEND enum reference
 
@@ -404,7 +404,7 @@ For kernel development, distinguish permitted packed quantized state from a dens
 
 - [Kernel Backends Reference](Kernel-Backends-Reference)
 - [Loading and Inference](Loading-and-Inference)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Memory, Offload, and Multi-GPU](Memory-Offload-and-Multi-GPU)
 - [FP8 and NVFP4](FP8-and-NVFP4)
 - [MLX and Apple Silicon](MLX-Apple-Silicon)

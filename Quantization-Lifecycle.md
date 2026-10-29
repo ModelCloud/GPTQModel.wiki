@@ -660,7 +660,7 @@ All paths below are relative to the repository root. The source tree is availabl
 - [QuantizeConfig Reference](QuantizeConfig-Reference)
 - [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU)
 - [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Kernel Backends Reference](Kernel-Backends-Reference)
 - [EXL3](EXL3)
 - [EoRA](EoRA)

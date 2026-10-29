@@ -660,7 +660,7 @@ Architecture-specific source compilation requires an appropriate Torch build, co
 ## See also
 
 - [Inference Backends](Inference-Backends)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Developer Guide](Developer-Guide)
 - [FP8 and NVFP4](FP8-and-NVFP4)
 - [AWQ](AWQ)

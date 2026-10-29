@@ -1037,7 +1037,7 @@ This is a checkpoint/inference descriptor, **not a lossless dump of every constr
 
 ## See also
 
-* [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+* [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 * [Quantization Lifecycle](Quantization-Lifecycle)
 * [GPTQ](GPTQ), [AWQ](AWQ), [GGUF](GGUF), [FP8 and NVFP4](FP8-and-NVFP4), [BitsAndBytes](BitsAndBytes)
 * [EXL3](EXL3), [QQQ](QQQ), [VPTQ](VPTQ), [ParoQuant](ParoQuant), [EoRA](EoRA)

@@ -450,7 +450,7 @@ Paths below are relative to the [repository](https://github.com/ModelCloud/GPTQM
 - [Rotation, smoothing, and norm tuning](Rotation-Smoothing-and-Norm-Tuning)
 - [Looper processors](Looper-Processors)
 - [Kernel backends reference](Kernel-Backends-Reference)
-- [Checkpoint formats and compatibility](Checkpoint-Formats-and-Compatibility)
+- [packing formats and compatibility](Packing-Formats-and-Compatibility)
 - [MLX on Apple Silicon](MLX-Apple-Silicon)
 - [EoRA](EoRA)
 - [GSQ](GSQ)

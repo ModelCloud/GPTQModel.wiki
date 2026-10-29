@@ -249,7 +249,7 @@ The async route calls synchronous generation directly. This code provides no exp
 
 These are GPT-QModel integration gates, not the external engines' full upstream format matrices. For example, `FORMAT.GPTQ_P`, GGUF, EXL3, VPTQ, BitBLAS-native layouts, and other formats are not implicitly accepted by this gate. Passing a different backend does not repack an unsupported artifact before the gate.
 
-After that check, the engine must still support the architecture, metadata, bit width, group size, symmetry, activation ordering, device, and any dynamic overrides. Fused projections can require compatible settings across all members of a fused unit; independent per-module overrides are not automatically executable by an engine that fuses them. See [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility) and [QuantizeConfig Reference](QuantizeConfig-Reference).
+After that check, the engine must still support the architecture, metadata, bit width, group size, symmetry, activation ordering, device, and any dynamic overrides. Fused projections can require compatible settings across all members of a fused unit; independent per-module overrides are not automatically executable by an engine that fuses them. See [Packing Formats and Compatibility](Packing-Formats-and-Compatibility) and [QuantizeConfig Reference](QuantizeConfig-Reference).
 
 ## vLLM integration
 
@@ -520,7 +520,7 @@ Legacy default-backend registration is process-global behavior; do not assume th
 
 - [Loading and Inference](Loading-and-Inference)
 - [Inference Backends](Inference-Backends)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Hugging Face Integration](HuggingFace-Integration)
 - [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU)
 - [QuantizeConfig Reference](QuantizeConfig-Reference)

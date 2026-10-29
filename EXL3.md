@@ -449,7 +449,7 @@ The record explains why a latency-bound trellis kernel can leave a large GPU und
 - [QuantizeConfig Reference](QuantizeConfig-Reference)
 - [Quantization Lifecycle](Quantization-Lifecycle)
 - [Looper Processors](Looper-Processors)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Kernel Backends Reference](Kernel-Backends-Reference)
 - [Loading and Inference](Loading-and-Inference)
 - [MLX / Apple Silicon](MLX-Apple-Silicon)

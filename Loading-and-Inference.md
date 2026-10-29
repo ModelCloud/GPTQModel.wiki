@@ -314,7 +314,7 @@ For native GGUF Q1_0 source loading, `_resolve_native_gguf_profile()` resolves `
 | Repository also containing dense model weight artifacts | Single-GGUF inference is suppressed rather than silently replacing the dense checkpoint. |
 | Public non-`None` `gguf_file=...` kwarg | Rejected with `TypeError`; provide the artifact/model identifier through the supported input path instead. |
 
-The helper patches Transformers GGUF compatibility as needed. GGUF support, native execution, and HF GGUF import are separate paths; see [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility). The private internal filename kwarg is an implementation detail, not a user API.
+The helper patches Transformers GGUF compatibility as needed. GGUF support, native execution, and HF GGUF import are separate paths; see [Packing Formats and Compatibility](Packing-Formats-and-Compatibility). The private internal filename kwarg is an implementation detail, not a user API.
 
 ## Tokenizers and generation
 
@@ -489,7 +489,7 @@ Quantized inference weights must remain quantized between uses. A legacy cache s
 - [Installation and Quickstart](Installation-and-Quickstart)
 - [Inference Backends](Inference-Backends)
 - [Kernel Backends Reference](Kernel-Backends-Reference)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU)
 - [Hugging Face Integration](HuggingFace-Integration)
 - [GGUF](GGUF)

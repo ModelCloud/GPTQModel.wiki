@@ -35,7 +35,7 @@ This page describes [source revision c1976918](https://github.com/ModelCloud/GPT
 pip install 'gptqmodel[hf]' peft
 ```
 
-Backend availability still depends on hardware and optional dependencies. Selecting a CUDA kernel in Transformers does not make it usable on CPU, ROCm, or Apple silicon. See [Loading and Inference](Loading-and-Inference), [Inference Backends](Inference-Backends), and [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility).
+Backend availability still depends on hardware and optional dependencies. Selecting a CUDA kernel in Transformers does not make it usable on CPU, ROCm, or Apple silicon. See [Loading and Inference](Loading-and-Inference), [Inference Backends](Inference-Backends), and [Packing Formats and Compatibility](Packing-Formats-and-Compatibility).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -701,7 +701,7 @@ The same separation applies to an MLX-native output: save the MLX-LM checkpoint 
 
 * [Installation and Quickstart](Installation-and-Quickstart)
 * [Loading and Inference](Loading-and-Inference)
-* [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+* [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 * [Kernel Backends Reference](Kernel-Backends-Reference)
 * [EoRA](EoRA)
 * [ParoQuant](ParoQuant)

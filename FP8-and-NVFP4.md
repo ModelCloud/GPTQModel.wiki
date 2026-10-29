@@ -753,7 +753,7 @@ The implementation calibrates producers in topological order using maximum calib
 - [AWQ](AWQ)
 - [GSQ](GSQ)
 - [BitsAndBytes](BitsAndBytes)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Kernel Backends Reference](Kernel-Backends-Reference)
 - [Loading and Inference](Loading-and-Inference)
 - [MLX / Apple Silicon](MLX-Apple-Silicon)

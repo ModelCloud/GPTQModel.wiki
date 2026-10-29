@@ -379,7 +379,7 @@ This selects affine asymmetric weight quantization and v2 checkpoint zero semant
 
 Legacy `gptq` (v1) serialization shifts packed zeros by one; loading for a v2-requiring kernel applies the corresponding correction. This matters particularly for asymmetric zero points. `MIN_VERSION_WITH_V2` is `"0.9.0"`: the loader guards asymmetric `format="gptq"` checkpoints using quantizer producer/version metadata. Its helper methods have historical names such as `is_quantized_by_gptaq()`, but the actual check is for a `gptqmodel` producer version at or above that minimum; the name is not proof that GPTAQ ran.
 
-Do not fix compatibility by editing `checkpoint_format`, `sym`, or packed `qzeros` manually. Format conversion is bit-layout-aware; for example, INT3 zero fields can span packed words. Choose a compatible exporter/loader/backend and preserve the recorded producer metadata. See [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility).
+Do not fix compatibility by editing `checkpoint_format`, `sym`, or packed `qzeros` manually. Format conversion is bit-layout-aware; for example, INT3 zero fields can span packed words. Choose a compatible exporter/loader/backend and preserve the recorded producer metadata. See [Packing Formats and Compatibility](Packing-Formats-and-Compatibility).
 
 ### Bound Hessian staging and enable MSE shrink search
 
@@ -887,7 +887,7 @@ Links below point to the documented revision so signatures and defaults can be a
 - [QuantizeConfig Reference](QuantizeConfig-Reference)
 - [Quantization Lifecycle](Quantization-Lifecycle)
 - [Looper Processors](Looper-Processors)
-- [Checkpoint Formats and Compatibility](Checkpoint-Formats-and-Compatibility)
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 - [Kernel Backends Reference](Kernel-Backends-Reference)
 - [Loading and Inference](Loading-and-Inference)
 - [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU)
