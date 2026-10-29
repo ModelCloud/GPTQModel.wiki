@@ -26,7 +26,7 @@
 
 GPT-QModel separates the **quantization method**, the **checkpoint format**, and the **inference backend**. A method describes how the weights were quantized; a format describes the tensors stored on disk; a backend selects the implementation that consumes those tensors. Choosing a different backend does not, by itself, turn an AWQ checkpoint into GPTQ or change its quantization quality.
 
-This reference describes the source at commit [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Hardware gates below are implementation requirements, not general claims about what an architecture could theoretically execute. In particular, Machete is **Hopper-only**, Swordfish checks specific Blackwell targets, and W4A NVFP4 has its own different capability floor.
+This reference describes the source at commit [`17d4a422a5163608a86c8d62e7b54e1df89b8402`](https://github.com/ModelCloud/GPTQModel/tree/17d4a422a5163608a86c8d62e7b54e1df89b8402). Hardware gates below are implementation requirements, not general claims about what an architecture could theoretically execute. In particular, Machete is **Hopper-only**, Swordfish checks specific Blackwell targets, and W4A NVFP4 has its own different capability floor.
 
 Use `BACKEND.AUTO` for normal local loading unless a particular kernel is required. AUTO selects the first compatible kernel in a declaration-derived ordering. It does **not** benchmark the model or guarantee the fastest backend for every batch size, prompt length, or device.
 
@@ -200,8 +200,8 @@ These are distinct enum values retained for old call sites and saved arguments, 
 | ExLlama v2 | The class declares CUDA and 4-bit weights, with FP16/BF16 interface dtypes. The native GEMM executes in FP16; forward casts other input dtypes. Native extension availability, dimension constraints, and scratch initialization are required. AWQ has its own GEMM-to-ExLlama adaptation class. |
 | BitBLAS | CUDA with BitBLAS/TVM runtime support; GPTQ declares 2/4/8-bit and AWQ declares 4-bit. Transformed packing and target detection are part of the runtime, not an interchangeable GPTQ tensor layout. |
 | Native AWQ GEMM | Native CUDA AWQ extension. `validate_once()` explicitly rejects ROCm even though several other AWQ implementations have ROCm declarations. |
-| W4A FP8 | `W4AFP8Linear.MIN_COMPUTE_CAPABILITY = (8, 9)`; Triton FP8 support. This is more precise than the broad SM12x comment beside the backend enum. |
-| W4A NVFP4 | `W4ANVFP4Linear.MIN_COMPUTE_CAPABILITY = (12, 1)`; native `torch.float4_e2m1fn_x2`, `torch.nn.functional.scaled_mm`, `ScalingType`, `SwizzleType`, and the activation-packing Triton module. Do not infer support from Swordfish's SM100 support. |
+| W4A FP8 | `W4AFP8Linear.MIN_COMPUTE_CAPABILITY = (8, 9)`; Triton with the Gluon `mma_v2` FP8 GEMM (first shipped in Triton 3.6.0). The class still imports and validates on older Triton builds — activation packing works — but the GEMM launch raises `native_fp8_gemm_error()`. This is more precise than the broad SM12x comment beside the backend enum. |
+| W4A NVFP4 | `W4ANVFP4Linear.MIN_COMPUTE_CAPABILITY = (12, 1)`; native `torch.float4_e2m1fn_x2`, `torch.nn.functional.scaled_mm`, `ScalingType`, `SwizzleType`, and the activation-packing Triton module (plain `tl.jit` — no Gluon needed for pure NVFP4; a mixed recipe's FP8 attention lane reports the Triton 3.6.0 floor when it runs). Do not infer support from Swordfish's SM100 support. |
 
 Extension importability is not proof that the selected device is supported. Marlin, Machete, and Swordfish retain device-sensitive checks; the selector preserves exact GPU ordinals so the currently active CUDA device cannot stand in for another GPU in a device map.
 
@@ -222,7 +222,7 @@ Extension importability is not proof that the selected device is supported. Marl
 
 ### Triton versions
 
-The GPTQ Triton v2, AWQ GEMM Triton, ParoQuant Triton, and GGUF Triton validators check Triton availability/version. Their shared minimum is **2.0.0**; on free-threaded Python with the GIL disabled, the validators require **3.4.0 or newer**. W4A validators additionally check the particular modules/operators needed by their FP8/FP4 paths. The name `TritonV2Linear` does not pin installation to Triton 2.x.
+The GPTQ Triton v2, AWQ GEMM Triton, ParoQuant Triton, and GGUF Triton validators check Triton availability/version. Their shared minimum is **2.0.0**; on free-threaded Python with the GIL disabled, the validators require **3.4.0 or newer**. W4A validators additionally check the particular modules/operators needed by their FP8/FP4 paths; separately, the grouped FP8 GEMM needs the Gluon `mma_v2` API introduced in Triton **3.6.0**, checked at launch rather than at import. The name `TritonV2Linear` does not pin installation to Triton 2.x.
 
 ### Installation metadata versus runtime validation
 
@@ -372,6 +372,7 @@ For kernel development, distinguish permitted packed quantized state from a dens
 | Explicit backend fails but AUTO loads | The explicit class may require a different architecture, format, dtype, group size, extension, or unsharded checkpoint. Read the validation error before reinstalling the package. |
 | A newer GPU cannot run Machete | Current Machete kernels target Hopper `sm_90a`, not an open-ended SM90+ range. Use a compatible alternative on Blackwell. |
 | NVFP4 fails on a Swordfish-compatible GPU | W4A NVFP4 checks capability 12.1+, while Swordfish targets 10.x/11.0 variants. These are different kernels. |
+| `W4AFP8 native FP8 GEMM needs Triton >= 3.6.0 (Gluon mma_v2)` | The grouped FP8 GEMM uses the Gluon `mma_v2` API; upgrade Triton or select a different backend. Activation packing and pure W4A-NVFP4 do not need it. |
 | `AWQ_TORCH_INT8` raises immediately | This backend is retired intentionally, not a missing optional dependency. |
 | A class appears to support the bit width but loading fails | Check checkpoint format, tensor qtype, shapes, group size, symmetry, desc_act, dtype, pack dtype, and loader-specific restrictions. |
 | A class can load but cannot pack | Loading/repacking and raw float-weight packing have different contracts. Inspect `SUPPORTS_RAW_PACKING` and the pack API. |
@@ -382,23 +383,23 @@ For kernel development, distinguish permitted packed quantized state from a dens
 
 ## Source files
 
-- [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/pyproject.toml)
-- [`gptqmodel/utils/backend.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/utils/backend.py)
-- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/utils/importer.py)
-- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/models/auto.py)
-- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/models/loader.py)
-- [`gptqmodel/nn_modules/converter.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/nn_modules/converter.py)
-- [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/nn_modules/qlinear/__init__.py)
-- [`gptqmodel/nn_modules/qlinear/_runtime_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
-- [`gptqmodel/utils/packing.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/utils/packing.py)
-- [`gptqmodel/utils/marlin.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/utils/marlin.py)
-- [`gptqmodel/utils/machete.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/utils/machete.py)
-- [`gptqmodel/utils/swordfish.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/utils/swordfish.py)
-- [`gptqmodel/nn_modules/qlinear/torch_int8_awq.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/nn_modules/qlinear/torch_int8_awq.py)
-- [`gptqmodel/nn_modules/qlinear/w4a_floatx.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/nn_modules/qlinear/w4a_floatx.py)
-- [`gptqmodel/nn_modules/qlinear/w4a_nvfp4.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/nn_modules/qlinear/w4a_nvfp4.py)
-- [`docs/torch_fused_int4_transformations.md`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/docs/torch_fused_int4_transformations.md)
-- [`docs/rocm-quant-blas-backend.md`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/docs/rocm-quant-blas-backend.md)
+- [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/pyproject.toml)
+- [`gptqmodel/utils/backend.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/backend.py)
+- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/importer.py)
+- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/models/auto.py)
+- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/models/loader.py)
+- [`gptqmodel/nn_modules/converter.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/converter.py)
+- [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/qlinear/__init__.py)
+- [`gptqmodel/nn_modules/qlinear/_runtime_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
+- [`gptqmodel/utils/packing.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/packing.py)
+- [`gptqmodel/utils/marlin.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/marlin.py)
+- [`gptqmodel/utils/machete.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/machete.py)
+- [`gptqmodel/utils/swordfish.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/swordfish.py)
+- [`gptqmodel/nn_modules/qlinear/torch_int8_awq.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/qlinear/torch_int8_awq.py)
+- [`gptqmodel/nn_modules/qlinear/w4a_floatx.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/qlinear/w4a_floatx.py)
+- [`gptqmodel/nn_modules/qlinear/w4a_nvfp4.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/qlinear/w4a_nvfp4.py)
+- [`docs/torch_fused_int4_transformations.md`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/docs/torch_fused_int4_transformations.md)
+- [`docs/rocm-quant-blas-backend.md`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/docs/rocm-quant-blas-backend.md)
 
 ## See also
 

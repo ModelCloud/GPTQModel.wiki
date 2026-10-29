@@ -36,7 +36,7 @@ GPT-QModel has several distinct floating-point quantization paths. They differ i
 
 The W4A paths do **not** save FP8 or FP4 weight checkpoints. They execute native GPTQ INT4 weights through floating tensor-core operands at runtime. Conversely, `FP8Config` is not a switch for the GPTQ W4A activation stream.
 
-This page describes [source revision c1976918cfe3703fbcf6d1ce2440a82b26394375](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
+This page describes [source revision 17d4a422a5163608a86c8d62e7b54e1df89b8402](https://github.com/ModelCloud/GPTQModel/tree/17d4a422a5163608a86c8d62e7b54e1df89b8402). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -525,13 +525,13 @@ The seven projections are `self_attn.q_proj`, `k_proj`, `v_proj`, `o_proj`, and 
 | Device/platform declaration | CUDA / Linux | CUDA / Linux |
 | Input/model dtypes | FP16, BF16 | FP16, BF16 |
 | Matrix divisors in class | Input 128, output 32 | Input 128, output 32 |
-| Optional APIs | Triton and the FP8/Gluon kernel imports | Triton; `torch.float4_e2m1fn_x2`; `F.scaled_mm`, `F.ScalingType`, `F.SwizzleType` |
+| Optional APIs | Triton; the grouped FP8 GEMM needs the Gluon `mma_v2` import (first shipped in Triton 3.6.0) | Triton (the packer is a plain `tl.jit` kernel — no Gluon); `torch.float4_e2m1fn_x2`; `F.scaled_mm`, `F.ScalingType`, `F.SwizzleType` |
 | Training/adapters/auto-padding | Not supported | Not supported |
 | Checkpoint shards | Supported | Supported |
 
 Do not summarize NVFP4 eligibility as “all Blackwell” or “all SM12x.” The implementation's minimum is **12.1**, and API/driver validation still applies. The FP8 lane of a mixed recipe being Ada-compatible does not make its NVFP4 lane Ada-compatible. Older comments in generic backend declarations are less specific than the executable class validation.
 
-The repository currently requires `torch>=2.14.1` and `torchao>=0.18.0`; W4A additionally imports Triton functionality including `triton.experimental.gluon`. Successful installation of the base package does not replace the per-backend API and capability checks.
+The repository currently requires `torch>=2.14.1` and `torchao>=0.18.0`. The W4A Triton helpers import on any Triton build: `w4a_triton` imports the Gluon pieces lazily, and only the grouped FP8 GEMM is written in Gluon — the token quantizer and the NVFP4 packer are plain `tl.jit` kernels. On a Triton without `mma_v2` (the API first appears in Triton 3.6.0), activation packing still works, but `fp8_linear_prepacked` raises `native_fp8_gemm_error()`, which names the required and installed versions. A mixed NVFP4 recipe that steps the attention lane down to FP8 reports the same floor when it runs; pure NVFP4 does not need Gluon. Successful installation of the base package does not replace the per-backend API and capability checks.
 
 ### ActivationConfig schema
 

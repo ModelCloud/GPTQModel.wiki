@@ -38,7 +38,7 @@
 
 This page describes the quantized linear implementations, packing boundaries, support declarations, and native extension sources in GPT-QModel. Use [Inference Backends](Inference-Backends) to choose a backend; use this reference to understand exactly which class executes a layer, what it stores, and why validation can reject a seemingly compatible checkpoint.
 
-The implementation baseline is commit [`81ea93ffc475906dc54d8462a9543001206989b9`](https://github.com/ModelCloud/GPTQModel/tree/81ea93ffc475906dc54d8462a9543001206989b9). Optional dependencies, installed Torch operators, target architecture, tensor qtype, and per-layer dimensions remain part of the executable contract. Declaration tables are not a promise that every declared combination works without runtime validation.
+The implementation baseline is commit [`17d4a422a5163608a86c8d62e7b54e1df89b8402`](https://github.com/ModelCloud/GPTQModel/tree/17d4a422a5163608a86c8d62e7b54e1df89b8402). Optional dependencies, installed Torch operators, target architecture, tensor qtype, and per-layer dimensions remain part of the executable contract. Declaration tables are not a promise that every declared combination works without runtime validation.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -449,8 +449,8 @@ The model loader imposes additional native Q1_0/Q2_0 restrictions described in [
 | Implementation | Role |
 | --- | --- |
 | `w4a_floatx.py` | `W4AFP8Linear`: FP8 hardware floor `(8, 9)`; constructs an E4M3 runtime operand from centered INT4 codes; calls group-aware FP8 execution. |
-| `w4a_triton.py` | Per-token FP8 packing, E4M3 rounding, grouped FP8 GEMM, and prepacked activation consumption. Launches bind to the operand device. |
-| `w4a_nvfp4.py` | `W4ANVFP4Linear`: floor `(12, 1)`; native FP4/FP8 operands, integer-plane encoding, scale swizzling, block-scaled GEMM, and mixed FP8 consumers. |
+| `w4a_triton.py` | Per-token FP8 packing, E4M3 rounding, grouped FP8 GEMM, and prepacked activation consumption. Launches bind to the operand device. The Gluon pieces import lazily, so the module loads on any Triton build; `fp8_linear_prepacked` raises `native_fp8_gemm_error()` when `mma_v2` is absent (first shipped in Triton 3.6.0). |
+| `w4a_nvfp4.py` | `W4ANVFP4Linear`: floor `(12, 1)`; native FP4/FP8 operands, integer-plane encoding, scale swizzling, block-scaled GEMM, and mixed FP8 consumers. Pure NVFP4 needs no Gluon; the mixed FP8 consumer calls `fp8_linear_prepacked` and reports the Triton 3.6.0 floor at run time. |
 | `w4a_nvfp4_triton.py` | NVFP4 pack/swizzle/decode, supported recipe variants, and exact low/high INT4-plane accumulation with GPTQ group scales. |
 | `w4a_activation.py` | Immutable `W4AActivation` carrier: mode, packed codes, scales, logical shape, model dtype, optional global/token scales, recipe, rotation flag, and exact-reference tensor. |
 | `w4a_boundary.py` | Producer-boundary policy, mixed MLP precision policy, scale completeness checks, and `NVFP4BoundaryQuantizer`. |
@@ -633,29 +633,29 @@ Architecture-specific source compilation requires an appropriate Torch build, co
 
 ## Source files
 
-- [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/pyproject.toml)
-- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/models/loader.py)
-- [`gptqmodel/nn_modules/qlinear`](https://github.com/ModelCloud/GPTQModel/tree/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/nn_modules/qlinear)
-- [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/nn_modules/qlinear/__init__.py)
-- [`gptqmodel/nn_modules/qlinear/_runtime_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
-- [`gptqmodel/nn_modules/triton_utils`](https://github.com/ModelCloud/GPTQModel/tree/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/nn_modules/triton_utils)
-- [`gptqmodel/nn_modules/exllamav3.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/nn_modules/exllamav3.py)
-- [`gptqmodel/nn_modules/exllamav3_torch.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/nn_modules/exllamav3_torch.py)
-- [`gptqmodel/nn_modules/hooked_linear.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/nn_modules/hooked_linear.py)
-- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/utils/importer.py)
-- [`gptqmodel/utils/packing.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/utils/packing.py)
-- [`gptqmodel/utils/planar_packing.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/utils/planar_packing.py)
-- [`gptqmodel/utils/marlin.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/utils/marlin.py)
-- [`gptqmodel/utils/marlin_scratch.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/utils/marlin_scratch.py)
-- [`gptqmodel/utils/machete.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/utils/machete.py)
-- [`gptqmodel/utils/swordfish.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/utils/swordfish.py)
-- [`gptqmodel/utils/bitblas.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/utils/bitblas.py)
-- [`gptqmodel/utils/rocm.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/utils/rocm.py)
-- [`gptqmodel/nn_modules/qlinear/bitblas_target_detector.py`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel/nn_modules/qlinear/bitblas_target_detector.py)
-- [`gptqmodel_ext`](https://github.com/ModelCloud/GPTQModel/tree/81ea93ffc475906dc54d8462a9543001206989b9/gptqmodel_ext)
-- [`docs/marlin_scratch.md`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/docs/marlin_scratch.md)
-- [`docs/torch_fused_int4_transformations.md`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/docs/torch_fused_int4_transformations.md)
-- [`docs/rocm-quant-blas-backend.md`](https://github.com/ModelCloud/GPTQModel/blob/81ea93ffc475906dc54d8462a9543001206989b9/docs/rocm-quant-blas-backend.md)
+- [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/pyproject.toml)
+- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/models/loader.py)
+- [`gptqmodel/nn_modules/qlinear`](https://github.com/ModelCloud/GPTQModel/tree/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/qlinear)
+- [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/qlinear/__init__.py)
+- [`gptqmodel/nn_modules/qlinear/_runtime_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
+- [`gptqmodel/nn_modules/triton_utils`](https://github.com/ModelCloud/GPTQModel/tree/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/triton_utils)
+- [`gptqmodel/nn_modules/exllamav3.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/exllamav3.py)
+- [`gptqmodel/nn_modules/exllamav3_torch.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/exllamav3_torch.py)
+- [`gptqmodel/nn_modules/hooked_linear.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/hooked_linear.py)
+- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/importer.py)
+- [`gptqmodel/utils/packing.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/packing.py)
+- [`gptqmodel/utils/planar_packing.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/planar_packing.py)
+- [`gptqmodel/utils/marlin.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/marlin.py)
+- [`gptqmodel/utils/marlin_scratch.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/marlin_scratch.py)
+- [`gptqmodel/utils/machete.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/machete.py)
+- [`gptqmodel/utils/swordfish.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/swordfish.py)
+- [`gptqmodel/utils/bitblas.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/bitblas.py)
+- [`gptqmodel/utils/rocm.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/utils/rocm.py)
+- [`gptqmodel/nn_modules/qlinear/bitblas_target_detector.py`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel/nn_modules/qlinear/bitblas_target_detector.py)
+- [`gptqmodel_ext`](https://github.com/ModelCloud/GPTQModel/tree/17d4a422a5163608a86c8d62e7b54e1df89b8402/gptqmodel_ext)
+- [`docs/marlin_scratch.md`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/docs/marlin_scratch.md)
+- [`docs/torch_fused_int4_transformations.md`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/docs/torch_fused_int4_transformations.md)
+- [`docs/rocm-quant-blas-backend.md`](https://github.com/ModelCloud/GPTQModel/blob/17d4a422a5163608a86c8d62e7b54e1df89b8402/docs/rocm-quant-blas-backend.md)
 
 ## See also
 
