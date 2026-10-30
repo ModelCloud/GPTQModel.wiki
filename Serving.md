@@ -28,25 +28,25 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 | Path | What GPT-QModel provides | What it does not provide |
 |---|---|---|
-| `model.serve()` | A small FastAPI/Uvicorn HTTP shim around an already-loaded model's `generate()`. | A complete OpenAI Chat Completions implementation, authentication, streaming, or an engine scheduler. |
+| `model.serve()` | A small FastAPI/Uvicorn HTTP shim around an already-loaded model's `generate()`, with optional bearer-token authentication and a `chat.completion` response shape. | Streaming/SSE, an engine scheduler or request batching, TLS configuration, and the rest of the OpenAI API surface (`/v1/models`, text completions, embeddings, Responses). |
 | `BACKEND.VLLM` | Checkpoint loading into a vLLM `LLM`, HF-style sampling conversion, prompt/token handling, and a token-tensor result adapter. | Starting vLLM's HTTP server or full compatibility with every HF generation kwarg. |
 | `BACKEND.SGLANG` | Checkpoint loading into SGLang `Engine` or legacy `Runtime`, runtime-option normalization, prompt/token handling, and text extraction. | Starting SGLang's HTTP server or making legacy Runtime support every Engine feature. |
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`c1976918`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`bbe3ae8`](https://github.com/ModelCloud/GPTQModel/tree/bbe3ae8d2a2f81261a4e0f1a00fcaa4d72b794c8). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
 
 <!-- workflow:start -->
 ## Workflow at a glance
 
 ![Three separate serving paths. Choose the local HTTP shim or an in-process engine adapter.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/serving.svg)
 
-**Reading the diagram:** Lanes are alternatives. The HTTP shim is not an engine frontend; legacy SGLang Runtime accepts text only.
+**Reading the diagram:** Lanes are alternatives. The HTTP shim dispatches through `model.generate()` and can sit on an adapter; legacy SGLang Runtime accepts text only.
 
 <details>
 <summary>Text version of the workflow</summary>
 
-- **Built-in HTTP shim:** Receive chat request → Render and tokenize → Native generation → Return text choices.
+- **Built-in HTTP shim:** Receive chat request → Render and tokenize → Generate under a single-entry lock → Return `chat.completion` choices.
 - **vLLM adapter:** Normalize prompts → Build SamplingParams → Call LLM.generate → Return CPU token rows.
 - **SGLang Engine adapter:** Validate inputs → Normalize sampling → Call Engine.generate → Extract generated text.
 
@@ -87,16 +87,19 @@ Neither adapter imposes a single global CUDA/ROCm version or hardware architectu
 def serve(self,
            host: str = "0.0.0.0",
            port: int = 80,
-           async_mode: bool = False):
+           async_mode: bool = False,
+           api_key: Optional[Union[str, List[str]]] = None):
 
 def serve_shutdown(self):
 
 def serve_wait_until_ready(self, timeout: int = 30, check_interval: float = 0.1):
 ```
 
-The underlying `OpenAiServer` has a different asynchronous default:
+`OpenAiServer` takes the key at construction and has a different asynchronous default:
 
 ```python
+def __init__(self, model, api_key: str = None):
+
 def start(self, host: str = "0.0.0.0", port: int = 80, async_mode: bool = True):
 
 def shutdown(self):
@@ -109,10 +112,11 @@ def wait_until_ready(self, timeout: int = 30, check_interval: float = 0.1):
 | `host` | `"0.0.0.0"` | Uvicorn bind address. This exposes all interfaces unless changed. |
 | `port` | `80` | Listening port; choose a non-privileged port such as 8000 when appropriate. |
 | `async_mode` | `False` | False runs Uvicorn synchronously and blocks; true starts a **non-daemon** thread. |
+| `api_key` | `None` | Bearer key or list of keys for the inference routes. `None` falls back to `GPTQMODEL_OPENAI_API_KEY`; an explicit empty list disables authentication even when the variable is set. Blank entries are dropped. |
 | Readiness `timeout` | `30` seconds | Deadline waiting for `uvicorn_server.started`. |
 | Readiness `check_interval` | `0.1` seconds | Poll interval for that flag. |
 
-These are Python method arguments. `openai_server.py` does not define a standalone CLI flag parser, API-key flag, worker-count option, or TLS configuration API. Uvicorn is constructed with `log_level="info"`.
+These are Python method arguments. `openai_server.py` does not define a standalone CLI flag parser, worker-count option, or TLS configuration API. Uvicorn is constructed with `log_level="info"`.
 
 ### Example: local HTTP serving
 
@@ -142,15 +146,22 @@ curl http://127.0.0.1:8000/v1/chat/completions \
   }'
 ```
 
-The request's `model` is required by the schema but does not select a model. The server owns one loaded model, and the response uses `model.config.name_or_path` captured at server construction.
+The request's `model` field is optional and does not select a model. The server owns one loaded model, and the response uses `model.config.name_or_path` captured at server construction.
+
+### Authentication, health, and shutdown policy
+
+When at least one key is configured, a pure-ASGI `AuthenticationMiddleware` requires `Authorization: Bearer <key>` on every path under `/v1`, `/v2`, and `/inference`; failures return `401` with `WWW-Authenticate: Bearer`. `/`, `/health`, and CORS `OPTIONS` preflight stay open. Keys are SHA-256 digested before a constant-work `secrets.compare_digest` loop, so neither key length nor which entry matched is exposed. `OpenAiServer.start()` warns, without refusing to start, when the bind host is non-loopback and no key is configured.
+
+`GET /shutdown` is privileged: with keys configured it accepts only a valid bearer token; without keys it accepts loopback callers only, because any browser page open on the host could otherwise issue a cross-site GET. Other callers get HTTP 403.
 
 ### Endpoints
 
 | Method/path | Behavior |
 |---|---|
-| `POST /v1/chat/completions` | Render messages with the tokenizer's chat template, generate, decode only continuation tokens, and return text choices. |
+| `POST /v1/chat/completions` | Render messages with the tokenizer's chat template, generate under a single-entry lock, decode continuation tokens, and return `chat.completion` choices with `finish_reason` and `usage`. Bearer-guarded when keys are configured. |
 | `GET /` | Returns `{"message": "GPT-QModel OpenAI Compatible Server is running."}`. It is not a generation/warmup check. |
-| `GET /shutdown` | Calls `shutdown()` and returns `{"message": "Server is shutting down..."}`. No authentication is implemented. |
+| `GET /health` | Unauthenticated liveness probe returning `{"status": "ok"}`; deliberately outside the guarded prefixes. |
+| `GET /shutdown` | Calls `shutdown()` and returns `{"message": "Server is shutting down..."}` after the authentication policy above. |
 
 The module does not register `/v1/models`, `/v1/completions`, embeddings, Responses API, or streaming/SSE routes. FastAPI's framework-provided documentation routes are not additional inference APIs.
 
@@ -160,43 +171,54 @@ The nested Pydantic model in `setup_routes()` is:
 
 ```python
 class OpenAiRequest(BaseModel):
-    model: str
+    model: str = ""
     messages: list = []
     max_tokens: int = 256
     temperature: float = 0.0
     top_p: float = 1.0
     n: int = 1
-    stop: list = None
+    stop: list | str | None = None
 ```
 
 | Field | Default | Use |
 |---|---|---|
-| `model` | Required | Schema field only; not used for routing. |
-| `messages` | `[]` | Passed directly to `apply_chat_template`; no strongly typed OpenAI message/content schema is defined here. |
-| `max_tokens` | `256` | Converted to native `max_length = prompt_length + max_tokens`. |
-| `temperature` | `0.0` | Passed to generation; nonzero selects `do_sample=True`, zero selects false. |
-| `top_p` | `1.0` | Passed to generation. |
-| `n` | `1` | Passed as `num_return_sequences`. Native generation restrictions still apply. |
-| `stop` | `None` | Passed as `stop_strings`; not converted to token IDs by the HTTP shim. |
+| `model` | `""` | Schema field only; not used for routing. |
+| `messages` | `[]` | Passed directly to `apply_chat_template`; an empty list returns HTTP 400. No strongly typed OpenAI message/content schema is defined here. |
+| `max_tokens` | `256` | Passed to generation as `max_new_tokens`. |
+| `temperature` | `0.0` | Nonzero selects `do_sample=True` and forwards `temperature`/`top_p`; zero selects greedy generation. |
+| `top_p` | `1.0` | Passed to generation only when `do_sample` is true. |
+| `n` | `1` | Passed as `num_return_sequences`; `n != 1` with `temperature=0` is rejected with HTTP 400 because Transformers refuses multiple greedy sequences. |
+| `stop` | `None` | String or list of strings; empty entries are dropped. Native generation gets `stop_strings` plus the tokenizer; runtime adapters get the OpenAI-style `stop` argument. Matched text is trimmed from the response. |
 
 There are no explicit field-range validators in this request model. Backend validation failures inside the route are caught and returned as HTTP 500 with `detail=str(exception)`. Request-schema validation happens through FastAPI/Pydantic before that route logic.
 
 ### Response schema and compatibility
 
 ```python
+class OpenAiResponseMessage(BaseModel):
+    role: str = "assistant"
+    content: str
+
 class OpenAiResponseChoice(BaseModel):
-    text: str
+    message: OpenAiResponseMessage
     index: int = 0
+    finish_reason: str | None = None
+
+class OpenAiUsage(BaseModel):
+    prompt_tokens: int = 0
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
 
 class OpenAiResponse(BaseModel):
     id: str = ""
-    object: str = "text_completion"
+    object: str = "chat.completion"
     created: int
     model: str
     choices: list[OpenAiResponseChoice]
+    usage: OpenAiUsage | None = None
 ```
 
-The implementation supplies a UUID string ID and Unix timestamp. Despite the endpoint name, choices contain `text`, **not** `message: {role, content}`. The object is `"text_completion"`, not `"chat.completion"`. It does not return `usage`, `finish_reason`, tool calls, logprobs, or streaming chunks. Clients that require the full OpenAI chat response schema need an adaptation layer or an external engine's appropriate server; merely changing the base URL of every OpenAI SDK client is not sufficient.
+The implementation supplies a UUID string ID and Unix timestamp. `finish_reason` is `"stop"` when the sequence ended on EOS or a matched stop string, `"length"` when it exhausted the token budget, and `null` when a runtime adapter did not report a reason. `prompt_tokens` is the rendered prompt length; `completion_tokens` and `total_tokens` are `null` rather than a fabricated zero when the backend returns only text. It still does not implement tool calls, logprobs, or streaming chunks; clients needing those need an external engine's server.
 
 ### Tokenizer and generation pipeline
 
@@ -210,25 +232,25 @@ model_inputs = self.tokenizer.apply_chat_template(
 )
 ```
 
-It supports a tensor or a mapping-like tokenizer result exposing `.to(...)` and `input_ids`, moves the result to `self.model.device`, and determines the prompt length from token IDs. It then invokes the wrapper with:
+It supports a tensor or a mapping-like tokenizer result exposing `.to(...)` and `input_ids`, moves the result to `self.model.device`, and determines the prompt length from token IDs. The endpoint is a synchronous `def`, so it runs in the threadpool instead of stalling the event loop, and a `threading.Lock` admits one generation at a time. It then invokes the wrapper with:
 
 | Generation argument | Value |
 |---|---|
-| `max_length` | `prompt_length + request.max_tokens` |
-| `temperature`, `top_p` | Request values |
-| `num_return_sequences` | `request.n` |
+| `max_new_tokens` | `request.max_tokens` |
 | `eos_token_id` | Tokenizer EOS ID |
-| `stop_strings` | `request.stop` |
 | `do_sample` | `request.temperature != 0.0` |
+| `temperature`, `top_p` | Request values, only when `do_sample` is true |
+| `num_return_sequences` | `request.n`, only when `n != 1` |
+| `stop_strings` plus `tokenizer` | Request `stop` list, native path only (Transformers 5.x requires the tokenizer alongside `stop_strings`) |
+| `stop` | Request `stop` list, only when `model._runtime_generate` is set (vLLM/SGLang adapters) |
 
-The output must support `outputs[:, prompt_length:]`; decoding uses `batch_decode(..., skip_special_tokens=True)`. This is a native token-tensor contract, not an engine-agnostic contract.
+A tensor result is sliced as `outputs[:, prompt_length:]` and decoded with `batch_decode(..., skip_special_tokens=True)`; each row's token count and `finish_reason` come from `_sequence_end`, which counts through the first EOS (inclusive) or strips trailing padding and reports `"length"`. A non-tensor result is normalized by `_coerce_generation_results`, which accepts `GenerationResult` values, strings, `{"text": ...}` mappings, sequences of those, or an object exposing `.texts` — adapter-reported `completion_tokens`/`finish_reason` are kept. `_strip_stop` then trims each text at its earliest stop-string match and marks that choice `finish_reason="stop"`.
 
 Important consequences:
 
-- The built-in shim is **not directly compatible with the external adapters**: its normal call supplies `max_length`, rejected by vLLM's HF-parameter conversion and by SGLang, and SGLang returns text rather than an output token tensor. Use their own serving interfaces instead of assuming `GPTQModel.load(..., backend=...).serve()` works.
-- `temperature=0` with `n>1` can violate native greedy-generation constraints; the HTTP schema does not resolve that combination for the caller.
+- The shim dispatches through `model.generate()`, so it also serves `GPTQModel.load(..., backend=BACKEND.VLLM or SGLang)` wrappers: adapters get `max_new_tokens` and the OpenAI-style `stop` argument, and their text/`GenerationResult` returns are coerced. Feature depth still trails the engines' own servers — no streaming, engine-specific sampling parity, or `/v1/models`.
+- `temperature=0` with `n != 1` is rejected with HTTP 400 before generation instead of surfacing a Transformers error.
 - A valid model-specific chat template is required. Arbitrary multimodal message parts or tool schemas are not normalized by this route.
-- The shim does not explicitly pass a `tokenizer=` kwarg into native generation for `stop_strings`. Compatibility with a Transformers stop-string implementation must be checked for the installed version rather than assumed.
 
 ### Readiness, shutdown, and deployment limitations
 
@@ -236,7 +258,7 @@ Important consequences:
 
 `shutdown()` sets `uvicorn_server.should_exit = True`; it does not synchronously join the thread or prove that the socket has closed. Asynchronous startup creates a non-daemon thread, so an owning process can remain alive until shutdown completes. The wrapper's readiness/shutdown methods do nothing when no server is assigned.
 
-The async route calls synchronous generation directly. This code provides no explicit batching scheduler, admission control, request serialization lock, authentication, authorization, rate limiting, or CORS policy. Bind to a trusted/local interface or place it behind a properly configured service boundary. In particular, do not expose its unauthenticated `/shutdown` route publicly.
+The synchronous endpoint runs in the threadpool and the lock admits one generation at a time; concurrent requests queue rather than batch. This code provides no batching scheduler, rate limiting, TLS, or CORS policy beyond the bearer gate described above. Bind to a trusted/local interface or place it behind a properly configured service boundary — when no API key is configured, generation is unauthenticated and `/shutdown` accepts any loopback caller.
 
 ## External-runtime checkpoint compatibility
 
@@ -477,7 +499,7 @@ Legacy default-backend registration is process-global behavior; do not assume th
 | Chat formatting | Wrapper string generation sends plain prompts. Apply a chat template explicitly or use the engine server's appropriate chat endpoint/template configuration. Do not apply a template twice. |
 | Model trust | Model/tokenizer custom-code trust and adapter remote-download permissions are separate. See [Loading and Inference](Loading-and-Inference). |
 | Adapters | GPT-QModel's native LoRA attachment is not automatically translated into an engine request. vLLM exposes `lora_request` forwarding; configure the engine's adapter support itself. |
-| OpenAI HTTP | The built-in shim's text-choice response is not the full OpenAI chat schema. vLLM/SGLang Python adapters are not HTTP servers. |
+| OpenAI HTTP | The built-in shim emits the `chat.completion` schema with `usage`/`finish_reason`, but still lacks streaming, `/v1/models`, embeddings, and the wider API surface. vLLM/SGLang Python adapters are not HTTP servers. |
 | Environment knobs | `vllm.py` and `sglang.py` do not read their own `os.getenv`/`os.environ` switches. They use Python kwargs and inspect engine APIs/versions. Engine-owned environment variables are governed by that engine's installed version, not by `utils/env.py`. |
 | Common loader environment | `GPTQMODEL_USE_MODELSCOPE` affects Hub selection, `GPTQMODEL_PRINT_MODULE_TREE` affects loader diagnostics, and other native-kernel controls are covered in [Loading and Inference](Loading-and-Inference). They are not HTTP startup flags. |
 
@@ -487,25 +509,26 @@ Legacy default-backend registration is process-global behavior; do not assume th
 2. `ModelLoader.from_quantized()` resolves the checkpoint, reads its saved quantization configuration and tokenizer, and calls `_validate_external_backend_format()`.
 3. The selected runtime constructor receives its engine initialization kwargs. SGLang has an explicit alias/device/dtype normalization layer; vLLM receives the kwargs forwarded to `LLM`.
 4. The wrapper stores `_runtime_generate`, and `BaseQModel._generate_with_runtime()` converts public `inputs` into adapter kwargs.
-5. vLLM returns padded token IDs; SGLang returns extracted text. The built-in HTTP server has a separate native-token-output contract and is not this dispatch layer's universal frontend.
+5. vLLM returns padded token IDs; SGLang returns extracted text. The built-in HTTP server calls the same `model.generate()` dispatch and normalizes both result shapes: token tensors are sliced/decoded, and text or `GenerationResult` values are coerced by `_coerce_generation_results`.
 
 ## Pitfalls and operational checklist
 
 - Confirm the **saved format**, not just the method/backend label, before selecting an engine.
 - Use a dedicated engine environment and record engine/Torch/CUDA or ROCm versions for reproducibility.
 - Separate load-time engine options from per-generation sampling/request options.
-- Use `max_new_tokens` with external adapters. The built-in shim uses `max_length`, so do not stack it blindly on those adapters.
+- Use `max_new_tokens` with external adapters. The built-in shim now sends the same `max_new_tokens`/`stop` fields, but engine-specific features still require the engines' own servers.
 - Handle return types explicitly: native/vLLM token tensors versus SGLang text.
 - Keep prompt/tokenizer/chat-template behavior identical when comparing native and engine results.
 - Do not interpret Uvicorn readiness as a model-quality or GPU warmup test.
-- Do not expose the built-in shutdown route, exception details, or unprotected generation endpoint to an untrusted network.
+- Configure `api_key`/`GPTQMODEL_OPENAI_API_KEY` or bind loopback before exposing the server: without a key, generation is unauthenticated and `/shutdown` accepts any loopback caller.
 - Do not assume a legacy Runtime fallback will rescue a failing Engine constructor or support Engine-only sampling/streaming features.
 
 ## Source files
 
 | Path | Responsibilities |
 |---|---|
-| `gptqmodel/utils/openai_server.py` | HTTP routes, Pydantic schemas, Uvicorn start/readiness/shutdown. |
+| `gptqmodel/utils/openai_server.py` | HTTP routes, bearer-auth middleware, Pydantic schemas, Uvicorn start/readiness/shutdown. |
+| `gptqmodel/utils/generation_result.py` | `GenerationResult`: a `str` subclass carrying adapter-reported `completion_tokens`/`finish_reason` so the server can report real usage. |
 | `gptqmodel/utils/vllm.py` | Optional import/version diagnostics, vLLM construction, config/device compatibility, sampling conversion, input/mask normalization, padded token results. |
 | `gptqmodel/utils/sglang.py` | Optional import diagnostics, Engine/Runtime selection, runtime aliases, sampling conversion, legacy frontend restrictions, text extraction. |
 | `gptqmodel/models/base.py` | `serve*`, `generate`, `_generate_with_runtime`, tokenizer wrapper. |
