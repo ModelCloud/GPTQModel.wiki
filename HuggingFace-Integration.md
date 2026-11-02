@@ -29,7 +29,7 @@
 
 GPT-QModel integrates with the Hugging Face ecosystem at several distinct levels: model/configuration/tokenizer loading, Transformers and Optimum quantized-layer selection and packing, checkpoint serialization, PEFT adapter interoperability, and local replacements for optional Hub kernels. These layers should not be confused: a checkpoint being hosted on the Hub does not imply that every Transformers backend can execute its packing format.
 
-This page describes [source revision c1976918](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
+This page describes [source revision c1976918](https://github.com/ModelCloud/GPTQModel/tree/73cda7319d1d14ae857880bd54f0b06805de756b), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
 
 ```bash
 pip install 'gptqmodel[hf]' peft
@@ -410,7 +410,7 @@ def hf_repack_layer(
 | QQQ/AWQ | Their single `pack()` paths ignore GPTQ `pack_impl`; QQQ consumes `scales_extra` |
 | Storage device | Packed buffers are registered on CPU even when GPU accelerates the packing math; move to the runtime device afterward |
 | Return | Packing modifies and returns the same module; `module.hf_pack(...)` delegates to this function |
-| GPTQ zero-point versions | Raw packing starts in v1 zero-point layout, then converts to requested `gptq`/`gptq_v2`; repeated packing resets metadata before conversion |
+| GPTQ zero-point versions | Raw packers always write logical (v2) zero points; the module's format flag is reset to 2 before deciding whether a conversion applies. A `checkpoint_format="gptq"` (v1) request converts to the zp-1 convention only for kernels declaring `REQUIRES_FORMAT_V2` — other kernels keep the raw packer words for both checkpoint flavors, matching `pack_module`. When `post_init` runs, such a v1-requested module is converted back to v2 so the live module stays usable; the saved tensors still carry the requested v1 flavor |
 | Post-initialization | `hf_post_init` handles a single layer or quantized children of an `nn.Module`; it is not a replacement for all model-level scratch/activation-order initialization |
 | Repacking | Uses native `repack_from_gptq`/`repack_from_awq` hooks where present, otherwise copies compatible checkpoint tensors and calls target `post_init()` |
 | Same target | Returns source unchanged when the requested backend is already in use |

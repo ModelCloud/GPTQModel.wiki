@@ -40,7 +40,7 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
+This page describes the implementation at [source revision `73cda7319d1d14ae857880bd54f0b06805de756b`](https://github.com/ModelCloud/GPTQModel/tree/73cda7319d1d14ae857880bd54f0b06805de756b). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -607,7 +607,7 @@ The optional dependency in this revision is `bitblas==0.1.0.post1`; the runtime 
 
 `TorchAtenAwqLinear` requires local `aten::_convert_weight_to_int4pack_for_cpu` and `aten::_weight_int4pack_mm_for_cpu` availability. On its first eligible inference call it transforms packed weights and affine parameters, matching scales/zero metadata to the FP16/BF16 activation dtype. Once transformed, it requires one consistent activation dtype per layer. A non-fused/training path uses temporary dequantization. Availability of a symbol in one PyTorch version does not guarantee it exists in another build.
 
-`TorchCpuAvx512AwqLinear` is inference-only and requires AVX512-BF16 plus the shared CPU extension's packing/GEMM ops. It keeps scales and bias in FP32, consumes BF16 activations, and uses FP32 accumulation. For FP16 execution, use a compatible ATen path instead of forcing this BF16-only backend. Calling `train(True)` raises. Its transformed representation stays quantized; it does not retain an expanded INT8 or floating weight cache.
+`TorchCpuAvx512AwqLinear` requires AVX512-BF16 plus the shared CPU extension's packing/GEMM ops. It keeps scales and bias in FP32, consumes BF16 activations, and uses FP32 accumulation. For FP16 execution, use a compatible ATen path instead of forcing this BF16-only backend. It is trainable: `train(True)` switches `forward()` from the no-grad fused kernel to a dequantized-matmul training fallback, with gradients intact; the AWQ FP32 bias is added in place so the sum rounds once to the activation dtype, matching the ATen path. The cached fused-vs-dequantized dispatch resets on mode changes, so an eval forward does not pin later training forwards to the fused kernel. Its transformed representation stays quantized; it does not retain an expanded INT8 or floating weight cache.
 
 `TorchInt8AwqLinear` is **retired**: validation returns failure and construction raises because persistent INT4-to-INT8 expansion is disabled. Select `AUTO` or a compatible packed backend; use `AWQ_TORCH` for GEMM-format portable fallback. Changing backend aliases cannot reactivate the retired implementation.
 
@@ -692,7 +692,7 @@ The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/73cda7319d1d14ae857880bd54f0b06805de756b).
 
 | Area | Key paths |
 | --- | --- |

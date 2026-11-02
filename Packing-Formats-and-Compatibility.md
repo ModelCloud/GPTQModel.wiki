@@ -105,7 +105,7 @@ Classic continuous widths are 2,3,4,8. Three-bit codes cross word boundaries; de
 
 Logical reconstruction is `scale[group, output] * (code - zero[group, output])`. `gptq` (v1) stores the historical zero-point-minus-one representation; readers apply its correction before using kernels that require v2. GPTQ_V2 stores actual zero points. `REQUIRES_FORMAT_V2` determines whether load-time conversion is necessary for a selected kernel.
 
-`MIN_VERSION_WITH_V2 = "0.9.0"`. Saving GPTQ_V2 emits a warning naming this minimum GPT-QModel version. The v1↔v2 conversion is a zero-point convention change, not calibration/requantization, but asymmetric extrema can underflow/overflow under the historical v1 encoding. Do not promise lossless symmetric/asymmetric interchange indiscriminately.
+`MIN_VERSION_WITH_V2 = "0.9.0"`. Saving GPTQ_V2 emits a warning naming this minimum GPT-QModel version. The v1↔v2 conversion is a zero-point convention change, not calibration/requantization, but asymmetric extrema can underflow/overflow under the historical v1 encoding. The conversion helpers shift each packed field individually for 2/4/8 bits (and int32 INT3); a whole-word ±1 would borrow or carry across field boundaries and corrupt edge zero points. Do not promise lossless symmetric/asymmetric interchange indiscriminately.
 
 ### GPTQ_P: planar GPTQ
 

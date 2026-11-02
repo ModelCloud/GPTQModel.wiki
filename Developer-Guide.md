@@ -30,7 +30,7 @@
 
 GPT-QModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
 
-This guide describes the source tree at revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375), whose `gptqmodel/version.py` declares `7.7.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
+This guide describes the source tree at revision [`73cda7319d1d14ae857880bd54f0b06805de756b`](https://github.com/ModelCloud/GPTQModel/tree/73cda7319d1d14ae857880bd54f0b06805de756b), whose `gptqmodel/version.py` declares `7.7.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
 
 Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors](Looper-Processors), [QuantizeConfig Reference](QuantizeConfig-Reference), and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). This page explains how to extend those systems and what must be validated before a change is ready.
 
@@ -364,7 +364,9 @@ Add a canonical method-specific value to `BACKEND` in `utils/backend.py`. Add le
 | Shard/training/adapter declarations | Only capabilities backed by an implementation and tests. |
 | `SUPPORTS_RAW_PACKING` where applicable | Set `False` for load/repack-only classes that must not be advertised as public raw packers. |
 
-Kernel registration is source-driven. `utils/importer.py` imports non-underscore qlinear modules, walks `BaseQuantLinear` subclasses, and builds `AUTO_BACKEND_KERNEL_MAPPING` and `BACKEND_TO_METHOD_FORMAT_MAPPING` from support declarations. It sorts priorities descending, with backend string values as the descending tie-breaker. It skips module imports raising `ImportError` or `OSError`; other import failures are not a supported optional-dependency mechanism.
+Kernel registration is source-driven but **lazy**: `utils/importer.py` does not import the qlinear kernel package at module scope. `iter_quant_linear_kernels()`, `get_kernel_for_backend()`, and `build_kernel_support_maps()` trigger the walk on first use — importing non-underscore qlinear modules, collecting `BaseQuantLinear` subclasses, and building `AUTO_BACKEND_KERNEL_MAPPING` and `BACKEND_TO_METHOD_FORMAT_MAPPING` from support declarations — so `import gptqmodel` stays free of every optional backend. It sorts priorities descending, with backend string values as the descending tie-breaker. It skips module imports raising `ImportError` or `OSError`; other import failures are not a supported optional-dependency mechanism.
+
+`AUTO_BACKEND_KERNEL_MAPPING` and `BACKEND_TO_METHOD_FORMAT_MAPPING` remain importable through a module `__getattr__` backed by `get_auto_backend_kernel_mapping()` and `get_backend_to_method_format_mapping()`; a real module attribute of the same name overrides the cached value, so test monkeypatching keeps working. The optional-dependency probes are deferred the same way: `BITSANDBYTES_AVAILABLE` and `BITBLAS_AVAILABLE` are lazy cached module attributes, and bitsandbytes, BitBLAS, and llama-cpp are no longer imported by a bare `import gptqmodel`. Prefer the `bitsandbytes_available()` / `bitblas_available()` functions in new code — `BITBLAS_AVAILABLE is False` never evaluates true as a lazy attribute.
 
 `get_kernel_for_backend()` rejects both missing and ambiguous matches. `validate_quant_linear()` caches immutable validation status using device-aware contracts; selection checks device families/capabilities, dtypes, packing, dynamic configurations, and other requirements. Do not replace this with a new unrelated hard-coded backend table.
 
@@ -588,7 +590,7 @@ Before publishing, check Markdown links and anchors, SVG XML and text bounds, ex
 
 ## Source files
 
-- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/AGENTS.md)
+- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/AGENTS.md)
 - `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`
 - `.agents/skills/gptqmodel-tokenizer-normalization/SKILL.md`
 - `gptqmodel/__init__.py`, `gptqmodel/version.py`, `gptqmodel/extension.py`

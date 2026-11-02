@@ -36,7 +36,7 @@ GPT-QModel has several distinct floating-point quantization paths. They differ i
 
 The W4A paths do **not** save FP8 or FP4 weight checkpoints. They execute native GPTQ INT4 weights through floating tensor-core operands at runtime. Conversely, `FP8Config` is not a switch for the GPTQ W4A activation stream.
 
-This page describes [source revision 17d4a422a5163608a86c8d62e7b54e1df89b8402](https://github.com/ModelCloud/GPTQModel/tree/17d4a422a5163608a86c8d62e7b54e1df89b8402). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
+This page describes [source revision 73cda7319d1d14ae857880bd54f0b06805de756b](https://github.com/ModelCloud/GPTQModel/tree/73cda7319d1d14ae857880bd54f0b06805de756b). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -618,7 +618,9 @@ Legacy strings `lsq`, `lsq_headroom`, and `lsq_grid` normalize to their `least_s
 
 ### Runtime staging and exact INT4 representation
 
-`W4AFP8Linear.post_init()` reads native GPTQ packing, checks contiguous `g_idx` groups and symmetric zero point 8, and stages centered INT4 codes as `_weight_e4m3`. All centered INT4 integers are exactly representable in this E4M3 operand; GPTQ scales remain separate. `pack()` records logical zero-point format 2; GPTQ-v1 serialization conversion is handled separately and reversed by the loader.
+`W4AFP8Linear.post_init()` reads native GPTQ packing and validates the layout once — contiguous `g_idx` groups and symmetric zero point 8, through `_check_native_weight_layout()` — but stages no operand. `forward()` materializes the E4M3 operand per call through `fp8_weight_operand()`: on CUDA a fused Triton `unpack_int4_to_e4m3` reads the packed words and writes E4M3 in one pass with no intermediate plane; on CPU/meta the Torch whole-layer uint8-view decode is the fallback and the reference the kernel is pinned against. All centered INT4 integers are exactly representable in this E4M3 operand; GPTQ scales remain separate.
+
+Readiness is keyed on a token of the `qweight`/`qzeros`/`g_idx` identities and version counters, so an in-place mutation or replacement still invalidates the cached check. `pack()`, `_load_from_state_dict()`, and every `post_init()` first run `_invalidate_weight_cache()`, so a failed re-initialization leaves `forward()` unusable rather than serving operands decoded from a stale layout. Inference tensors carry no version counter, so `invalidate_weight_layout()` is the explicit hook after mutating them. `pack()` and the block/GPU/original pack entry points all record logical zero-point format 2; GPTQ-v1 serialization conversion is handled separately and reversed by the loader, which also marks `format=2` on native `GPTQ_V2` checkpoint loads.
 
 `W4ANVFP4Linear` cannot represent every centered INT4 integer with one E2M1 value. It builds two exact integer planes:
 
@@ -630,7 +632,9 @@ centered = low + 4.0 * high
 
 The two planes are E2M1-encoded and packed along K, concatenated into `_weight_both`, and multiplied with unit E4M3 weight scales. A separate `_weight_e4m3` operand supports mixed FP8 attention over those same INT4 weights. These are runtime staging buffers, marked non-persistent; the saved weights remain native GPTQ INT4. **Do not equate the 4-bit checkpoint size with resident runtime memory:** the inspected implementation keeps these staged operands in addition to GPTQ buffers. They are not an additional serialized weight format.
 
-Here `persistent=False` only excludes the operands from `state_dict()`; it does not make them per-forward temporaries. In this revision, `_weight_e4m3` retains a full-layer INT4-to-E4M3 expansion between calls. This is an existing runtime-storage limitation, not compliance with the repository's packed-only persistent-weight rule. The two packed E2M1 planes are exact alternate operands, not a lossy replacement of the saved INT4 weights.
+`W4ANVFP4Linear.post_init()` skips `W4AFP8Linear.post_init()` because it stages its own operand caches, so it runs the shared `_check_native_weight_layout()` itself — rejecting a `desc_act` group map or a non-symmetric zero point before `_centered_int4_codes` decodes — after first calling `_invalidate_weight_cache()`. A failed re-`post_init()` therefore leaves `forward()` unusable instead of serving operands staged from a layout that no longer matches the weights.
+
+Here `persistent=False` only excludes the operands from `state_dict()`; it does not make them per-forward temporaries. In this revision the NVFP4 staged operands — `_weight_both`, `_unit_weight_scales`, and the mixed-attention `_weight_e4m3` — remain resident between calls. (The W4AFP8 operand above is per-forward, so this retention applies to NVFP4 only.) This is an existing runtime-storage limitation, not compliance with the repository's packed-only persistent-weight rule. The two packed E2M1 planes are exact alternate operands, not a lossy replacement of the saved INT4 weights.
 
 `activation_global_scale_bits` stores the FP32 calibration scalar as exact INT32 bits so generic model-dtype casting cannot change it. The property `activation_global_scale` views those bits as FP32. Post-initialization requires it to be positive and finite. Device/dtype application preserves staged hardware operand bytes rather than casting FP8/FP4 codes into the model precision; packing/loading invalidate staging and require appropriate `post_init()` rebuilding.
 
