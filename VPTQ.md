@@ -493,6 +493,8 @@ Torch inference unpacks indices, gathers main/residual/outlier centroids, remove
 
 ### CUDA dispatch
 
+`VPTQCudaLinear.validate_once()` rejects ROCm with an actionable `NotImplementedError` pointing at `VPTQ_TORCH`: the extension is built from CUDA sources and CUDA-only intrinsics that hipcc cannot compile, and because ROCm exposes the CUDA device namespace, `torch.cuda.is_available()` alone cannot be the gate. AUTO on AMD GPUs therefore selects the portable `VPTQ_TORCH`.
+
 `VPTQCudaLinear` subclasses the Torch layer and reuses its state/packing. Its `optimize()` marks the layer optimized without compiling the portable decoder, because native inference does not use that graph.
 
 The dispatch counts **flattened activation rows**, so `[batch, sequence, hidden]` contributes `batch * sequence` rows:
@@ -631,7 +633,7 @@ The script reports synchronized GPU-event timing and wall-clock latency, includi
 
 ## Source files
 
-The behavior above follows the implementation at [c1976918cfe3](https://github.com/ModelCloud/GPTQModel/commit/c1976918cfe3703fbcf6d1ce2440a82b26394375). Key source paths:
+The behavior above follows the implementation at [eb90dbdd](https://github.com/ModelCloud/GPTQModel/commit/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa). Key source paths:
 
 | Path | Responsibility |
 | --- | --- |

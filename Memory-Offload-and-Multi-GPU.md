@@ -23,7 +23,7 @@
 
 GPT-QModel has several independent memory and placement controls: quantization calculation pools, calibration-cache placement, optional forward data parallelism, lazy checkpoint materialization, and completed-module disk offload. These controls solve different problems. Merely exposing more GPUs does not enable parallel quantization, and inference `device_map="auto"` is not the quantization pool scheduler.
 
-This page describes commit [`73cda7319d1d14ae857880bd54f0b06805de756b`](https://github.com/ModelCloud/GPTQModel/tree/73cda7319d1d14ae857880bd54f0b06805de756b). Device availability, model-definition strategy support, quantization method, Python threading mode, host RAM, and disk bandwidth affect the actual execution path.
+This page describes commit [`eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa`](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa). Device availability, model-definition strategy support, quantization method, Python threading mode, host RAM, and disk bandwidth affect the actual execution path.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -96,6 +96,8 @@ The dense pool owns qkv, z, output projections, norms, router, shared expert, an
 ### Device pool resolution
 
 The looper starts from devices selected for the configured quantization device/family, applies `compute_device_filter` when supplied, then applies method restrictions and resolves the dense/expert subset lists. ParoQuant's method restriction forces single-device quantization to avoid multi-GPU synchronization issues; supplying several pool devices cannot override that method restriction.
+
+The filter is also honored by the forward executor and the pack step: `ForwardExecutor` applies `compute_device_filter` before staging data-parallel replicas, so an excluded GPU never receives a module copy, and `utils/model.py::resolve_pack_device()` builds each module's packed weights on the device it was quantized on. Without that, the index-less `DEVICE.CUDA` configuration value silently resolved packing to `cuda:0` even when the module ran on another GPU; a CPU assignment keeps the historical `pack_impl="auto"` selection.
 
 Public configuration normalizes `dense_vram_strategy_devices` and `moe_vram_strategy_devices` with `_normalize_strategy_devices()`: `None` keeps automatic selection, but an explicitly empty list raises `ValueError`. Use `None`, not `[]`, to request the default pool.
 
@@ -353,6 +355,8 @@ Captured hidden states, attention masks, position IDs, and supported nested keyw
 
 `auto_forward_data_parallel=True` permits, but does not force, forward replicas. `stage_subset.py` combines it with other serial constraints; an explicit forward placement map, model placement overrides, or stage requirements can make a subset serial. Setting it to `False` forces that subset toward the serial forwarding path without removing the separately configured calculation pools. Model-specific placement exclusions are applied before preferred quantization-device state is recorded.
 
+A batch that produces no output is not an error: the MoE early-stop path deliberately returns `module_output=None`, and `run_parallel` in `looper/forward_executor.py` skips it just as `run_single` does, instead of raising `RuntimeError: Forward batch returned no output`. Multi-GPU runs that reach an early-stopping subset therefore complete like the single-device run.
+
 ### CUDA event activation buffers
 
 `utils/cuda_activation_buffer.py` provides an asynchronous device-to-host transport separate from ordinary calibration-cache configuration.
@@ -531,27 +535,27 @@ Do not clean module working directories until finalizers, offload hooks, queued 
 
 ## Source files
 
-- [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/quantization/config.py)
-- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/models/loader.py)
-- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/models/auto.py)
-- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/utils/importer.py)
-- [`gptqmodel/utils/structure.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/utils/structure.py)
-- [`gptqmodel/looper/module_looper.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/looper/module_looper.py)
-- [`gptqmodel/looper/stage_subset.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/looper/stage_subset.py)
-- [`gptqmodel/looper/stage_inputs_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/looper/stage_inputs_capture.py)
-- [`gptqmodel/utils/threadx.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/utils/threadx.py)
-- [`gptqmodel/utils/threads.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/utils/threads.py)
-- [`gptqmodel/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/__init__.py)
-- [`gptqmodel/utils/offload.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/utils/offload.py)
-- [`gptqmodel/utils/disk.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/utils/disk.py)
-- [`gptqmodel/utils/device.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/utils/device.py)
-- [`gptqmodel/utils/device_telemetry.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/utils/device_telemetry.py)
-- [`gptqmodel/utils/cuda_activation_buffer.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/utils/cuda_activation_buffer.py)
-- [`gptqmodel/utils/memory.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/utils/memory.py)
-- [`gptqmodel/utils/vram.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/utils/vram.py)
-- [`gptqmodel/utils/p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/gptqmodel/utils/p2p.py)
-- [`docs/multi_gpu_quantization.md`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/docs/multi_gpu_quantization.md)
-- [`scripts/benchmark_multi_gpu_p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/scripts/benchmark_multi_gpu_p2p.py)
+- [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/quantization/config.py)
+- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/models/loader.py)
+- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/models/auto.py)
+- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/importer.py)
+- [`gptqmodel/utils/structure.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/structure.py)
+- [`gptqmodel/looper/module_looper.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/looper/module_looper.py)
+- [`gptqmodel/looper/stage_subset.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/looper/stage_subset.py)
+- [`gptqmodel/looper/stage_inputs_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/looper/stage_inputs_capture.py)
+- [`gptqmodel/utils/threadx.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/threadx.py)
+- [`gptqmodel/utils/threads.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/threads.py)
+- [`gptqmodel/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/__init__.py)
+- [`gptqmodel/utils/offload.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/offload.py)
+- [`gptqmodel/utils/disk.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/disk.py)
+- [`gptqmodel/utils/device.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/device.py)
+- [`gptqmodel/utils/device_telemetry.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/device_telemetry.py)
+- [`gptqmodel/utils/cuda_activation_buffer.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/cuda_activation_buffer.py)
+- [`gptqmodel/utils/memory.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/memory.py)
+- [`gptqmodel/utils/vram.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/vram.py)
+- [`gptqmodel/utils/p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/p2p.py)
+- [`docs/multi_gpu_quantization.md`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/docs/multi_gpu_quantization.md)
+- [`scripts/benchmark_multi_gpu_p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/scripts/benchmark_multi_gpu_p2p.py)
 
 ## See also
 

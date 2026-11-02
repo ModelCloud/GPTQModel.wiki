@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.7.0**, verified against source revision [`17d4a422a5163608a86c8d62e7b54e1df89b8402`](https://github.com/ModelCloud/GPTQModel/tree/17d4a422a5163608a86c8d62e7b54e1df89b8402). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.7.0**, verified against source revision [`eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa`](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -95,7 +95,7 @@ The README's platform matrix lists the following support. This is a **platform o
 | Platform / device | Stated hardware or software baseline | Initial runtime guidance |
 | --- | --- | --- |
 | Linux / NVIDIA | Turing+ (`sm_75+`) in the general support matrix | Start with a matching CUDA Torch build and `BACKEND.AUTO`; use a method-specific Torch backend to diagnose compatibility. Some specialized kernels require newer architectures. |
-| Linux / AMD | `7900XT+`, ROCm 6.2+ | Install a matching ROCm Torch build. Start with the method-specific Torch backend; selected AWQ paths explicitly declare ROCm. GPTQ_TRITON, GPTQ/AWQ ExLlama V2, and Marlin do not declare ROCm support in this revision. |
+| Linux / AMD | `7900XT+`, ROCm 10.1+, `gfx950` (CDNA4), `gfx1200`/`gfx1201`/`gfx1250` (RDNA4) | Install a matching ROCm Torch build. Start with the method-specific Torch backend; the Torch GPTQ backend runs fused Triton GEMV and small-M GEMM on gfx950 and the RDNA4 family, and AWQ GEMM Triton, QQQ_TORCH, FP8 Torch, and EXL3_TORCH are the portable ROCm paths. AWQ GEMV/GEMV_FAST/LLM_AWQ, native QQQ, VPTQ_CUDA, GPTQ_TRITON, GPTQ/AWQ ExLlama V2, Marlin/Machete/Swordfish/BitBLAS, and W4A-NVFP4 do not have ROCm kernels in this revision. |
 | Linux / Intel XPU | Arc or Datacenter Max | Use a Torch installation exposing XPU; available Torch/fused paths depend on method and shape. |
 | Linux / Huawei Ascend | Ascend 910B with `torch-npu` / CANN | Native Torch methods are the documented route. Follow the device vendor's environment requirements. |
 | Linux / Intel or AMD CPU | AVX/AMX entries in the support matrix | Portable Torch first; optimized INT8, ATen INT4, AVX512-BF16, and other paths have their own feature checks. |
@@ -104,7 +104,7 @@ The README's platform matrix lists the following support. This is a **platform o
 
 Install the Torch distribution appropriate to your driver, accelerator, OS, and Python version, following the [official PyTorch installation selector](https://pytorch.org/get-started/locally/). GPT-QModel's base requirement is a Torch version lower bound, not a universal CUDA/ROCm wheel index or driver minimum. The repository's uv configuration sets `torch-backend = "auto"`; confirm the installed build instead of assuming that a resolver chose the desired accelerator.
 
-On ROCm, PyTorch uses the `torch.cuda` API and device names such as `cuda:0`; inspect `torch.version.hip` to distinguish a HIP build from NVIDIA CUDA. ROCm pip SDK installations exposing `_rocm_sdk_core` as `ROCM_HOME` need the matching `rocm-sdk-devel` package and `rocm-sdk init` before JIT builds, as documented in the README.
+On ROCm, PyTorch uses the `torch.cuda` API and device names such as `cuda:0`; inspect `torch.version.hip` to distinguish a HIP build from NVIDIA CUDA. **AMD support requires ROCm >= 10.1** (`MIN_ROCM_VERSION` in `gptqmodel/utils/rocm.py`, checked through `torch.version.rocm`); older releases are unsupported, and `import gptqmodel` or model loading logs a `warn_unsupported_rocm()` upgrade warning rather than hard-failing. ROCm 10.1 ships HIP 7.16, so `torch.version.hip` is the HIP runtime version, not the ROCm release. ROCm pip SDK installations exposing `_rocm_sdk_core` as `ROCM_HOME` need the matching `rocm-sdk-devel` package and `rocm-sdk init` before JIT builds, as documented in the README. `gptqmodel/utils/arch.py` classifies `gcnArchName` values per device (`cdna4`/`rdna4`/`rdna3`/`other`); never classify AMD hardware with `torch.cuda.get_device_capability()`, which returns an unrelated numeric pair on ROCm.
 
 The experimental W4A FP8 stream requires Linux CUDA SM89+ and Triton with the Gluon `mma_v2` FP8 GEMM (the API first appears in Triton 3.6.0); activation packing runs on older Triton builds, but the GEMM launch raises a named error. The NVFP4 stream documents the GB10/SM121 path; its validator requires compute capability >=12.1 and native Torch FP4/block-scaled GEMM APIs, and its plain-`tl.jit` packer does not need Gluon. These are **not** the requirements for ordinary GPTQ W4A16. See [FP8 and NVFP4](FP8-and-NVFP4).
 
@@ -155,7 +155,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 17d4a422a5163608a86c8d62e7b54e1df89b8402
+git checkout --detach eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa
 python -m pip install -v .
 ```
 
@@ -673,7 +673,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/17d4a422a5163608a86c8d62e7b54e1df89b8402):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.

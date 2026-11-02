@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375), which declares GPT-QModel `7.7.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa`](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa), which declares GPT-QModel `7.7.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -186,7 +186,9 @@ Each row below names the complete override variables. Build-root variables defau
 | `GPTQMODEL_USE_MODELSCOPE` | False; `env_flag` | Enable ModelScope repository resolution; missing ModelScope produces an installation error. See `utils/modelscope.py`. |
 | `GPTQMODEL_DISABLE_GIL_WARNING` | Unset | Exact `"1"` suppresses GIL diagnostic messages; does not change the interpreter's GIL. |
 | `PYTHON_GIL` | Interpreter-owned | `0` requests disabled GIL on a supporting free-threaded Python build. Not a switch that makes ordinary Python free-threaded. |
-| `GPTQMODEL_ROCM_QUANT_BLAS` | `"rocblas"` | Scoped quantization BLAS override when ROCm is using hipBLASLt; maps `rocblas` to Torch's `hipblas` name and restores the previous backend afterward. Empty/`0`/`off`/`default`/`hipblaslt`/`cublaslt` opt out. Unsupported platforms/API failures are skipped. |
+| `GPTQMODEL_ROCM_QUANT_BLAS` | `"rocblas"` | Scoped quantization BLAS override when ROCm is using hipBLASLt; maps `rocblas` to Torch's `hipblas` name and restores the previous backend afterward. Empty/`0`/`off`/`default`/`hipblaslt`/`cublaslt` opt out. Unsupported platforms/API failures are skipped. rocBLAS is the default on CDNA and RDNA4 alike; `hipblaslt` remains an explicit experiment on RDNA4 (its Tensile libraries exist but are untuned). |
+| `GPTQMODEL_IMAGE_FETCH_MAX_BYTES` | `33554432` (32 MiB) | Download cap for `load_image_from_url()` remote calibration images, enforced on `Content-Length` and while streaming; non-integer text warns and uses the default, resolved value must be positive. |
+| `GPTQMODEL_IMAGE_FETCH_MAX_PIXELS` | `67108864` (64 Mpx) | Decode cap checked from declared dimensions before `Image.load()` allocates; same env parsing as the byte cap. Fetch failures raise `ImageFetchError` with the URL and reason. |
 | `GPTQMODEL_NPU_CHOLESKY_BLOCK_SIZE` | `64`; direct integer conversion | NPU Cholesky block size; `quantization/npu_linalg.py`. |
 | `AWQ_BATCH_SIZE` | `1` in the utility's fallback | Set from AWQ/ParoQuant quantization `batch_size` and read for post-init sizing. Prefer the public `batch_size` argument to manual environment changes. |
 | `BITBLAS_ENABLE_TUNING` | Unset: enabled for non-repack, disabled for GPTQ repack | If set, values other than trimmed case-insensitive `0`, `false`, `no`, `off` enable tuning; `utils/bitblas.py`. |
@@ -395,9 +397,9 @@ Examples outside GPTQ:
 | Class / family | Bits and groups | Ordering/symmetry | Important constraints |
 | --- | --- | --- | --- |
 | `AwqGEMMLinear` / GEMM | 4; -1,16,32,64,128 | Both declared values | CUDA; FP16/BF16. |
-| `AwqGEMVLinear` / GEMV | 4; -1,64,128 | Both declared values | CUDA/ROCm declarations; FP16 only. |
-| `AwqGEMVFastLinear` / GEMV_FAST | 4; -1,16,32,64,128 | Both declared values | CUDA/ROCm declarations; FP16; format-specific `int16` packing. |
-| `QQQLinear` / QQQ | 4; -1,128 | `desc_act=False`, `sym=True` | Linux CUDA/ROCm declaration; NVIDIA capability at least 8.0; FP16/BF16 activation declarations, with the native forward converting to FP16 internally and restoring the input dtype. Portable `QQQTorchLinear` also exists. |
+| `AwqGEMVLinear` / GEMV | 4; -1,64,128 | Both declared values | CUDA declaration; FP16 only. On ROCm the GEMV-family layouts raise `NotImplementedError` naming `AWQ_GEMM_TRITON`. |
+| `AwqGEMVFastLinear` / GEMV_FAST | 4; -1,16,32,64,128 | Both declared values | CUDA declaration; FP16; format-specific `int16` packing. |
+| `QQQLinear` / QQQ | 4; -1,128 | `desc_act=False`, `sym=True` | Linux CUDA declaration; NVIDIA capability at least 8.0; FP16/BF16 activation declarations, with the native forward converting to FP16 internally and restoring the input dtype. On ROCm it is rejected up front and AUTO selects the portable `QQQTorchLinear`. |
 
 ### What do the three common parameters change?
 
@@ -697,7 +699,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`

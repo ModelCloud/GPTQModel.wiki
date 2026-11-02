@@ -298,7 +298,7 @@ Grouped packing requires `s_extra`; whole-row packing does not. Both runtimes co
 | Method/format | QQQ / QQQ | QQQ / QQQ |
 | Bits/group sizes | `4`; `-1`, `128` | Same |
 | Symmetry/ordering | `sym=True`, `desc_act=False` | Same |
-| Declared devices | CUDA, ROCm | All Torch device types, subject to available operations |
+| Declared devices | CUDA | All Torch device types, subject to available operations |
 | Declared platforms | Linux | All |
 | Activations/output | FP16 or BF16 input/output; native computation casts input to FP16 and converts output back | FP16 or BF16; final output follows input dtype |
 | Native dependency | QQQ `torch.ops` extension | Portable operations; optional packed CPU extension |
@@ -309,7 +309,7 @@ Grouped packing requires `s_extra`; whole-row packing does not. Both runtimes co
 
 Both classes declare input/output widths divisible by 64 and use the inherited QQQ pairwise tile validation: at least one of `(64, 256)`, `(128, 128)`, `(128, 64)`, `(64, 128)` must divide `(K, N)`. A width pair that is merely divisible by 64 may therefore still be rejected. Grouped packing must also fit contiguous 128-column groups.
 
-For NVIDIA devices, `QQQLinear.validate_device()` requires compute capability **at least 8.0**. `QQQTorchLinear` inherits that method too; portable CUDA selection does not bypass the capability check. ROCm bypasses this NVIDIA check, but passing device validation is not proof that the native QQQ kernel can build or execute there. Its source contains CUDA-specific headers and inline PTX, including `cp.async`. Treat native ROCm support as unverified rather than inferring it from `SUPPORTS_DEVICES`; `QQQ_TORCH` avoids the QQQ GPU extension, subject to its own operation and shape checks.
+For NVIDIA devices, `QQQLinear.validate_device()` requires compute capability **at least 8.0**. `QQQTorchLinear` inherits that method too; portable CUDA selection does not bypass the capability check. ROCm is rejected up front: the Marlin-derived W4A8 extension is CUDA inline PTX (`cp.async`, `mma.sync`, `ldmatrix`) that hipify cannot translate, so `validate_once()`/`validate_device()` raise `NotImplementedError` naming `QQQ_TORCH` rather than spending an ~18 s JIT compile that fails anyway, and AUTO selects `QQQTorchLinear`. `QQQ_TORCH` avoids the QQQ GPU extension, subject to its own operation and shape checks.
 
 The Torch forward path tries these routes in order:
 
@@ -404,7 +404,7 @@ See [MLX on Apple Silicon](MLX-Apple-Silicon) for installation, model conversion
 
 ## Source files
 
-The behavior above follows the implementation at [c1976918cfe3](https://github.com/ModelCloud/GPTQModel/commit/c1976918cfe3703fbcf6d1ce2440a82b26394375). Relevant paths in the repository:
+The behavior above follows the implementation at [eb90dbdd](https://github.com/ModelCloud/GPTQModel/commit/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa). Relevant paths in the repository:
 
 | Path | Responsibility |
 | --- | --- |

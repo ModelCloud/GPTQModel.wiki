@@ -40,7 +40,7 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `73cda7319d1d14ae857880bd54f0b06805de756b`](https://github.com/ModelCloud/GPTQModel/tree/73cda7319d1d14ae857880bd54f0b06805de756b). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
+This page describes the implementation at [source revision `eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa`](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -583,7 +583,7 @@ Its validator resolves `group_size=-1` to `K` and then accepts only normalized g
 
 GEMV_FAST uses the decode kernel only for rank-3 input with `batch_size < 8` and `n_tokens == 1`. Other shapes, including flattened rank-2 input, use the prefill entry point. Its fast packer requires `K % 64 == 0` and `N % 4 == 0` for its reshapes; these constraints are additional to the generic class metadata. Runtime preparation makes weights, scales, offsets, and bias contiguous and resident on the execution device. `LLMAwqLinear` uses that same execution logic with the `scaled_zeros` buffer.
 
-**ROCm caveat:** GEMV and GEMV_FAST class metadata lists ROCm, but these forwards call the shared AWQ native extension, whose sources contain CUDA-specific headers and inline PTX. The loader's `requires_cuda=True` checks Torch's CUDA-facing device API, which ROCm also uses; that flag alone does not establish NVIDIA-only support or HIP compatibility. For ROCm deployments, GEMM-format checkpoints with validated Triton or portable Torch execution avoid relying on these native kernels. Do not advertise native GEMV/fast support solely from `SUPPORTS_DEVICES`.
+**ROCm:** the GEMV, GEMV_FAST, and LLM_AWQ kernels are now declared CUDA-only — they call the shared AWQ native extension (`gemv_forward`/`gemmv2_forward`/`gemv_fast_forward_decode`), whose `cuda_fp16.h`, CUDA inline asm, and 64-bit warp mask cannot be built by hipcc. Loading one of those formats on ROCm raises `NotImplementedError` naming `AWQ_GEMM_TRITON` instead of failing later with a bare “no valid quant linear”. For ROCm deployments, GEMM-format checkpoints with validated Triton or portable Torch execution are the supported path; the Triton GEMM requires Triton >= 2.0.0 (>= 3.4.0 with the GIL disabled).
 
 ### Marlin and Machete
 
@@ -692,7 +692,7 @@ The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/73cda7319d1d14ae857880bd54f0b06805de756b).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa).
 
 | Area | Key paths |
 | --- | --- |

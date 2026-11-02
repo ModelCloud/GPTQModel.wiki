@@ -36,7 +36,7 @@ GPT-QModel has several distinct floating-point quantization paths. They differ i
 
 The W4A paths do **not** save FP8 or FP4 weight checkpoints. They execute native GPTQ INT4 weights through floating tensor-core operands at runtime. Conversely, `FP8Config` is not a switch for the GPTQ W4A activation stream.
 
-This page describes [source revision 73cda7319d1d14ae857880bd54f0b06805de756b](https://github.com/ModelCloud/GPTQModel/tree/73cda7319d1d14ae857880bd54f0b06805de756b). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
+This page describes [source revision eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -330,6 +330,8 @@ Persistent buffers are FP8 `weight`, FP32 `weight_scale_inv`, and optional `bias
 
 The `_scaled_mm` implementation dynamically quantizes the input using the weight's FP8 dtype and converts inverse weight scales to direct scales for the Torch call. Although scale helpers contain rowwise logic, `_can_use_scaled_mm()` currently permits **only tensorwise** weight scales. Do not advertise rowwise/blockwise native scaled-mm execution based on the helpers alone.
 
+On ROCm, `_scaled_mm` accepts the OCP `float8_e4m3fn`/`float8_e5m2` encodings and rejects the AMD-native `fnuz` encodings — measured on gfx1201, it is the opposite of what NVIDIA support implies, so support is probed at runtime rather than inferred from a compute-capability table. A rejected dtype logs once and takes the dequantize + matmul fallback; that cast-failure fallback is a ROCm-only sticky probe, so NVIDIA-side OOM or kernel errors still propagate. ROCm advertises FP16/BF16/FP32 plus the float8 dtypes to the dtype gate, but not FP4.
+
 If `_scaled_mm` raises, the module disables that route for subsequent forwards and uses dequantize + matmul. Packing resets that disable flag. Compiled CPU errors log a warning, invalidate compilation, and fall back to eager execution. Device/dtype application and state loading invalidate compiled state. After the product, bias and any adapter are applied and the original leading input dimensions are restored.
 
 For older CUDA devices without native FP8 support, dequantization happens on CPU before transferring the target FP16/BF16/FP32 weight for the operation. E8M0 also forces the validated CPU lookup-table path because the source documents problematic CUDA casting for that format. Being able to store FP8 bytes on a GPU does not prove that its FP8 arithmetic is supported or faster.
@@ -435,7 +437,7 @@ def __init__(
 ) -> None:
 ```
 
-`TorchFP4Linear` registers packed `weight`, `weight_scale`, and optional bias. On CPU with CPU weights, it decodes the live E2M1 buffers through `dequantize_f4_e2m1()` for the current `F.linear()` call without retaining a dense weight. On other devices it constructs a TorchAO `NVFP4Tensor` view and calls `F.linear()`. That route requires importable TorchAO NVFP4 support and compatible device/runtime APIs; the source path is `torchao.prototype.mx_formats.nvfp4_tensor`.
+`TorchFP4Linear` registers packed `weight`, `weight_scale`, and optional bias. On CPU with CPU weights, it decodes the live E2M1 buffers through `dequantize_f4_e2m1()` for the current `F.linear()` call without retaining a dense weight. On other devices it constructs a TorchAO `NVFP4Tensor` view and calls `F.linear()`. That route requires importable TorchAO NVFP4 support and compatible device/runtime APIs; the source path is `torchao.prototype.mx_formats.nvfp4_tensor`. ROCm does not advertise FP4 at all — the torchao NVFP4 forward has no HIP kernel, so `_advertised_rocm_linear_dtypes()` excludes it and FP4 passthrough checkpoints stay on the decode path on AMD GPUs, CDNA included.
 
 This class is a forward wrapper for already-packed weights, not a generic `FP4Config` quantizer and not the W4A-NVFP4 INT4-weight backend. BitsAndBytes' `fp4` format is another distinct representation; see [BitsAndBytes](BitsAndBytes).
 
