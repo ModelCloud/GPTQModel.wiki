@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.7.0**, verified against source revision [`eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa`](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.8.0**, verified against source revision [`ca52558053df6fd4cedf66b28b308fd0129b69fe`](https://github.com/ModelCloud/GPTQModel/tree/ca52558053df6fd4cedf66b28b308fd0129b69fe). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -155,7 +155,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa
+git checkout --detach ca52558053df6fd4cedf66b28b308fd0129b69fe
 python -m pip install -v .
 ```
 
@@ -673,7 +673,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/ca52558053df6fd4cedf66b28b308fd0129b69fe):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.

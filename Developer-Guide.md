@@ -30,7 +30,7 @@
 
 GPT-QModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
 
-This guide describes the source tree at revision [`73cda7319d1d14ae857880bd54f0b06805de756b`](https://github.com/ModelCloud/GPTQModel/tree/73cda7319d1d14ae857880bd54f0b06805de756b), whose `gptqmodel/version.py` declares `7.7.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
+This guide describes the source tree at revision [`ca52558053df6fd4cedf66b28b308fd0129b69fe`](https://github.com/ModelCloud/GPTQModel/tree/ca52558053df6fd4cedf66b28b308fd0129b69fe), whose `gptqmodel/version.py` declares `7.8.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
 
 Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors](Looper-Processors), [QuantizeConfig Reference](QuantizeConfig-Reference), and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). This page explains how to extend those systems and what must be validated before a change is ready.
 
@@ -590,7 +590,7 @@ Before publishing, check Markdown links and anchors, SVG XML and text bounds, ex
 
 ## Source files
 
-- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/73cda7319d1d14ae857880bd54f0b06805de756b/AGENTS.md)
+- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/ca52558053df6fd4cedf66b28b308fd0129b69fe/AGENTS.md)
 - `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`
 - `.agents/skills/gptqmodel-tokenizer-normalization/SKILL.md`
 - `gptqmodel/__init__.py`, `gptqmodel/version.py`, `gptqmodel/extension.py`

@@ -40,7 +40,7 @@ There are two distinct execution paths:
 | Calibration-based | `quantize_config.uses_weight_only_lifecycle()` returns `False` | `ModuleLooper` | Input capture, subset statistics, and post-process replay as required by the processors |
 | Weight-only | That method returns `True` | `WeightOnlyLooper` with `WeightOnlyProcessor` | None; conversion uses the source weights directly |
 
-This page follows the implementation at source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+This page follows the implementation at source revision [`ca52558053df6fd4cedf66b28b308fd0129b69fe`](https://github.com/ModelCloud/GPTQModel/tree/ca52558053df6fd4cedf66b28b308fd0129b69fe). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -253,6 +253,8 @@ Processing order matters:
 `LoopProcessor` computes `num_batches` and `total_calibration_tokens` from prepared batches; token counting uses attention masks when available. Batch indices are stored in thread-local state during forward replay so capture order can remain deterministic even with multiple forward workers. Each processor has a cache; processors that return `False` from `verify_calibration_dataset(index)` can reuse the preceding processor's cache. Raw prepared datasets are released once initial input capture is complete.
 
 An iterable accepted by the preparation helper is not a promise that every unsized generator can be passed directly to `quantize()`: processor construction calls `len(calibration)` before preparation. Supply a sized input or the supported dataset abstraction.
+
+The empty-dataset guard also runs **after** `prepare_dataset_func` returns: if preparation filtered out every row — for example, all `input_ids` at or below `calibration_data_min_length` — construction raises `ValueError` naming that setting as the likely cause. Lower `calibration_data_min_length` or provide longer calibration samples.
 
 `calibration=None` is not equivalent to passing an explicitly empty dataset. The base processor initializes missing calibration as `[]` with zero batches, while several concrete `verify_calibration_dataset()` implementations test only for `None`. Do not rely on those checks to reject all missing/empty inputs before capture: provide usable calibration for activation-based methods and check actual captured coverage.
 
