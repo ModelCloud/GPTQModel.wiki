@@ -38,7 +38,7 @@
 
 This page describes the quantized linear implementations, packing boundaries, support declarations, and native extension sources in GPT-QModel. Use [Inference Backends](Inference-Backends) to choose a backend; use this reference to understand exactly which class executes a layer, what it stores, and why validation can reject a seemingly compatible checkpoint.
 
-The implementation baseline is commit [`eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa`](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa). Optional dependencies, installed Torch operators, target architecture, tensor qtype, and per-layer dimensions remain part of the executable contract. Declaration tables are not a promise that every declared combination works without runtime validation.
+The implementation baseline is commit [`72cde6dbce65f5e22701cf7175f7cd00416fec12`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12). Optional dependencies, installed Torch operators, target architecture, tensor qtype, and per-layer dimensions remain part of the executable contract. Declaration tables are not a promise that every declared combination works without runtime validation.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -84,6 +84,8 @@ Native AWQ/QQQ device metadata also does not establish that CUDA/PTX extension s
 
 | BACKEND | Class and qlinear source | Checkpoint / runtime packing relationship | Declared device families |
 | --- | --- | --- | --- |
+| `ALLSPARK` | `AllSparkLinear`<br>`allspark.py` | GPTQ/GPTQ_V2 W8 → device-specific W8A16 packed layout | `CUDA`, `ROCM` |
+| `ALLSPARK` | `AllSparkAwqLinear`<br>`allspark_awq.py` | AWQ GEMM W8 → device-specific W8A16 packed layout with zeros | `CUDA`, `ROCM` |
 | `GPTQ_BITBLAS` | `BitblasLinear`<br>`bitblas.py` | GPTQ/BitBLAS → BitBLAS transformed weight/scales/zeros | `CUDA` |
 | `AWQ_BITBLAS` | `AWQBitBlasKernel`<br>`bitblas_awq.py` | AWQ GEMM/BitBLAS → BitBLAS transformed weight/scales/zeros | `CUDA` |
 | `BITSANDBYTES` | `BitsAndBytesLinear`<br>`bitsandbytes.py` | bitsandbytes codes plus QuantState / INT8 state | `CPU`, `CUDA` |
@@ -99,10 +101,10 @@ Native AWQ/QQQ device metadata also does not establish that CUDA/PTX extension s
 | `GGUF_CPP_CPU` | `GGUFCppKernel`<br>`gguf_cpp.py` | Native GGUF block bytes; ggml bridge plans | `CPU` |
 | `GGUF_CPP_CUDA` | `GGUFCudaKernel`<br>`gguf_cpp.py` | Native GGUF block bytes; ggml bridge plans | `CUDA` |
 | `GGUF_TRITON` | `GGUFTritonKernel`<br>`gguf_triton.py` | Native GGUF block bytes and qtype | `CUDA` |
-| `GPTQ_MACHETE` | `MacheteLinear`<br>`machete.py` | GPTQ → Machete prepacked B | `CUDA` |
-| `AWQ_MACHETE` | `AwqMacheteLinear`<br>`machete_awq.py` | AWQ/Marlin → Machete prepacked B | `CUDA` |
-| `GPTQ_MARLIN` | `MarlinLinear`<br>`marlin.py` | GPTQ → Marlin tiles; permuted scales and activation-order metadata | `CUDA` |
-| `AWQ_MARLIN` | `AwqMarlinLinear`<br>`marlin_awq.py` | AWQ/Marlin → Marlin tiles; scale/zero permutations | `CUDA` |
+| `MACHETE` | `MacheteLinear`<br>`machete.py` | GPTQ → Machete prepacked B | `CUDA` |
+| `MACHETE` | `AwqMacheteLinear`<br>`machete_awq.py` | AWQ/Marlin → Machete prepacked B | `CUDA` |
+| `MARLIN` | `MarlinLinear`<br>`marlin.py` | GPTQ → Marlin tiles; permuted scales and activation-order metadata | `CUDA` |
+| `MARLIN` | `AwqMarlinLinear`<br>`marlin_awq.py` | AWQ/Marlin → Marlin tiles; scale/zero permutations | `CUDA` |
 | `MLX` | `AWQBitBLASMlxQuantLinear`<br>`mlx.py` | Torch checkpoint holder → method-specific MLX quantized module | `MPS` |
 | `MLX` | `AWQMarlinMlxQuantLinear`<br>`mlx.py` | Torch checkpoint holder → method-specific MLX quantized module | `MPS` |
 | `MLX` | `AwqGemvFastMlxQuantLinear`<br>`mlx.py` | Torch checkpoint holder → method-specific MLX quantized module | `MPS` |
@@ -121,8 +123,8 @@ Native AWQ/QQQ device metadata also does not establish that CUDA/PTX extension s
 | `PAROQUANT_TRITON` | `ParoQuantTritonLinear`<br>`paroquant_triton.py` | ParoQuant packed affine weights plus rotation metadata | `CUDA`, `ROCM` |
 | `QQQ` | `QQQLinear`<br>`qqq.py` | QQQ packed B plus group/channel scales | `CUDA` |
 | `QQQ_TORCH` | `QQQTorchLinear`<br>`qqq.py` | QQQ packed B plus group/channel scales | `ALL` |
-| `AWQ_SWORDFISH` | `AwqSwordfishLinear`<br>`swordfish.py` | GPTQ or AWQ → Swordfish prepacked B | `CUDA` |
-| `GPTQ_SWORDFISH` | `SwordfishLinear`<br>`swordfish.py` | GPTQ or AWQ → Swordfish prepacked B | `CUDA` |
+| `SWORDFISH` | `AwqSwordfishLinear`<br>`swordfish.py` | GPTQ or AWQ → Swordfish prepacked B | `CUDA` |
+| `SWORDFISH` | `SwordfishLinear`<br>`swordfish.py` | GPTQ or AWQ → Swordfish prepacked B | `CUDA` |
 | `GPTQ_TORCH` | `TorchLinear`<br>`torch.py` | GPTQ continuous or GPTQ_P planar words | `ALL` |
 | `GPTQ_TORCH` | `TorchQuantEmbeddings`<br>`torch.py` | GPTQ continuous or GPTQ_P planar words | `ALL` |
 | `GPTQ_TORCH_ATEN` | `TorchAtenLinear`<br>`torch_aten_kernel.py` | GPTQ → CPU ATen int4pack + affine scale/zero offsets | `CPU` |
@@ -154,6 +156,8 @@ This table transcribes class declarations, resolving inherited constants where a
 
 | Class | Format: AUTO priority | Bits | Group sizes | desc_act | sym | Training |
 | --- | --- | --- | --- | --- | --- | --- |
+| `AllSparkLinear` | `GPTQ`: 0, `GPTQ_V2`: 0 | `8` | `-1` | `False` | `True` | `False` |
+| `AllSparkAwqLinear` | `GEMM`: 0 | `8` | `-1` | `True`, `False` | `True`, `False` | `False` |
 | `BitblasLinear` | `BITBLAS`: 30, `GPTQ`: 30, `GPTQ_V2`: 30 | `2`, `4`, `8` | `-1`, `32`, `64`, `128` | `False` | `False`, `True` | `False` |
 | `AWQBitBlasKernel` | `GEMM`: 0, `BITBLAS`: 30 | `4` | `-1`, `32`, `64`, `128` | `False`, `True` | `False`, `True` | `False` |
 | `BitsAndBytesLinear` | `BITSANDBYTES`: 40 | `4`, `8` | — | — | — | `False` |
@@ -214,10 +218,14 @@ The base implementation also validates platform, activation dtype, packing dtype
 
 ### Operand dtypes, dimension declarations, and sharding
 
+AllSpark's GPTQ and AWQ classes both declare FP16/BF16 activations, int32 packing, K and N divisible by 16, no automatic padding, no sharding, and no adapters. GPTQ declares Linux/Windows; AWQ declares Linux. Both have priority zero (explicit selection only); `AllSparkLinear.SUPPORTS_RAW_PACKING=False` distinguishes loading/repacking from raw quantization. CUDA requires capability 8.0–12.0 inclusive; ROCm uses a separate HIP extension restricted to gfx1200/gfx1201. Its packed layout pads N to 128, unlike CUDA's N32K16 order, so the runtime layouts are not interchangeable. Select `BACKEND.ALLSPARK`; method/format choose the class. See [Inference Backends](Inference-Backends) for the full contract.
+
 The following are **declarations**, including inherited values. A dash means no concrete declaration was found for that field, not unrestricted support. Automatic padding and specialized post-initialization can impose further constraints or adapt the checkpoint dimensions. Private Torch operations can have a narrower actual compute dtype than the supported interface, as documented in the family sections. A declared sharding flag does not override method-specific loader restrictions.
 
 | Class | Activation dtypes | Pack word dtypes | Input divisibility | Output divisibility | Auto padding | Sharded load |
 | --- | --- | --- | --- | --- | --- | --- |
+| `AllSparkLinear` | `float16`, `bfloat16` | `int32` | `16` | `16` | `False` | `False` |
+| `AllSparkAwqLinear` | `float16`, `bfloat16` | `int32` | `16` | `16` | `False` | `False` |
 | `BitblasLinear` | `float16`, `bfloat16` | `int32` | `16` | `16` | `False` | `True` |
 | `AWQBitBlasKernel` | `float16`, `bfloat16` | `int32` | `16` | `16` | `False` | `True` |
 | `BitsAndBytesLinear` | `float16`, `bfloat16`, `float32` | `int8`, `int16`, `int32`, `int64` | `1` | `1` | `False` | `True` |
@@ -466,7 +474,7 @@ The model loader imposes additional native Q1_0/Q2_0 restrictions described in [
 
 NVFP4 boundary scales must be finite positive FP32 values and match the exact expected producer key set. Runtime copies use INT32 bit buffers to survive model dtype conversion without rounding the FP32 calibration scalar. Replay, producer calibration, and runtime installation must use the same mixed-precision policy. The Llama helpers are model-structure-specific, not universal hooks for arbitrary architectures.
 
-**Current storage-policy limitation:** both implementations expand centered INT4 codes into a full-layer E4M3 `_weight_e4m3` buffer in `post_init()` and retain it across forwards. NVFP4 additionally retains its two packed FP4 weight planes in `_weight_both`. Marking these buffers `persistent=False` excludes them from the state dict; it does not release their runtime storage. The retained INT4-to-E4M3 expansion violates the repository's no-expanded-weight-cache rule, so these paths must not be described as passing the persistent-storage acceptance gate. Account for all retained operands rather than estimating resident memory from checkpoint INT4 bytes alone.
+**Weight-storage lifetime:** `W4AFP8Linear` and NVFP4's mixed FP8 attention lane materialize E4M3 weights per forward through `fp8_weight_operand()`; neither retains an expanded `_weight_e4m3` plane. NVFP4 retains its two packed E2M1 planes in `_weight_both` (together 1 byte per logical weight) and `_unit_weight_scales`, in addition to native GPTQ checkpoint buffers. Its native-weight token check requires `post_init()` rebuilding after observable changes rather than accepting stale packed planes. `persistent=False` excludes those packed buffers from the state dict, not runtime memory. Account for retained packed operands and temporary expanded scratch rather than estimating resident memory from checkpoint INT4 bytes alone.
 
 ## AWQ native and portable families
 
@@ -591,6 +599,8 @@ See [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree), [Loo
 | `marlin/` | GPTQ/AWQ repack kernels; FP16/BF16 GEMM sources and Torch bindings; shared kernel/core code. |
 | `machete/` | CUTLASS Machete core and PyTorch CUDA interface; generation/build driven by `utils/machete.py`. |
 | `swordfish/` | Prepacked Blackwell implementation, bindings, core, and stable-libtorch support. |
+| `allspark/` | CUDA W8A16 fused GEMM and N32K16 repacking, loaded by `utils/allspark.py`. |
+| `allspark_hip/` | RDNA4 gfx1200/gfx1201 W8A16 WMMA GEMM and distinct HIP repacking, loaded by `utils/allspark_hip.py`. |
 | `exllamav2/` | Native GPTQ/AWQ matrix creation, GEMM bindings, CUDA/CPU support code. |
 | `exllamav3/` | EXL3 bindings, Hadamard, GEMM, trellis/quantization native implementation. |
 | `awq/` | AWQ Torch bindings, GEMM/GEMV/fast quantization kernel sources. |
@@ -638,29 +648,29 @@ Architecture-specific source compilation requires an appropriate Torch build, co
 
 ## Source files
 
-- [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/pyproject.toml)
-- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/models/loader.py)
-- [`gptqmodel/nn_modules/qlinear`](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/nn_modules/qlinear)
-- [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/nn_modules/qlinear/__init__.py)
-- [`gptqmodel/nn_modules/qlinear/_runtime_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
-- [`gptqmodel/nn_modules/triton_utils`](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/nn_modules/triton_utils)
-- [`gptqmodel/nn_modules/exllamav3.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/nn_modules/exllamav3.py)
-- [`gptqmodel/nn_modules/exllamav3_torch.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/nn_modules/exllamav3_torch.py)
-- [`gptqmodel/nn_modules/hooked_linear.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/nn_modules/hooked_linear.py)
-- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/importer.py)
-- [`gptqmodel/utils/packing.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/packing.py)
-- [`gptqmodel/utils/planar_packing.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/planar_packing.py)
-- [`gptqmodel/utils/marlin.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/marlin.py)
-- [`gptqmodel/utils/marlin_scratch.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/marlin_scratch.py)
-- [`gptqmodel/utils/machete.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/machete.py)
-- [`gptqmodel/utils/swordfish.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/swordfish.py)
-- [`gptqmodel/utils/bitblas.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/bitblas.py)
-- [`gptqmodel/utils/rocm.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/rocm.py)
-- [`gptqmodel/nn_modules/qlinear/bitblas_target_detector.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/nn_modules/qlinear/bitblas_target_detector.py)
-- [`gptqmodel_ext`](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel_ext)
-- [`docs/marlin_scratch.md`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/docs/marlin_scratch.md)
-- [`docs/torch_fused_int4_transformations.md`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/docs/torch_fused_int4_transformations.md)
-- [`docs/rocm-quant-blas-backend.md`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/docs/rocm-quant-blas-backend.md)
+- [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/pyproject.toml)
+- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/models/loader.py)
+- [`gptqmodel/nn_modules/qlinear`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/nn_modules/qlinear)
+- [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/nn_modules/qlinear/__init__.py)
+- [`gptqmodel/nn_modules/qlinear/_runtime_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
+- [`gptqmodel/nn_modules/triton_utils`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/nn_modules/triton_utils)
+- [`gptqmodel/nn_modules/exllamav3.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/nn_modules/exllamav3.py)
+- [`gptqmodel/nn_modules/exllamav3_torch.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/nn_modules/exllamav3_torch.py)
+- [`gptqmodel/nn_modules/hooked_linear.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/nn_modules/hooked_linear.py)
+- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/utils/importer.py)
+- [`gptqmodel/utils/packing.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/utils/packing.py)
+- [`gptqmodel/utils/planar_packing.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/utils/planar_packing.py)
+- [`gptqmodel/utils/marlin.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/utils/marlin.py)
+- [`gptqmodel/utils/marlin_scratch.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/utils/marlin_scratch.py)
+- [`gptqmodel/utils/machete.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/utils/machete.py)
+- [`gptqmodel/utils/swordfish.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/utils/swordfish.py)
+- [`gptqmodel/utils/bitblas.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/utils/bitblas.py)
+- [`gptqmodel/utils/rocm.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/utils/rocm.py)
+- [`gptqmodel/nn_modules/qlinear/bitblas_target_detector.py`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel/nn_modules/qlinear/bitblas_target_detector.py)
+- [`gptqmodel_ext`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12/gptqmodel_ext)
+- [`docs/marlin_scratch.md`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/docs/marlin_scratch.md)
+- [`docs/torch_fused_int4_transformations.md`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/docs/torch_fused_int4_transformations.md)
+- [`docs/rocm-quant-blas-backend.md`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/docs/rocm-quant-blas-backend.md)
 
 ## See also
 

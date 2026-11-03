@@ -34,13 +34,13 @@ Three choices must be kept separate:
 | --- | --- | --- |
 | Quantization method | `AWQConfig`, `METHOD.AWQ` (`"awq"`) | How calibration and weight quantization are performed. |
 | Checkpoint format | `FORMAT.GEMM`, `FORMAT.GEMV`, `FORMAT.GEMV_FAST`, `FORMAT.LLM_AWQ` | How integer weights, scales, and zero points are stored. |
-| Inference backend | For example, `BACKEND.AWQ_MARLIN`, `BACKEND.AWQ_GEMM_TRITON`, `BACKEND.AWQ_TORCH` | Which implementation consumes a compatible packed checkpoint. Selecting Marlin inference does not require quantizing into a Marlin checkpoint. |
+| Inference backend | For example, `BACKEND.MARLIN`, `BACKEND.AWQ_GEMM_TRITON`, `BACKEND.AWQ_TORCH` | Which implementation consumes a compatible packed checkpoint. Selecting Marlin inference does not require quantizing into a Marlin checkpoint. |
 
 Here, **weight-only** describes inference storage: activations remain floating point. It does not mean calibration-free quantization. `AWQConfig` requires calibration; an [RTN configuration](GPTQ#quantize-without-calibration-using-rtn) exporting an AWQ layout instead uses the separate weight-only lifecycle and does not run AWQ's activation-aware scale/clip search.
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `55a3daf3ec09ec924e3f9a2aa22102d93fd59e85`](https://github.com/ModelCloud/GPTQModel/tree/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
+This page describes the implementation at [source revision `72cde6dbce65f5e22701cf7175f7cd00416fec12`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -167,7 +167,7 @@ For an explicit compatible GEMM-format implementation:
 
 ```python
 # NVIDIA Ampere or newer, subject to all Marlin validation checks.
-model = GPTQModel.load("./llama-awq", backend=BACKEND.AWQ_MARLIN)
+model = GPTQModel.load("./llama-awq", backend=BACKEND.MARLIN)
 
 # Portable GEMM-format fallback; this can temporarily dequantize weights.
 model = GPTQModel.load("./llama-awq", backend=BACKEND.AWQ_TORCH)
@@ -518,12 +518,13 @@ The following table lists AWQ kernel modules' declared contracts. `-1` means one
 
 | Module / class | Canonical backend/string | Input formats | Bits; group sizes | Device/platform and declared dtype |
 | --- | --- | --- | --- | --- |
+| `allspark_awq.py` / `AllSparkAwqLinear` | `ALLSPARK` / `allspark` | GEMM | 8; `-1` | Explicit W8A16, Linux, FP16/BF16; CUDA capability 8.0–12.0 or ROCm gfx1200/gfx1201 only; K/N divisible by 16, int32 words, no shards/training/adapters. CUDA and HIP use different repacking layouts. |
 | `gemm_awq.py` / `AwqGEMMLinear` | `AWQ_GEMM` / `awq_gemm` | GEMM | 4; `-1,16,32,64,128` | CUDA; all platforms; FP16/BF16. Native CUDA extension required. |
 | `gemm_awq_triton.py` / `AwqGEMMTritonLinear` | `AWQ_GEMM_TRITON` / `awq_gemm_triton` | GEMM | 4; `-1,32,64,128` | CUDA/ROCm; Linux/Windows; FP16. Requires `K % 32 == 0`, `N % 8 == 0`. |
 | `gemv_awq.py` / `AwqGEMVLinear` | `AWQ_GEMV` / `awq_gemv` | GEMV | 4; `-1,64,128` | Declares CUDA/ROCm, all platforms; FP16. Requires `N % 64 == 0`; native runtime caveat below. |
 | `gemv_fast_awq.py` / `AwqGEMVFastLinear`, `LLMAwqLinear` | `AWQ_GEMV_FAST` / `awq_gemv_fast` | GEMV_FAST; LLM_AWQ through subclass | 4; `-1,16,32,64,128` | Declares CUDA/ROCm, all platforms; FP16; INT16 qweight. Native runtime and packer-shape caveats below. |
-| `marlin_awq.py` / `AwqMarlinLinear` | `AWQ_MARLIN` / `awq_marlin` | GEMM, MARLIN | 4 or 8; `-1,32,64,128` | NVIDIA CUDA, Linux, compute capability >= 8.0; FP16/BF16. Not ROCm. |
-| `machete_awq.py` / `AwqMacheteLinear` | `AWQ_MACHETE` / `awq_machete` | GEMM, MARLIN at class level | 4 or 8; `-1,32,64,128` | CUDA, Linux, Hopper SM90 only; FP16/BF16; `K % 64 == 0`, `N % 128 == 0`; `desc_act=False`. |
+| `marlin_awq.py` / `AwqMarlinLinear` | `MARLIN` / `marlin` | GEMM, MARLIN | 4 or 8; `-1,32,64,128` | NVIDIA CUDA, Linux, compute capability >= 8.0; FP16/BF16. Not ROCm. |
+| `machete_awq.py` / `AwqMacheteLinear` | `MACHETE` / `machete` | GEMM, MARLIN at class level | 4 or 8; `-1,32,64,128` | CUDA, Linux, Hopper SM90 only; FP16/BF16; `K % 64 == 0`, `N % 128 == 0`; `desc_act=False`. |
 | `bitblas_awq.py` / `AWQBitBlasKernel` (`AwqBitBLASLinear` alias) | `AWQ_BITBLAS` / `awq_bitblas` | GEMM, BITBLAS | 4; `-1,32,64,128` | CUDA, Linux/Windows; FP16/BF16; `K` and `N` divisible by 16. |
 | `torch_awq.py` / `AwqTorchLinear` | `AWQ_TORCH` / `awq_torch` | GEMM | 2–8; `-1,16,32,64,128` | All device/platform families; FP16/BF16; `N % 8 == 0`. Torch operation support on the device still matters. |
 | `torch_fused_awq.py` / `TorchFusedAwqLinear` | `AWQ_TORCH_FUSED` / `awq_torch_fused` | GEMM | 4; `-1,16,32,64,128` | CPU/XPU, all platforms; FP32/FP16/BF16 inherited contract, with fused-op dtype/device restrictions. |
@@ -534,7 +535,7 @@ The following table lists AWQ kernel modules' declared contracts. `-1` means one
 
 The file list is not the entire registry: `exllamav2_awq.py` also supplies `AwqExllamaV2Linear` (`AWQ_EXLLAMA_V2` / `awq_exllama_v2`) for 4-bit GEMM with groups `-1,32,64,128`, CUDA on Linux/Windows, `K/N` divisible by 32, and FP16/BF16 interface dtypes. It unpacks/reorders/re-packs AWQ codes, converts scales/computation to FP16, and restores the input dtype at output. Group 16 is deliberately disabled; ROCm is not declared supported. It requires ExLlamaV2 runtime initialization and scratch space.
 
-`swordfish.py` additionally defines `AwqSwordfishLinear` under `AWQ_SWORDFISH` / `awq_swordfish`, with its own validation/repacking policy. Consult [Kernel backends reference](Kernel-Backends-Reference) for that implementation and the complete registry, rather than assuming all AWQ backend names are aliases for native GEMM.
+`swordfish.py` additionally defines `AwqSwordfishLinear` under `SWORDFISH` / `swordfish`, with its own validation/repacking policy. Consult [Kernel backends reference](Kernel-Backends-Reference) for that implementation and the complete registry, rather than assuming all AWQ backend names are aliases for native GEMM.
 
 ### Native GEMM
 
@@ -589,7 +590,7 @@ GEMV_FAST uses the decode kernel only for rank-3 input with `batch_size < 8` and
 
 Marlin loads AWQ affine integer codes and repacks/permutates weights, scales, zero points, and bias into its runtime layout. AWQ uses empty activation-order indices. Workspace and indexing buffers are runtime-only and must be initialized before forward. NVIDIA compute capability >= 8.0 is checked on the target device, and ROCm is rejected.
 
-Explicit `AWQ_MARLIN` can enable runtime tile padding for supported 4-bit tail shapes. Auto selection deliberately leaves tile-misaligned shapes to another backend. Output width must still be divisible by `32 // bits`; padding cannot repair a partially packed integer word. Non-4-bit tile-misaligned shapes are rejected. Thus permissive generic divisibility metadata does not remove these checks.
+Explicit `MARLIN` can enable runtime tile padding for supported 4-bit tail shapes. Auto selection deliberately leaves tile-misaligned shapes to another backend. Output width must still be divisible by `32 // bits`; padding cannot repair a partially packed integer word. Non-4-bit tile-misaligned shapes are rejected. Thus permissive generic divisibility metadata does not remove these checks.
 
 Machete removes AWQ interleaving, packs/prepacks integer weights for its matrix product, and converts zero points to additive `-scale * zero` values. Its static runtime validator is **Hopper-only**, exactly compute capability `(9,0)`, not “Hopper or newer.” It also checks opt-in shared memory. Blackwell is not accepted by this validator. Machete and Marlin classes may advertise MARLIN compatibility, but the high-level loader restricts legacy MARLIN checkpoints to their matching Marlin route (or supported MLX transfer); class metadata alone does not override loader policy.
 
@@ -692,7 +693,7 @@ The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12).
 
 | Area | Key paths |
 | --- | --- |

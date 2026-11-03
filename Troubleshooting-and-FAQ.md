@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`ca52558053df6fd4cedf66b28b308fd0129b69fe`](https://github.com/ModelCloud/GPTQModel/tree/ca52558053df6fd4cedf66b28b308fd0129b69fe), which declares GPT-QModel `7.8.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`72cde6dbce65f5e22701cf7175f7cd00416fec12`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12), which declares GPT-QModel `7.8.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -342,7 +342,7 @@ Current `utils/marlin.py` checks NVIDIA CUDA rather than ROCm, and supports comp
 
 FP16 and BF16 are separate extensions and build roots. A successful FP16 build does not prove the BF16 library is available. **Compute capability 7.5 requires FP16; BF16 is rejected there.** GPTQ Marlin supports symmetric 4/8-bit weights with group sizes `-1`, `32`, `64`, `128`, subject to its other declarations and device/shape checks. Packed K/N dimensions must be divisible by `32 // bits`, and effective activation-order weights require aligned thread tiles; ordinary tile padding cannot repair those cases.
 
-`AUTO` and `AUTO_TRAINABLE` deliberately reject Marlin's tile-misaligned shapes so selection can try another backend. Explicit `GPTQ_MARLIN` can enable runtime tile padding for otherwise valid non-activation-ordered shapes. Padding does not waive packing divisibility, group boundaries, dtype, hardware, or other validation requirements. `desc_act=True` with a single group (`group_size=-1` or `group_size=in_features`) is treated as no effective activation ordering.
+`AUTO` and `AUTO_TRAINABLE` deliberately reject Marlin's tile-misaligned shapes so selection can try another backend. Explicit `MARLIN` can enable runtime tile padding for otherwise valid non-activation-ordered shapes. Padding does not waive packing divisibility, group boundaries, dtype, hardware, or other validation requirements. `desc_act=True` with a single group (`group_size=-1` or `group_size=in_features`) is treated as no effective activation ordering.
 
 `GPTQMODEL_MARLIN_USE_FP32` defaults to true for the GPTQ Marlin class. Disabling it changes reduction precision; first reproduce with the default before attributing numerical differences to weight quantization.
 
@@ -385,7 +385,7 @@ The following is a focused compatibility reference from class declarations, **no
 
 | GPTQ backend | Bits | `group_size` | `desc_act` | `sym` | Device / activation dtype |
 | --- | --- | --- | --- | --- | --- |
-| `GPTQ_MARLIN` | 4, 8 | -1, 32, 64, 128 | False, True | True only | NVIDIA CUDA; FP16/BF16, but FP16 only on capability 7.5; Linux and shape/capability checks. |
+| `MARLIN` | 4, 8 | -1, 32, 64, 128 | False, True | True only | NVIDIA CUDA; FP16/BF16, but FP16 only on capability 7.5; Linux and shape/capability checks. |
 | `GPTQ_EXLLAMAV2` | 4 | -1, 32, 64, 128 | False, True | False, True | CUDA; FP16/BF16. Source excludes ROCm because of accuracy issues. |
 | `GPTQ_TRITON` | 2, 4, 8 | -1, 16, 32, 64, 128, 256, 512, 1024 | False, True | False, True | CUDA; FP16/BF16. XPU is not declared supported by this class. |
 | `GPTQ_BITBLAS` | 2, 4, 8 | -1, 32, 64, 128 | False only | False, True | CUDA; FP16/BF16, with BitBLAS dependency/runtime checks. |
@@ -699,7 +699,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/ca52558053df6fd4cedf66b28b308fd0129b69fe/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/72cde6dbce65f5e22701cf7175f7cd00416fec12/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`

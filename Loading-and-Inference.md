@@ -28,7 +28,7 @@
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`c1976918`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`72cde6db`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -274,10 +274,12 @@ The public backend enum is `gptqmodel.utils.backend.BACKEND`, re-exported by `gp
 | `AUTO` | `auto` | Compatible native backend selection. |
 | `GPTQ_TORCH` | `gptq_torch` | Torch GPTQ implementation. |
 | `GPTQ_TRITON` | `gptq_triton` | Triton GPTQ implementation. |
-| `GPTQ_MARLIN` | `gptq_marlin` | Marlin GPTQ implementation. |
+| `MARLIN` | `marlin` | Shared Marlin backend; method/format select GPTQ or AWQ. |
+| `MACHETE` | `machete` | Shared Hopper backend; method/format select GPTQ or AWQ. |
+| `SWORDFISH` | `swordfish` | Shared Blackwell backend; method/format select GPTQ or AWQ. |
+| `ALLSPARK` | `allspark` | Explicit W8A16 GPTQ/AWQ backend for supported CUDA or RDNA4 devices. |
 | `GPTQ_BITBLAS` | `gptq_bitblas` | BitBLAS GPTQ implementation. |
 | `AWQ_TORCH` | `awq_torch` | Torch AWQ implementation. |
-| `AWQ_MARLIN` | `awq_marlin` | Marlin AWQ implementation. |
 | `FP8_TORCH` | `fp8_torch` | Torch FP8 implementation. |
 | `GGUF_TORCH` | `gguf_torch` | Torch GGUF implementation. |
 | `GGUF_TRITON` | `gguf_triton` | Triton GGUF implementation. |

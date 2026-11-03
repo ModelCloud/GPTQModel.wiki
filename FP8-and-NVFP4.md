@@ -36,7 +36,7 @@ GPT-QModel has several distinct floating-point quantization paths. They differ i
 
 The W4A paths do **not** save FP8 or FP4 weight checkpoints. They execute native GPTQ INT4 weights through floating tensor-core operands at runtime. Conversely, `FP8Config` is not a switch for the GPTQ W4A activation stream.
 
-This page describes [source revision eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
+This page describes [source revision 72cde6dbce65f5e22701cf7175f7cd00416fec12](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -632,11 +632,11 @@ low = centered - 4.0 * high
 centered = low + 4.0 * high
 ```
 
-The two planes are E2M1-encoded and packed along K, concatenated into `_weight_both`, and multiplied with unit E4M3 weight scales. A separate `_weight_e4m3` operand supports mixed FP8 attention over those same INT4 weights. These are runtime staging buffers, marked non-persistent; the saved weights remain native GPTQ INT4. **Do not equate the 4-bit checkpoint size with resident runtime memory:** the inspected implementation keeps these staged operands in addition to GPTQ buffers. They are not an additional serialized weight format.
+The two planes are E2M1-encoded and packed along K, concatenated into `_weight_both`, and multiplied with unit E4M3 weight scales in `_unit_weight_scales`. These packed alternate operands may remain resident, marked non-persistent; the saved weights remain native GPTQ INT4. Mixed FP8 attention now uses the inherited `fp8_weight_operand()` per forward rather than retaining an expanded `_weight_e4m3` plane. **Do not equate the 4-bit checkpoint size with resident runtime memory:** the two packed E2M1 planes together occupy 1 byte per logical weight, in addition to native GPTQ buffers, scales, and per-call scratch. They are not an additional serialized weight format.
 
 `W4ANVFP4Linear.post_init()` skips `W4AFP8Linear.post_init()` because it stages its own operand caches, so it runs the shared `_check_native_weight_layout()` itself — rejecting a `desc_act` group map or a non-symmetric zero point before `_centered_int4_codes` decodes — after first calling `_invalidate_weight_cache()`. A failed re-`post_init()` therefore leaves `forward()` unusable instead of serving operands staged from a layout that no longer matches the weights.
 
-Here `persistent=False` only excludes the operands from `state_dict()`; it does not make them per-forward temporaries. In this revision the NVFP4 staged operands — `_weight_both`, `_unit_weight_scales`, and the mixed-attention `_weight_e4m3` — remain resident between calls. (The W4AFP8 operand above is per-forward, so this retention applies to NVFP4 only.) This is an existing runtime-storage limitation, not compliance with the repository's packed-only persistent-weight rule. The two packed E2M1 planes are exact alternate operands, not a lossy replacement of the saved INT4 weights.
+Here `persistent=False` only excludes operands from `state_dict()`; it does not make them per-forward temporaries. Only `_weight_both` and `_unit_weight_scales` are retained as packed weight operands. NVFP4 checks the native-weight layout token before both its NVFP4 and mixed FP8 paths; observable mutation/replacement since initialization raises an error requiring `post_init()` to rebuild those packed planes rather than silently using stale weights. Inference-mode tensors still require explicit invalidation after unobservable mutation. The two packed E2M1 planes are exact alternate operands, not a lossy replacement of the saved INT4 weights.
 
 `activation_global_scale_bits` stores the FP32 calibration scalar as exact INT32 bits so generic model-dtype casting cannot change it. The property `activation_global_scale` views those bits as FP32. Post-initialization requires it to be positive and finite. Device/dtype application preserves staged hardware operand bytes rather than casting FP8/FP4 codes into the model precision; packing/loading invalidate staging and require appropriate `post_init()` rebuilding.
 

@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.8.0**, verified against source revision [`ca52558053df6fd4cedf66b28b308fd0129b69fe`](https://github.com/ModelCloud/GPTQModel/tree/ca52558053df6fd4cedf66b28b308fd0129b69fe). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.8.0**, verified against source revision [`72cde6dbce65f5e22701cf7175f7cd00416fec12`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -106,6 +106,10 @@ Install the Torch distribution appropriate to your driver, accelerator, OS, and 
 
 On ROCm, PyTorch uses the `torch.cuda` API and device names such as `cuda:0`; inspect `torch.version.hip` to distinguish a HIP build from NVIDIA CUDA. **AMD support requires ROCm >= 10.1** (`MIN_ROCM_VERSION` in `gptqmodel/utils/rocm.py`, checked through `torch.version.rocm`); older releases are unsupported, and `import gptqmodel` or model loading logs a `warn_unsupported_rocm()` upgrade warning rather than hard-failing. ROCm 10.1 ships HIP 7.16, so `torch.version.hip` is the HIP runtime version, not the ROCm release. ROCm pip SDK installations exposing `_rocm_sdk_core` as `ROCM_HOME` need the matching `rocm-sdk-devel` package and `rocm-sdk init` before JIT builds, as documented in the README. `gptqmodel/utils/arch.py` classifies `gcnArchName` values per device (`cdna4`/`rdna4`/`rdna3`/`other`); never classify AMD hardware with `torch.cuda.get_device_capability()`, which returns an unrelated numeric pair on ROCm.
 
+ROCm JIT builds keep HIP/Torch include discovery separate from NVIDIA wheel headers. NVIDIA Python-wheel headers are not appended to `hipcc` include paths even when NVIDIA packages are installed: mixing their `vector_types.h`/`cuda_runtime.h` with HIP headers causes conflicting vector-type aliases. Do not work around a HIP build error by adding CUDA wheel headers.
+
+AllSpark adds an explicit W8A16 route for NVIDIA compute capability 8.0–12.0 and ROCm **gfx1200/gfx1201**. This does not extend support to every RDNA4 GPU; see the per-channel, layout, and shape constraints in [Inference Backends](Inference-Backends).
+
 The experimental W4A FP8 stream requires Linux CUDA SM89+ and Triton with the Gluon `mma_v2` FP8 GEMM (the API first appears in Triton 3.6.0); activation packing runs on older Triton builds, but the GEMM launch raises a named error. The NVFP4 stream documents the GB10/SM121 path; its validator requires compute capability >=12.1 and native Torch FP4/block-scaled GEMM APIs, and its plain-`tl.jit` packer does not need Gluon. These are **not** the requirements for ordinary GPTQ W4A16. See [FP8 and NVFP4](FP8-and-NVFP4).
 
 ## Install GPT-QModel
@@ -155,7 +159,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach ca52558053df6fd4cedf66b28b308fd0129b69fe
+git checkout --detach 72cde6dbce65f5e22701cf7175f7cd00416fec12
 python -m pip install -v .
 ```
 
@@ -223,6 +227,7 @@ Run only the commands relevant to the chosen environment. The Python markers mat
 | ExLlama V2 | Bundled source integration plus C++/CUDA build prerequisites and Ninja | There is no `exllama` or `exllamav2` extra in this `pyproject.toml`. The integration uses first-use `torch.ops` JIT builds. Its GPTQ/AWQ kernel declarations exclude ROCm despite HIP-related build code. |
 | ExLlama V3 / EXL3 | Bundled integration, compatible CUDA/HIP toolchain, and Python `pydantic` used by its utility code | There is no `exl3` extra in this revision. EXL3 quantization uses the ExLlama V3 integration; `EXL3_TORCH` is an inference alternative, not the EXL3 quantizer. |
 | Marlin | NVIDIA CUDA: GPTQ requires compute capability >=7.5 (FP16 only on 7.5); AWQ requires >=8.0. Matching headers/libraries, a local `nvcc`, C++ compiler, Ninja | CUDA runtime wheels alone do not provide the entire compiler toolchain; ROCm is explicitly rejected |
+| AllSpark | Bundled CUDA or RDNA4 HIP sources plus the matching compiler/toolkit, C++ compiler, and Ninja | Explicit `BACKEND.ALLSPARK`; no separate extra. GPTQ/GPTQ_V2 or AWQ GEMM, 8-bit per-channel only; no AUTO promotion. CUDA and HIP repacking layouts differ. |
 | vLLM | `gptqmodel[vllm]` in an engine-aligned environment | Engine support for a method/layout is independent of native GPT-QModel support |
 | SGLang | `gptqmodel[sglang]` in an engine-aligned environment | Same dependency-isolation and format-compatibility considerations |
 | MLX | `gptqmodel[mlx]` on Apple Silicon with Metal available | Converted/native MLX runtime, not a CUDA backend |
@@ -673,7 +678,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/ca52558053df6fd4cedf66b28b308fd0129b69fe):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.

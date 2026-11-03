@@ -11,6 +11,7 @@
 - [Concepts: three independent contracts](#concepts-three-independent-contracts)
 - [Every FORMAT value](#every-format-value)
 - [Tensor layouts in detail](#tensor-layouts-in-detail)
+- [Numerical boundaries during packing](#numerical-boundaries-during-packing)
 - [Backend compatibility](#backend-compatibility)
 - [Quantization config files and field aliases](#quantization-config-files-and-field-aliases)
 - [Hugging Face, Optimum and AutoGPTQ interoperability](#hugging-face-optimum-and-autogptq-interoperability)
@@ -30,7 +31,7 @@ A quantized checkpoint is a **tensor layout plus a configuration contract**, not
 
 Here, **checkpoint** means a saved model artifact for loading or distribution. `model.save()` does not create the interrupted-quantization resume state managed by `CheckpointConfig`; see [Quantization Lifecycle](Quantization-Lifecycle) for that separate contract.
 
-This page describes revision `c1976918cfe3703fbcf6d1ce2440a82b26394375`. The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
+This page describes revision `72cde6dbce65f5e22701cf7175f7cd00416fec12`. The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -56,7 +57,7 @@ This page describes revision `c1976918cfe3703fbcf6d1ce2440a82b26394375`. The bac
 | --- | --- | --- |
 | Quantization algorithm | `METHOD.GPTQ`, `METHOD.AWQ`, `METHOD.PARO` | How codes, scales, and auxiliary state are obtained. |
 | Checkpoint layout | `FORMAT.GPTQ`, `FORMAT.GPTQ_P`, `FORMAT.GEMM` | How those codes and auxiliary tensors are serialized. |
-| Inference backend | `BACKEND.GPTQ_MARLIN`, `BACKEND.MLX` | How a compatible checkpoint is executed, sometimes after a runtime repack. |
+| Inference backend | `BACKEND.MARLIN`, `BACKEND.MLX` | How a compatible checkpoint is executed, sometimes after a runtime repack. |
 
 Marlin inference can consume ordinary GPTQ weights; it does not require producing `format="marlin"`. A backend's private, post-initialization buffer ABI is not automatically a portable checkpoint format. Conversely, equal tensor names do not imply equal layouts: GPTQ and AWQ GEMM both use qweight/qzeros/scales but pack different axes and code orders.
 
@@ -150,7 +151,7 @@ LLM_AWQ uses this packing family but distinguishes the scaled-zero tensor naming
 
 The enum retains historical loading compatibility. The current GPTQ Marlin class allocates checkpoint-facing qweight, g_idx, scales and qzeros parameters, then `post_init()` repacks/reorders them for Marlin tiles, permutations and workspace. The AWQ counterpart starts from AWQ-facing data and uses its own conversion. Treat serialized family and post-init kernel ABI separately; dumping post-init buffers under an unchanged GPTQ/AWQ label is not portable checkpoint creation.
 
-The loader forces `FORMAT.MARLIN` to matching `GPTQ_MARLIN`/`AWQ_MARLIN` when AUTO is used; other explicit CUDA backends are rejected. MLX is a separate allowed transcode path. New `quantize()` calls reject MARLIN format entirely and instruct callers to use GPTQ layout with Marlin inference.
+The loader forces `FORMAT.MARLIN` to `BACKEND.MARLIN` when AUTO is used; method/format select the GPTQ or AWQ sub-kernel. Other explicit CUDA backends are rejected. MLX is a separate allowed transcode path. New `quantize()` calls reject MARLIN format entirely and instruct callers to use GPTQ layout with Marlin inference.
 
 NVIDIA requirements differ by method in this revision: GPTQ Marlin supports compute capability >=7.5, with **FP16 only on 7.5**; AWQ Marlin requires >=8.0. Both CUDA paths reject ROCm. Other shape/group/alignment limits still apply, including restrictions for activation ordering and padded tiles.
 
@@ -225,6 +226,16 @@ The internal runtime can install Prism Q1_0_g128 compatibility for Transformers 
 
 ParoQuant builds on AWQ GEMM-like scalar packing but additionally saves `theta`, `pairs`, and `channel_scales` for its learned rotations and per-channel scaling. `krot` defines rotation stages. Its native/Triton/MLX consumers apply this auxiliary state; treating qweight/qzeros/scales alone as a normal AWQ artifact drops part of the computation. The format is fixed to paroquant, and the algorithm enum member is METHOD.PARO. See [ParoQuant](ParoQuant).
 
+## Numerical boundaries during packing
+
+Packing is not just integer bit manipulation: affine weight/scale/zero arithmetic can overflow in FP16 before a representable code is produced. Current GPTQ/AWQ packers widen relevant intermediates to FP32 and saturate rounded codes to their legal range before packing. QQQ channelwise INT4 saturates to **[-8, 7]**, distinct from grouped biased unsigned codes. Its channel-scale division also runs in FP32 to avoid losing small scales to FP16 underflow. These are numerical fixes, not new format tokens or configuration options.
+
+BitBLAS GPTQ zero-point unpacking uses the actual `(1 << bits) - 1` mask for **2/4/8-bit** fields and a wider integer temporary for 8-bit values above 127. Repacking bounds v1-corrected zero codes before compression so a negative offset cannot sign-extend into neighboring fields. The checkpoint's v1/v2 zero-point convention still matters; do not relabel its format to avoid conversion.
+
+Backends that store floating affine offsets use `utils/packing_math.py::scaled_zero_offset()` to form `-scale * zero` in FP32 and then check the stored dtype. An offset that is non-finite in that dtype raises `ValueError` instead of silently writing infinity. Use a wider supported compute dtype or a backend that stores integer zeros; GEMV_FAST/LLM_AWQ offsets are fixed FP16, so changing only the caller's dtype does not widen that layout.
+
+For tiny FP8 weights, Torch and native MLX inverse scales are capped at finite FP32 maximum to prevent overflow and `0 * inf`. GGUF MXFP4 export clamps E8M0 scale exponents to **0–254** rather than wrapping negative exponents or emitting reserved code 255; the native MLX path also handles subnormal comparisons explicitly. Previously packed tensors are not repaired by these encoder fixes; use the corrected pack/export path to regenerate affected artifacts.
+
 ## Backend compatibility
 
 Support is discovered from each kernel's `SUPPORTS_METHODS`, `SUPPORTS_FORMATS` and `SUPPORTS_BACKENDS`, then validated for bits, group size, dtype, shape, device, dependencies, sharding and dynamic overrides. AUTO uses declared priority, not a fresh benchmark. EXL3 uses a separate path. The following source-declaration inventory is included to make family/layout differences explicit; an entry is not a promise that validation succeeds for every member of the family.
@@ -233,6 +244,8 @@ In the table, backend/method/format names are enum member names. `ALL` means `DE
 
 | Backend(s) | Method | Accepted format(s) | Bits | Declared device(s) | Source file |
 | --- | --- | --- | --- | --- | --- |
+| ALLSPARK | GPTQ | GPTQ, GPTQ_V2 | 8 | CUDA, ROCM | allspark.py |
+| ALLSPARK | AWQ | GEMM | 8 | CUDA, ROCM | allspark_awq.py |
 | GPTQ_TORCH | GPTQ | GPTQ, GPTQ_V2, GPTQ_P | 2–8 | ALL | torch.py |
 | GPTQ_TORCH_ATEN | GPTQ | GPTQ, GPTQ_V2 | 4 | CPU | torch_aten_kernel.py |
 | GPTQ_TORCH_CPU_AVX512 | GPTQ | GPTQ, GPTQ_V2 | 4 | CPU | torch_cpu_avx512.py |
@@ -240,9 +253,9 @@ In the table, backend/method/format names are enum member names. `ALL` means `DE
 | GPTQ_TORCH_INT8 | GPTQ | GPTQ, GPTQ_V2 | 8 | CPU | torch_int8.py |
 | GPTQ_TRITON | GPTQ | GPTQ, GPTQ_V2 | 2,4,8 | CUDA | tritonv2.py |
 | GPTQ_EXLLAMA_V2 | GPTQ | GPTQ, GPTQ_V2 | 4 | CUDA | exllamav2.py |
-| GPTQ_MARLIN | GPTQ | GPTQ, GPTQ_V2, MARLIN | 4,8 | CUDA | marlin.py |
-| GPTQ_MACHETE | GPTQ | GPTQ | 4,8 | CUDA | machete.py |
-| GPTQ_SWORDFISH | GPTQ | GPTQ | 4,8 | CUDA | swordfish.py |
+| MARLIN | GPTQ | GPTQ, GPTQ_V2, MARLIN | 4,8 | CUDA | marlin.py |
+| MACHETE | GPTQ | GPTQ | 4,8 | CUDA | machete.py |
+| SWORDFISH | GPTQ | GPTQ | 4,8 | CUDA | swordfish.py |
 | GPTQ_BITBLAS | GPTQ | BITBLAS, GPTQ, GPTQ_V2 | 2,4,8 | CUDA | bitblas.py (BITBLAS_SUPPORTED_BITS) |
 | GPTQ_W4AFP8 | GPTQ | GPTQ, GPTQ_V2 | 4 | CUDA | w4a_floatx.py |
 | GPTQ_W4A_NVFP4 | GPTQ | GPTQ, GPTQ_V2 | 4 | CUDA | w4a_nvfp4.py |
@@ -256,9 +269,9 @@ In the table, backend/method/format names are enum member names. `ALL` means `DE
 | AWQ_GEMV | AWQ | GEMV | 4 | CUDA, ROCM | gemv_awq.py |
 | AWQ_GEMV_FAST | AWQ | GEMV_FAST, LLM_AWQ (separate LLMAwqLinear) | 4 | CUDA, ROCM | gemv_fast_awq.py |
 | AWQ_EXLLAMA_V2 | AWQ | GEMM | 4 | CUDA | exllamav2_awq.py |
-| AWQ_MARLIN | AWQ | GEMM, MARLIN | 4,8 | CUDA | marlin_awq.py |
-| AWQ_MACHETE | AWQ | GEMM, MARLIN | 4,8 | CUDA | machete_awq.py |
-| AWQ_SWORDFISH | AWQ | GEMM | 4 | CUDA | swordfish.py |
+| MARLIN | AWQ | GEMM, MARLIN | 4,8 | CUDA | marlin_awq.py |
+| MACHETE | AWQ | GEMM, MARLIN | 4,8 | CUDA | machete_awq.py |
+| SWORDFISH | AWQ | GEMM | 4 | CUDA | swordfish.py |
 | AWQ_BITBLAS | AWQ | GEMM, BITBLAS | 4 | CUDA | bitblas_awq.py |
 | QQQ | QQQ | QQQ | 4 | CUDA, ROCM | qqq.py |
 | QQQ_TORCH | QQQ | QQQ | 4 | ALL | qqq.py |
@@ -528,6 +541,9 @@ def save_quantized(
 8. Do not claim that changing bits or algorithm families is lossless conversion. Requantization changes approximation and may require a new calibration job.
 
 ## Source files
+
+- `gptqmodel/utils/packing_math.py`, `gptqmodel/nn_modules/qlinear/bitblas.py` — finite affine offsets and bit-width-correct zero-point handling.
+- `gptqmodel/quantization/mlx_fp8.py`, `gptqmodel/quantization/mlx_gguf.py` — native MLX floating-scale edge handling.
 
 * `gptqmodel/quantization/config.py` — FORMAT/METHOD, file constants, aliases, concrete export families and normalization.
 * `gptqmodel/quantization/__init__.py` — public exports.

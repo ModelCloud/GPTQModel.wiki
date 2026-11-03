@@ -23,7 +23,7 @@
 
 Quantization represents numerical values with a smaller set of possible values than the original floating-point representation. For an LLM, the most common starting point is to replace FP16/BF16 linear-layer weights with low-bit integer codes plus the metadata needed to reconstruct their approximate values. The model still performs the same language-modeling task; the numerical representation and the implementation of some operations change.
 
-This page separates general quantization concepts from GPT-QModel's configuration and runtime contracts. The implementation descriptions and defaults below refer to GPT-QModel **7.8.0**, checked against source revision [`ca52558053df6fd4cedf66b28b308fd0129b69fe`](https://github.com/ModelCloud/GPTQModel/tree/ca52558053df6fd4cedf66b28b308fd0129b69fe). Older checkpoints, older releases, and external inference engines can have different defaults or supported combinations.
+This page separates general quantization concepts from GPT-QModel's configuration and runtime contracts. The implementation descriptions and defaults below refer to GPT-QModel **7.8.0**, checked against source revision [`72cde6dbce65f5e22701cf7175f7cd00416fec12`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12). Older checkpoints, older releases, and external inference engines can have different defaults or supported combinations.
 
 Start with [Installation and Quickstart](Installation-and-Quickstart) for a complete runnable workflow, or [QuantizeConfig Reference](QuantizeConfig-Reference) for the complete configuration surface.
 
@@ -302,7 +302,7 @@ This example is a configuration illustration, not a replacement for the complete
 | --- | --- | --- |
 | Method | How are quantization parameters/codes chosen? | GPTQ, AWQ, QQQ, ParoQuant, VPTQ; RTN as a calibration-free lifecycle |
 | Format | How are the resulting codes and metadata serialized? | `gptq`, `gptq_v2`, `gptq_p`, AWQ `gemm`, `gguf`, `exl3` |
-| Backend | What implementation executes or packs the representation? | `gptq_torch`, `gptq_marlin`, `gptq_exllama_v2`, `awq_torch`, `vllm`, `mlx` |
+| Backend | What implementation executes or packs the representation? | `gptq_torch`, `marlin`, `gptq_exllama_v2`, `awq_torch`, `vllm`, `mlx` |
 
 The actual `METHOD` values are `gptq`, `gguf`, `fp8`, `bitsandbytes`, `qqq`, `awq`, `exl3`, `paroquant`, and `vptq`. There is **no `METHOD.RTN`**: `RTNConfig` selects the weight-only lifecycle and exports a compatible layout.
 
@@ -361,7 +361,7 @@ The Torch decoder reconstructs the equivalent of `scales[g_idx] * (codes - zeros
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/ca52558053df6fd4cedf66b28b308fd0129b69fe):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12):
 
 - `README.md` — platform matrix, method/format/backend overview, and precision examples.
 - `docs/quantization-guide.md` — weight/activation distinction and end-to-end recipe map.

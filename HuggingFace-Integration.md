@@ -29,7 +29,7 @@
 
 GPT-QModel integrates with the Hugging Face ecosystem at several distinct levels: model/configuration/tokenizer loading, Transformers and Optimum quantized-layer selection and packing, checkpoint serialization, PEFT adapter interoperability, and local replacements for optional Hub kernels. These layers should not be confused: a checkpoint being hosted on the Hub does not imply that every Transformers backend can execute its packing format.
 
-This page describes [source revision c1976918](https://github.com/ModelCloud/GPTQModel/tree/73cda7319d1d14ae857880bd54f0b06805de756b), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
+This page describes [source revision 72cde6db](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
 
 ```bash
 pip install 'gptqmodel[hf]' peft
@@ -64,6 +64,7 @@ Backend availability still depends on hardware and optional dependencies. Select
 | Hub facade | `gptqmodel/utils/hub.py` | Shared download, discovery, and repository helpers |
 | Alternative model host | `gptqmodel/utils/modelscope.py`, `models/loader.py`, `__init__.py` | Explicitly enabled ModelScope download and HF Hub patching |
 | Transformers GPTQ quantizer | `gptqmodel/__init__.py` | Compatibility around `GptqHfQuantizer` and registration of ParoQuant |
+| Native load bridge | `gptqmodel/utils/hf_load.py` | Manifest-driven per-module replacement and post-load initialization for Transformers/Optimum integrators |
 | Stable packing API | `gptqmodel/utils/packing.py`, `utils/importer.py`, `nn_modules/qlinear/__init__.py` | External kernel selection, feasibility, packing, repacking, and initialization |
 | Local Hub kernels | `gptqmodel/hf_kernels/` | Causal convolution and Mamba-compatible Torch ports |
 | MiniMax implementation | `gptqmodel/hf_minimax_m2/` | HF config/model classes and historical class-name aliases |
@@ -97,6 +98,19 @@ model = AutoModelForCausalLM.from_pretrained(
 ```
 
 The explicit backend above is a GPTQ example, not a backend valid for all methods. For AWQ LoRA training, use `torch_awq`, the Transformers-facing alias for `AWQ_TORCH`. The available method/format/backend combinations are described in [Kernel Backends Reference](Kernel-Backends-Reference).
+
+### Native GPTQModel load bridge
+
+For integrators, `gptqmodel.utils.hf_load` exposes loading hooks (also re-exported from `gptqmodel.utils.model`) that preserve native checkpoint structure instead of replacing every linear with one homogeneous kernel:
+
+| Hook | When and what it does |
+| --- | --- |
+| `hf_gptqmodel_prepare_model_for_load(model, checkpoint_files=None, device_map=None, backend=None, dtype=None)` | Before assigning checkpoint tensors: reads the local quantization manifest, rebuilds fused blocks/expanded MoE experts through Defuser, and installs kernels only for modules with serialized `.qweight` tensors. Honors the full `dynamic` configuration, including per-module bits/group sizes; rules that also name dense modules do not quantize those modules. Returns `HFGPTQModelLoadContext`, or `None` when the checkpoint should keep the caller's path. |
+| `hf_gptqmodel_post_init_for_load(model, context, max_input_length=None)` | After tensor assignment: performs GPTQ v1-to-v2 conversion where needed, attaches the full quantization config, initializes kernels, restores rotation hooks, and applies the paged-attention CUDA-graph safety policy. |
+
+`is_native_gptqmodel_checkpoint(model, checkpoint_files=None)` checks `meta.quantizer` provenance in `quantize_config.json`, `quant_config.json`, or `config.json`. GPTQModel provenance without Optimum provenance is native; a checkpoint naming Optimum keeps the Optimum path even if it also names GPTQModel. The prepare hook additionally recognizes a GPTQModel URI, `dynamic` settings, or GPTQ_V2 format when explicit provenance is absent. Missing manifests return `None`; native manifests with no `.qweight` tensors or unmatched module names raise actionable errors.
+
+The bridge supports CPU/meta model shells and chooses a compatible kernel per serialized module. Saved W4A activation policy selects its corresponding backend; rotated GPTQ/GPTQ_V2 checkpoints default to `GPTQ_TORCH` and require a rotation-aware backend. These hooks must be invoked by a compatible Transformers/Optimum integration: merely installing the minimum `optimum>=2.3.0` extra does not establish that the installed Optimum calls the new bridge. If that integration is unavailable, use `GPTQModel.load()` for native mixed-bit or structurally rewritten checkpoints.
 
 ### `GptqHfQuantizer` compatibility patches
 
@@ -683,6 +697,8 @@ The same separation applies to an MLX-native output: save the MLX-LM checkpoint 
 ## Source files
 
 * `gptqmodel/utils/hf.py`
+* `gptqmodel/utils/hf_load.py`, `gptqmodel/utils/model.py` — native checkpoint prepare/post-init hooks.
+* `tests/test_hf_gptqmodel_load_bridge.py`, `tests/test_integration.py` — bridge contracts and integration coverage.
 * `gptqmodel/utils/hub.py`
 * `gptqmodel/utils/modelscope.py`, `gptqmodel/utils/env.py`
 * `gptqmodel/__init__.py`
