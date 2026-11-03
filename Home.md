@@ -71,7 +71,7 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 - [FP8 and NVFP4](FP8-and-NVFP4) — FP8 weight formats, W4A-FP8 and NVFP4 activation paths.
 - [GGUF](GGUF) — GGML block types, GPT-QModel checkpoint directories, and eligible `.gguf` import paths; not a standalone `.gguf` exporter.
 - [BitsAndBytes](BitsAndBytes) — NF4/FP4/INT8 bitsandbytes quantization.
-- [GSQ](GSQ) — opt-in Gumbel-Softmax refinement of scalar methods, staged dense-Llama block training exported through GPTQ or AWQ formats, and non-uniform per-block bit allocation via RCO.
+- [GSQ](GSQ) — opt-in Gumbel-Softmax refinement of scalar methods, staged dense-Llama/Qwen3 block training exported through GPTQ or AWQ formats, and non-uniform per-block bit allocation via RCO.
 
 ## Complementary configs
 
@@ -110,6 +110,6 @@ Config modifiers that attach to several quantization lifecycles rather than stan
 
 ## Documentation scope
 
-These pages describe [GPT-QModel 7.8.0 at source revision `ca52558`](https://github.com/ModelCloud/GPTQModel/tree/ca52558053df6fd4cedf66b28b308fd0129b69fe). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
+These pages describe [GPT-QModel 7.8.0 at source revision `55a3daf3e`](https://github.com/ModelCloud/GPTQModel/tree/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
 
 The workflow diagrams are SVGs with text alternatives. Each lane follows its arrows from left to right; the caption identifies alternatives, independent concerns, or nested loops. They complement the API references rather than replacing their validation rules.

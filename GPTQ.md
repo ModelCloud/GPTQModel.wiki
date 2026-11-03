@@ -41,7 +41,7 @@ The name **GPTAQ** needs particular care:
 - `FORMAT.GPTQ_V2`, whose string value is `"gptq_v2"`, is a **checkpoint zero-point convention**. It is not a switch for the GPTAQ algorithm.
 - There is **no `v2` field** in the current `GPTQConfig`. Do not copy `v2=True` from a different API or an older example into a current configuration.
 
-This page describes the implementation at [source revision `c1976918`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). The method-specific configuration API, protocol compiler, and W4A policies below should be read in that source context. See [Installation and Quickstart](Installation-and-Quickstart) for installation and [QuantizeConfig Reference](QuantizeConfig-Reference) for the complete shared configuration surface.
+This page describes the implementation at [source revision `55a3daf3e`](https://github.com/ModelCloud/GPTQModel/tree/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85). The method-specific configuration API, protocol compiler, and W4A policies below should be read in that source context. See [Installation and Quickstart](Installation-and-Quickstart) for installation and [QuantizeConfig Reference](QuantizeConfig-Reference) for the complete shared configuration surface.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -143,7 +143,7 @@ The current API additionally provides group-aware ordering:
 | Both `False` | Explicit opt-out | Natural input-column order |
 | Both explicitly `True` | Invalid | Raises a configuration error |
 
-Both fields are declared as optional and initially default to `None`; the table lists the **resolved GPTQ behavior**. Setting `desc_act=True` without specifying `act_group_aware` automatically disables group-aware ordering with a warning. Set `act_group_aware=False` explicitly to make classic act-order intent unambiguous.
+Both fields are declared as optional and initially default to `None`; the table lists the **resolved GPTQ behavior**. Setting `desc_act=True` without specifying `act_group_aware` automatically disables group-aware ordering with a warning. Set `act_group_aware=False` explicitly to make classic act-order intent unambiguous. A `group_size <= 0` likewise disables `act_group_aware` with a warning even when it was set explicitly: the flag only permutes channels inside a quantization group, and a single full-row group leaves nothing to reorder.
 
 Do not assume that `desc_act=False` alone means no ordering: the current GPTQ default still enables `act_group_aware`. Ordering and group-index support must also be compatible with the chosen inference kernel; see [Kernel Backends Reference](Kernel-Backends-Reference).
 
@@ -151,7 +151,7 @@ Do not assume that `desc_act=False` alone means no ordering: the current GPTQ de
 
 `group_size` is the number of input columns sharing a scale/zero point for an output row. It is not the block-update width. The default group size is `128`; `-1` selects a full-row group. `GPTQ.quantize(blocksize=128)` controls the computational block width independently.
 
-**Full-row GPTQ requires an explicit ordering change:** task construction rejects `act_group_aware=True` with `group_size <= 0`. Because group-aware ordering resolves to `True` by default, use `GPTQConfig(group_size=-1, act_group_aware=False, static_groups=False)` for natural-order full-row quantization. `RTNConfig(group_size=-1)` has no group-aware ordering field and does not have this restriction.
+**Full-row GPTQ normalizes the ordering flag away:** `GPTQConfig(group_size=-1)` warns that `act_group_aware` has no effect and disables it, where earlier revisions rejected the combination at task construction. Set `act_group_aware=False` explicitly to silence the warning; `static_groups` still expects a positive group step, so keep `static_groups=False` for full-row use. `RTNConfig(group_size=-1)` has no group-aware ordering field and does not have this restriction.
 
 | `static_groups` | Parameter discovery | Interaction with classic act-order |
 | --- | --- | --- |
@@ -473,7 +473,7 @@ def hf_quantize(
     ...
 ```
 
-`hf_quantize()` copies its arguments onto the task configuration, resolves ordering, calls `quantize()`, assigns `Q` to the module weights, and returns `(scale, zero, g_idx, duration, avg_loss, damp_percent)`. `fasterquant()` delegates to this compatibility path, without exposing its final `act_group_aware` parameter. Do not confuse the wrapper's `0.01`/`0.0015` damping defaults with the normalized `GPTQConfig` defaults `0.05`/`0.01`. Its default `group_size=-1` does not itself disable a task's existing group-aware ordering: explicitly disable that ordering for full-row use.
+`hf_quantize()` copies its arguments onto the task configuration, resolves ordering, calls `quantize()`, assigns `Q` to the module weights, and returns `(scale, zero, g_idx, duration, avg_loss, damp_percent)`. `fasterquant()` delegates to this compatibility path, without exposing its final `act_group_aware` parameter. Do not confuse the wrapper's `0.01`/`0.0015` damping defaults with the normalized `GPTQConfig` defaults `0.05`/`0.01`. Its default `group_size=-1` passes through the same `_resolve_activation_ordering` rule, so an existing group-aware ordering is disabled with a warning for full-row use.
 
 The direct task `quantize()` result is:
 
@@ -829,7 +829,7 @@ See [Evaluation](Evaluation) and [Troubleshooting and FAQ](Troubleshooting-and-F
 
 ## GSQ refinement
 
-`GPTQConfig.gsq` opts calibrated `nn.Linear` modules into Gumbel-Softmax refinement after the ordinary GPTQ solve: hard code assignments are re-sampled against the calibration Hessian and kept only when an export-aware candidate improves the local objective. It requires `format` in GPTQ, GPTQ_V2, or GPTQ_P, plain GPTQ (no `gptaq`, `foem`, or `mock_quantization`), and calibration activations; tensor-parallel padded projections are rejected. `RTNConfig.gsq` offers the same refinement on scalar GPTQ or AWQ export formats, with AWQ-family formats requiring 4 bits. `GPTQConfig.gsq_training` instead selects the staged dense-Llama block-training recipe (`initializer` `gptq` or `rtn`). See [GSQ](GSQ) for field tables, per-module `modules`/dynamic selection, and staged requirements.
+`GPTQConfig.gsq` opts calibrated `nn.Linear` modules into Gumbel-Softmax refinement after the ordinary GPTQ solve: hard code assignments are re-sampled against the calibration Hessian and kept only when an export-aware candidate improves the local objective. It requires `format` in GPTQ, GPTQ_V2, or GPTQ_P, plain GPTQ (no `gptaq`, `foem`, or `mock_quantization`), and calibration activations; tensor-parallel padded projections are rejected. `RTNConfig.gsq` offers the same refinement on scalar GPTQ or AWQ export formats, with AWQ-family formats requiring 4 bits. `GPTQConfig.gsq_training` instead selects the staged dense-Llama/Qwen3 block-training recipe (`initializer` `gptq` or `rtn`). See [GSQ](GSQ) for field tables, per-module `modules`/dynamic selection, and staged requirements.
 
 ## Pitfalls and edge cases
 
@@ -839,7 +839,7 @@ See [Evaluation](Evaluation) and [Troubleshooting and FAQ](Troubleshooting-and-F
 | “`desc_act=False` means natural order” | GPTQ currently resolves `act_group_aware` to `True`; explicitly disable both for natural order |
 | Ordering configuration error | Do not explicitly enable both classic and group-aware ordering |
 | Static groups with `group_size=-1` | Static precomputation expects a positive group step; use a positive group size or disable static groups |
-| Full-row GPTQ with default ordering fails at task construction | `group_size=-1` also requires `act_group_aware=False`; disabling static groups alone is insufficient |
+| Full-row GPTQ warns about a no-op ordering flag | `group_size <= 0` leaves nothing for `act_group_aware` to permute, so the config disables it with a warning; set `act_group_aware=False` explicitly to silence it. Older revisions rejected the combination at task construction |
 | GPTAQ does not honor a plain-GPTQ optimization/recovery setting | Its overridden recurrence and solve do not implement group-aware ordering, chunked Hessian accumulation, shared-factor reuse, fused block updates, or the ordinary low-sample/NaN fallback policies |
 | Cholesky failure or unexpectedly large damping | Check calibration coverage, dead channels, selected retry damping, and fallback logs; a bigger damping value is not a proof of better accuracy |
 | Some MoE experts have little traffic | Ordinary GPTQ's default insufficient-evidence fallback can select RTN per module; inspect sample counts and dynamic fallback settings; GPTAQ does not run that early fallback |
@@ -858,27 +858,27 @@ Links below point to the documented revision so signatures and defaults can be a
 
 | Source | Responsibilities |
 | --- | --- |
-| [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gptq.py) | GPTQ tasks, Hessian lifecycle, inverse recovery, ordering, block loop, fallbacks, compatibility wrappers |
-| [`gptqmodel/quantization/quantizer.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/quantizer.py) | Ranges, affine rounding, dead-column helpers, vectorized MSE grid |
-| [`gptqmodel/quantization/gptaq.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gptaq.py) | Native-reference cross term and activation-aware solve |
-| [`gptqmodel/quantization/rtn.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/rtn.py) | Weight-only rounding, smoothing, optional MLX dispatch |
-| [`gptqmodel/quantization/fallback_smooth.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/fallback_smooth.py) | Shared smoothing and ternary MSE range search used by RTN/fallbacks |
-| [`gptqmodel/utils/fallback.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/utils/fallback.py) | Absolute/percentage threshold resolution and strict low-sample fallback comparison |
-| [`gptqmodel/quantization/gptq_cuda.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/gptq_cuda.py) | Optional native block-update loader |
-| [`gptqmodel/utils/env.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/utils/env.py) | Boolean environment-flag parsing, including the CUDA block-update opt-out |
-| [`gptqmodel_ext/gptq_block`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel_ext/gptq_block) | C++ registration and CUDA within-block kernel |
-| [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/config.py) | Method-specific dataclasses, defaults, normalization, enums, serialization |
-| [`gptqmodel/looper/gptq_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/looper/gptq_processor.py) | Task selection, dynamic config, hooks, shared inputs, quantization, packing |
-| [`gptqmodel/looper/native_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/looper/native_processor.py) | GPTAQ/FOEM native input capture and placement |
-| [`gptqmodel/looper/module_looper.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/looper/module_looper.py) | Sequential subset replay and execution coordination |
-| [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/models/base.py) | Public quantization lifecycle, calibration requirements, processor construction |
-| [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/models/loader.py) and [`gptqmodel/utils/model.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/utils/model.py) | Checkpoint compatibility and packed-zero conversion |
-| [`gptqmodel/quantization/protocol.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/quantization/protocol.py) | Implemented protocol parser and restricted config compiler |
-| [`docs/quantization_protocol.md`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/docs/quantization_protocol.md) | Broader protocol design, matching/override model, algorithm/export distinction |
-| [`docs/gptq-w4a-gb10.md`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/docs/gptq-w4a-gb10.md) | W4A usage, transport, requirements, quality gates, memory-safe validation |
-| [`docs/gptq-w4a-accuracy-notes.md`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/docs/gptq-w4a-accuracy-notes.md) | Recorded experiments, failed candidates, same-weight comparisons, dated full-model results |
-| [`gptqmodel/nn_modules/qlinear/w4a_floatx.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/nn_modules/qlinear/w4a_floatx.py) and [`w4a_nvfp4.py`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/gptqmodel/nn_modules/qlinear/w4a_nvfp4.py) | Actual FP8/NVFP4 backend support declarations and hardware validation |
-| [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/pyproject.toml) and [`requirements.txt`](https://github.com/ModelCloud/GPTQModel/blob/c1976918cfe3703fbcf6d1ce2440a82b26394375/requirements.txt) | Python and dependency requirements at this revision |
+| [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/quantization/gptq.py) | GPTQ tasks, Hessian lifecycle, inverse recovery, ordering, block loop, fallbacks, compatibility wrappers |
+| [`gptqmodel/quantization/quantizer.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/quantization/quantizer.py) | Ranges, affine rounding, dead-column helpers, vectorized MSE grid |
+| [`gptqmodel/quantization/gptaq.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/quantization/gptaq.py) | Native-reference cross term and activation-aware solve |
+| [`gptqmodel/quantization/rtn.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/quantization/rtn.py) | Weight-only rounding, smoothing, optional MLX dispatch |
+| [`gptqmodel/quantization/fallback_smooth.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/quantization/fallback_smooth.py) | Shared smoothing and ternary MSE range search used by RTN/fallbacks |
+| [`gptqmodel/utils/fallback.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/utils/fallback.py) | Absolute/percentage threshold resolution and strict low-sample fallback comparison |
+| [`gptqmodel/quantization/gptq_cuda.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/quantization/gptq_cuda.py) | Optional native block-update loader |
+| [`gptqmodel/utils/env.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/utils/env.py) | Boolean environment-flag parsing, including the CUDA block-update opt-out |
+| [`gptqmodel_ext/gptq_block`](https://github.com/ModelCloud/GPTQModel/tree/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel_ext/gptq_block) | C++ registration and CUDA within-block kernel |
+| [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/quantization/config.py) | Method-specific dataclasses, defaults, normalization, enums, serialization |
+| [`gptqmodel/looper/gptq_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/looper/gptq_processor.py) | Task selection, dynamic config, hooks, shared inputs, quantization, packing |
+| [`gptqmodel/looper/native_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/looper/native_processor.py) | GPTAQ/FOEM native input capture and placement |
+| [`gptqmodel/looper/module_looper.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/looper/module_looper.py) | Sequential subset replay and execution coordination |
+| [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/models/base.py) | Public quantization lifecycle, calibration requirements, processor construction |
+| [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/models/loader.py) and [`gptqmodel/utils/model.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/utils/model.py) | Checkpoint compatibility and packed-zero conversion |
+| [`gptqmodel/quantization/protocol.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/quantization/protocol.py) | Implemented protocol parser and restricted config compiler |
+| [`docs/quantization_protocol.md`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/docs/quantization_protocol.md) | Broader protocol design, matching/override model, algorithm/export distinction |
+| [`docs/gptq-w4a-gb10.md`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/docs/gptq-w4a-gb10.md) | W4A usage, transport, requirements, quality gates, memory-safe validation |
+| [`docs/gptq-w4a-accuracy-notes.md`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/docs/gptq-w4a-accuracy-notes.md) | Recorded experiments, failed candidates, same-weight comparisons, dated full-model results |
+| [`gptqmodel/nn_modules/qlinear/w4a_floatx.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/nn_modules/qlinear/w4a_floatx.py) and [`w4a_nvfp4.py`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/gptqmodel/nn_modules/qlinear/w4a_nvfp4.py) | Actual FP8/NVFP4 backend support declarations and hardware validation |
+| [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/pyproject.toml) and [`requirements.txt`](https://github.com/ModelCloud/GPTQModel/blob/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85/requirements.txt) | Python and dependency requirements at this revision |
 
 ## See also
 

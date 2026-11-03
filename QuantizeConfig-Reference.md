@@ -43,7 +43,7 @@
 
 `QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, or `ParoConfig` directly.
 
-This reference describes the source API at revision `81ea93ffc475906dc54d8462a9543001206989b9`. Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
+This reference describes the source API at revision `55a3daf3ec09ec924e3f9a2aa22102d93fd59e85`. Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
 
 Most public classes are exported from `gptqmodel.quantization`. Import MoE routing classes and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
 
@@ -257,18 +257,18 @@ Inherits `PreProcessorConfig`; adds the following fields. Supported exports are 
 | --- | --- | --- | --- |
 | `damp_percent` | `Optional[float]` | `None` | Hessian diagonal damping fraction: None becomes 0.05 for GPTQ or 0.005 for QQQ; must satisfy 0 < value < 1. |
 | `damp_auto_increment` | `Optional[float]` | `None` | Damping retry increment: None becomes 0.01 for GPTQ or 0.001 for QQQ. Validation permits zero and rejects negatives. |
-| `act_group_aware` | `Optional[bool]` | `None` | Activation-group-aware ordering; None becomes True only for METHOD.GPTQ. Mutually exclusive with desc_act=True. See ordering rules. |
+| `act_group_aware` | `Optional[bool]` | `None` | Activation-group-aware ordering; None becomes True only for METHOD.GPTQ. Mutually exclusive with desc_act=True, and disabled with a warning when `group_size <= 0` (one group spans the whole input, so there is nothing to reorder). See ordering rules. |
 | `static_groups` | `bool` | `False` | Use fixed group assignments during GPTQ quantization rather than recomputing groups under activation ordering. |
 | `gptaq` | `Optional[GPTAQConfig]` | `None` | Optional GPTAQConfig/dict using a full-precision reference path for calibration-error correction. |
 | `foem` | `Optional[FOEMConfig]` | `None` | Optional FOEMConfig/dict for FOEM error correction; see alpha/beta semantics and serialization caveat. |
 | `gsq` | `Optional[GSQConfig]` | `None` | Optional GSQConfig/dict for opt-in Gumbel-Softmax refinement of scalar GPTQ export; see GSQConfig constraints below. |
-| `gsq_training` | `Optional[GSQTrainingConfig]` | `None` | Optional GSQTrainingConfig/dict selecting the staged dense-Llama block-training recipe; mutually exclusive with enabled `gsq`. |
+| `gsq_training` | `Optional[GSQTrainingConfig]` | `None` | Optional GSQTrainingConfig/dict selecting the staged dense-Llama/Qwen3 block-training recipe; mutually exclusive with enabled `gsq`. |
 | `mock_quantization` | `bool` | `False` | Skip heavy quantization computations for fast loading/structure validation. Not a quality or accuracy mode. |
 | `hessian` | `Optional[HessianConfig]` | `HessianConfig()` | HessianConfig/dict/None; None creates default chunking/staging configuration. |
 
 ### Activation ordering
 
-Ordinary GPTQ defaults to `desc_act=False, act_group_aware=True`. Explicit `desc_act=True` with no explicit group-aware setting automatically disables group awareness with a warning. Explicitly enabling both raises. Non-GPTQ descendants default group awareness to False. This is different from constructing `BaseQuantizeConfig()` directly.
+Ordinary GPTQ defaults to `desc_act=False, act_group_aware=True`. Explicit `desc_act=True` with no explicit group-aware setting automatically disables group awareness with a warning. Explicitly enabling both raises. A `group_size <= 0` — one group spanning the whole input — likewise disables `act_group_aware` with a warning even when it was set explicitly, since the flag only permutes channels inside a quantization group; older revisions rejected that combination at quantization time. Non-GPTQ descendants default group awareness to False. This is different from constructing `BaseQuantizeConfig()` directly.
 
 ### GPTAQConfig
 

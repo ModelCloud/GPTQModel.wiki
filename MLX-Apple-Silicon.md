@@ -28,7 +28,7 @@
 
 ## Overview
 
-The contracts below describe [source revision c1976918](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375); installed MLX-LM behavior and supported architectures can also vary by dependency version.
+The contracts below describe [source revision 55a3daf3](https://github.com/ModelCloud/GPTQModel/tree/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85); installed MLX-LM behavior and supported architectures can also vary by dependency version.
 
 GPT-QModel's MLX support has three separate entry points:
 
@@ -729,6 +729,7 @@ The native-quantization plan is a design/acceptance document, not a current supp
 | EXL3 transforms/search | `gptqmodel/quantization/mlx_exl3_gss.py`, `gptqmodel/quantization/mlx_exl3_hadamard.py`, `gptqmodel/quantization/mlx_exl3_regularize.py`, `gptqmodel/quantization/mlx_exl3_rms.py`, `gptqmodel/quantization/mlx_exl3_tiles.py` |
 | Checkpoint holders | `gptqmodel/nn_modules/qlinear/mlx.py` |
 | GPTQ/AWQ/group-16 inference | `gptqmodel/nn_modules/qlinear/mlx_gptq.py`, `gptqmodel/nn_modules/qlinear/mlx_awq.py`, `gptqmodel/nn_modules/qlinear/mlx_group16.py` |
+| MLX dispatch steering | `gptqmodel/quantization/mlx_splitk_dispatch.py` — pads decode/prefill row counts toward better Metal kernels; mirrors the MLX 0.32.4 `quantized.cpp` dispatch and stops steering once the installed MLX is newer (unparsable versions count as unmirrored) |
 | Method-specific inference | `gptqmodel/nn_modules/qlinear/mlx_bitsandbytes.py`, `gptqmodel/nn_modules/qlinear/mlx_exl3.py`, `gptqmodel/nn_modules/qlinear/mlx_fp8.py`, `gptqmodel/nn_modules/qlinear/mlx_gguf.py`, `gptqmodel/nn_modules/qlinear/mlx_paro.py`, `gptqmodel/nn_modules/qlinear/mlx_qqq.py` |
 | Validation policy | `AGENTS.md`, `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`, `docs/mlx-native-quantization-plan.md` |
 | Tests/benchmarks | `tests/test_mlx_*.py`, `tests/benchmark_mlx_qwen38_*.py`, `tests/qwen38_27b_shapes.py` |
