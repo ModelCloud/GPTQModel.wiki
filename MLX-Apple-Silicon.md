@@ -28,7 +28,7 @@
 
 ## Overview
 
-The contracts below describe [source revision 55a3daf3](https://github.com/ModelCloud/GPTQModel/tree/55a3daf3ec09ec924e3f9a2aa22102d93fd59e85); installed MLX-LM behavior and supported architectures can also vary by dependency version.
+The contracts below describe [source revision 1029e23a](https://github.com/ModelCloud/GPTQModel/tree/1029e23a47fadf13652b5b281e91cbdc4e113ae2); installed MLX-LM behavior and supported architectures can also vary by dependency version.
 
 GPT-QModel's MLX support has three separate entry points:
 
@@ -606,12 +606,14 @@ The following are the actual MLX `nn.Module` classes, installed by `utils/mlx.py
 
 | Kernel | Current source dispatch |
 | --- | --- |
-| GPTQ group-16 | Decode when flattened rows == 1. Packed BF16 prefill requires input >=5120, output <=1024, and rows `2..8`, `12`, or `16`. Otherwise generic group-16 path. |
-| AWQ group-16 | Decode when rows == 1. Packed BF16 prefill for rows `2..16` and output <=2048. |
+| GPTQ group-16 | Decode when flattened rows == 1; output width >=5120 selects multi-column warp decode, otherwise the original packed decode. Packed BF16 prefill requires input >=5120, output <=1024, and rows `2..8`, `12`, or `16`. Otherwise generic group-16 path. |
+| AWQ group-16 | Decode when rows == 1; output width >=5120 selects the same multi-column warp decode. Packed BF16 prefill for rows `2..16` and output <=2048. |
 | GGUF Q6_K | Decode when rows == 1. Packed BF16 prefill for rows `2..16` and output <=2048; otherwise two-product fallback. |
 | ParoQuant | Fuses all rotations when nonempty, group <=128, and BF16 input or more than one rotation. Nonempty FP16 otherwise uses per-stage Metal; other cases use array math. FP32 is retained between stages. |
 | Packed FP8 | Tiled prefill when rows !=1, input <=8192, output >=8192, input divisible by64 and output divisible by32. Other cases use row-tiled packed reduction. |
 | EXL3 | Single-row fuses output transform/scales/bias when output width > input width; other decode uses separate output transform. Multirow uses 16-row padded scratch and 16x16 bounded weight tiles. |
+
+The GPTQ/AWQ wide single-row path reuses each activation load across four output columns per warp, with eight warps per threadgroup and guarded tail columns. It consumes packed weights directly, accumulates in FP32, and returns the input activation dtype, including FP16 and BF16. Selection is automatic; no configuration flag or checkpoint conversion is needed, and the prefill gates above are unchanged.
 
 These conditions describe this source version, not stable application knobs. A benchmark of one row/shape/dtype does not measure every path. Zero-element inputs are explicitly handled in the custom packed kernels; test those alongside ordinary decode and prefill.
 

@@ -40,7 +40,7 @@ There are two distinct execution paths:
 | Calibration-based | `quantize_config.uses_weight_only_lifecycle()` returns `False` | `ModuleLooper` | Input capture, subset statistics, and post-process replay as required by the processors |
 | Weight-only | That method returns `True` | `WeightOnlyLooper` with `WeightOnlyProcessor` | None; conversion uses the source weights directly |
 
-This page follows the implementation at source revision [`ca52558053df6fd4cedf66b28b308fd0129b69fe`](https://github.com/ModelCloud/GPTQModel/tree/ca52558053df6fd4cedf66b28b308fd0129b69fe). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+This page follows the implementation at source revision [`1029e23a47fadf13652b5b281e91cbdc4e113ae2`](https://github.com/ModelCloud/GPTQModel/tree/1029e23a47fadf13652b5b281e91cbdc4e113ae2). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -446,7 +446,7 @@ Checkpointing captures **quantization execution**, not an arbitrary Python proce
 
 | Requirement | Current restriction |
 | --- | --- |
-| Model type | `llama` or `qwen3_moe` |
+| Model type | `llama`, `qwen2`, or `qwen3_moe`, as listed in `CHECKPOINT_MODEL_TYPES` |
 | Layer order | `true_sequential=True` |
 | Disk backing | `offload_to_disk=True` |
 | Source | Local `model.safetensors` or `model.safetensors.index.json` plus referenced shards and `config.json` |
@@ -454,6 +454,8 @@ Checkpointing captures **quantization execution**, not an arbitrary Python proce
 | Adapter | No adapter or an exact `Lora` instance; EXL3 additionally rejects adapter/EoRA generation |
 | Thread | Quantization must run on the main thread for scoped signal handling |
 | Placement serialization | CPU and CUDA device tags; ROCm uses PyTorch's `cuda` namespace; no general MPS/XPU/NPU continuation adapter |
+
+Qwen2 continuation covers sources with tied or untied word embeddings. The remaining restrictions above still apply; support for `qwen2` does not admit other Qwen model types automatically. An unsupported model type raises an error naming the supported set and the requested type.
 
 `QuantizationCheckpointAdapter.bind()` separately permits these **exact processor chains**:
 
@@ -493,7 +495,7 @@ The class also keeps an internal, non-init `_resolved_path` field so an automati
 ```python
 from gptqmodel import CheckpointConfig, CheckpointStopped, GPTQModel, QuantizeConfig
 
-# Use a supported llama or qwen3_moe source without the excluded features.
+# Use a supported llama, qwen2, or qwen3_moe source without the excluded features.
 config = QuantizeConfig(
     bits=4,
     group_size=128,
