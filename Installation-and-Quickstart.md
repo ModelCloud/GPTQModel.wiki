@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.8.0**, verified against source revision [`08efb7c772bef28bb06482076cb1141ab1089881`](https://github.com/ModelCloud/GPTQModel/tree/08efb7c772bef28bb06482076cb1141ab1089881). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.9.0**, verified against source revision [`40948a6eb4992d29e93a7f775eacceb4b7d587a9`](https://github.com/ModelCloud/GPTQModel/tree/40948a6eb4992d29e93a7f775eacceb4b7d587a9). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -161,7 +161,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 08efb7c772bef28bb06482076cb1141ab1089881
+git checkout --detach 40948a6eb4992d29e93a7f775eacceb4b7d587a9
 python -m pip install -v .
 ```
 
@@ -227,20 +227,14 @@ Run only the commands relevant to the chosen environment. The Python markers mat
 | Portable GPTQ/AWQ Torch | Base GPT-QModel plus the correct Torch build | A baseline for diagnosing packed-layout/device issues; not necessarily the fastest path |
 | BitBLAS | `gptqmodel[bitblas]` | Installing BitBLAS does not convert arbitrary packed weights or make unsupported dtypes valid |
 | ExLlama V2 | Bundled source integration plus C++/CUDA build prerequisites and Ninja | There is no `exllama` or `exllamav2` extra in this `pyproject.toml`. The integration uses first-use `torch.ops` JIT builds. Its GPTQ/AWQ kernel declarations exclude ROCm despite HIP-related build code. |
-| ExLlama V3 / EXL3 | Bundled integration, compatible CUDA/HIP toolchain, and Python `pydantic` used by its utility code | There is no `exl3` extra in this revision. EXL3 quantization uses the ExLlama V3 integration; `EXL3_TORCH` is an inference alternative, not the EXL3 quantizer. |
+| ExLlama V3 / EXL3 | Bundled integration and compatible CUDA/HIP toolchain | There is no `exl3` extra in this revision. EXL3 quantization uses the ExLlama V3 integration; `EXL3_TORCH` is an inference alternative, not the EXL3 quantizer. The automatic compact 2-bit tile encoder fits GPUs with 64 KiB per-block shared memory, including RDNA4; other unsupported bitrates fail with required/available byte counts. |
 | Marlin | NVIDIA CUDA: GPTQ requires compute capability >=7.5 (FP16 only on 7.5); AWQ requires >=8.0. Matching headers/libraries, a local `nvcc`, C++ compiler, Ninja | CUDA runtime wheels alone do not provide the entire compiler toolchain; ROCm is explicitly rejected |
 | AllSpark | Bundled CUDA or RDNA4 HIP sources plus the matching compiler/toolkit, C++ compiler, and Ninja | Explicit `BACKEND.ALLSPARK`; no separate extra. GPTQ/GPTQ_V2 or AWQ GEMM, 8-bit per-channel only; no AUTO promotion. CUDA and HIP repacking layouts differ. |
 | vLLM | `gptqmodel[vllm]` in an engine-aligned environment | Engine support for a method/layout is independent of native GPT-QModel support |
 | SGLang | `gptqmodel[sglang]` in an engine-aligned environment | Same dependency-isolation and format-compatibility considerations |
 | MLX | `gptqmodel[mlx]` on Apple Silicon with Metal available | Converted/native MLX runtime, not a CUDA backend |
 
-If the bundled EXL3 path reports a missing `pydantic` import, install it in that same environment:
-
-```bash
-python -m pip install pydantic
-```
-
-This is an integration import requirement, not a separately declared EXL3 extra or a promise that base installation pins it.
+EXL3 quantization no longer needs `pydantic`: the memory-inspection helper imports it optionally inside `list_gpu_tensors()`. It remains a dependency of the separate `openai` serving extra, not an EXL3 base-install requirement.
 
 Marlin's build helper chooses its missing-header hint from `torch.version.cuda`: CUDA major 12 maps to `marlin-cuda12`; major >=13 maps to `marlin-cuda`. Choose the matching command, not both:
 
@@ -255,6 +249,8 @@ python -m pip install "gptqmodel[marlin-cuda]"
 The checked headers include `cuda_runtime_api.h`, `cusparse.h`, `cublas_v2.h`, `cublasLt.h`, and `cusolverDn.h`. The helper still requires a local `nvcc` on `PATH`. The shared `is_nvcc_compatible()` check tests for nvcc >=12.8 when choosing supported build flags; it is not a declaration that every backend, every Torch build, or every GPU has the same CUDA minimum. Use a mutually compatible Torch/toolkit/driver combination.
 
 JIT kernels are cached under `~/.cache/gptqmodel/torch_extensions` by default. The cache is shared safely across processes through a cross-process build lock, but first use can still take appreciably longer than subsequent loads. Diagnose build errors from their compiler output; repeatedly reinstalling the Python package does not fix a missing compiler or a wrong architecture.
+
+Common Torch JIT failure diagnostics include the resolved `ninja`/`cmake` paths and version probes. For Conda environments, check the reported `CONDA_PREFIX`/`PATH_hint`: an installed Ninja executable is unusable when the environment's `bin` (or Windows `Scripts`) directory is absent from `PATH`. Install Ninja or expose that directory in the same shell that launches Python.
 
 See [Kernel Backends Reference](Kernel-Backends-Reference) and [Troubleshooting and FAQ](Troubleshooting-and-FAQ) for detailed contracts and diagnostics.
 
@@ -680,7 +676,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/08efb7c772bef28bb06482076cb1141ab1089881):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/40948a6eb4992d29e93a7f775eacceb4b7d587a9):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.
@@ -700,7 +696,7 @@ Paths are relative to the [verified source revision](https://github.com/ModelClo
 - `gptqmodel/utils/backend.py` — method-specific backend normalization and profile selection.
 - `gptqmodel/extension.py` and `gptqmodel/utils/cpp.py` — native extension registry/JIT loader and toolchain support.
 - `gptqmodel/utils/marlin.py` and `gptqmodel/utils/exllamav2.py` — native backend requirements and sources.
-- `gptqmodel/exllamav3/ext.py` and `gptqmodel/exllamav3/util/memory.py` — bundled ExLlama V3 extension and `pydantic` import.
+- `gptqmodel/exllamav3/ext.py` and `gptqmodel/exllamav3/util/memory.py` — bundled ExLlama V3 extension and optional memory-inspection imports.
 - `gptqmodel/nn_modules/qlinear/mlx.py` — MLX hardware/runtime validation.
 - `docs/quantization-guide.md` — complete recipes and method-specific caveats.
 

@@ -35,7 +35,7 @@ EXL3 is GPT-QModel's integration of the ExLlamaV3 trellis-quantized weight forma
 
 Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPT-QModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
 
-This page describes the implementation in [source revision eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
+This page describes the implementation in [source revision 40948a6eb4992d29e93a7f775eacceb4b7d587a9](https://github.com/ModelCloud/GPTQModel/tree/40948a6eb4992d29e93a7f775eacceb4b7d587a9). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -218,6 +218,12 @@ These are alternative loading examples, not instructions to keep three model cop
 
 The loader accepts only `AUTO`, `EXL3_EXLLAMA_V3`, `EXL3_TORCH`, or `MLX` for `FORMAT.EXL3` after backend alias normalization. `AUTO` chooses the extension only when CUDA is available and the selected target family is CUDA; on ROCm — CDNA and RDNA4 alike — AUTO resolves to `EXL3_TORCH` because the extension's tensor-core GEMM dispatch table is `nullptr` for HIP. It otherwise chooses Torch. This selection does not probe extension availability: a subsequent extension build/import failure does not automatically retry with Torch. Select `BACKEND.EXL3_TORCH` explicitly to avoid the extension. The general Apple Silicon auto-selector deliberately does not auto-select MLX for EXL3 in this revision.
 
+### Quantization shared-memory limits
+
+The tile encoder queries the current GPU's per-block opt-in shared-memory limit before launching. For `K=2` on devices with at least 65,536 but fewer than 66,240 bytes, it automatically selects a compact layout using exactly **64 KiB**. This enables 2-bit quantization on RDNA4 GPUs with 64 KiB per block without a new configuration flag; `mcg`, `mul1`, and `3inst` use the same selection. GPUs with more shared memory keep the standard layout.
+
+Unsupported layouts fail before launch with the required/available byte counts and a suggestion to use `bits >= 3`. Configuration acceptance of `bits` in `[1, 8]` does not guarantee that every bitrate fits a GPU. This change concerns **quantization**, not the native HIP inference GEMM: ROCm AUTO still uses `EXL3_TORCH`.
+
 ### Extension build and diagnostics
 
 `gptqmodel/exllamav3/ext.py` exposes `exllamav3_runtime_available()`, `exllamav3_runtime_error()`, and `prewarm_exllamav3_extension()`. The extension is named `gptqmodel_exllamav3_ops`; it is built from the vendored sources under `gptqmodel_ext/exllamav3/` using Torch's extension machinery. A compatible GPU-enabled PyTorch installation, compiler/toolkit, and supported architecture are needed. Merely having the Python files is not enough.
@@ -231,6 +237,8 @@ The loader accepts only `AUTO`, `EXL3_EXLLAMA_V3`, `EXL3_TORCH`, or `MLX` for `F
 | `TORCH_CUDA_ARCH_LIST` | CUDA architecture selection; the extension can derive this when unset |
 
 The extension checks for required operations including `had_paley`, `had_paley2`, `quantize_tiles`, `pack_trellis`, `unpack_trellis`, `pack_signs`, `reconstruct`, `had_r_128`, `hgemm`, and `bc_linear_exl3_run`. Build/import failures should be diagnosed through the runtime error helper rather than assuming a model-format error. See [Installation and Quickstart](Installation-and-Quickstart) and [Troubleshooting and FAQ](Troubleshooting-and-FAQ).
+
+Normal EXL3 quantization does not require `pydantic`. The memory-inspection helper imports it optionally inside `list_gpu_tensors()` rather than during utility-module import; the `openai` serving extra remains separate.
 
 ## Implementation internals
 
@@ -390,7 +398,7 @@ EXL3 and [VPTQ](VPTQ) both use calibration/Hessian information and nonuniform we
 
 ## MI350X quantization lifecycle measurements
 
-[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
+[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
 
 | Measured item | Recorded value |
 | --- | --- |
@@ -415,6 +423,7 @@ The record explains why a latency-bound trellis kernel can leave a large GPU und
 | Enabling `lm_head` raises an EXL3 `group_size` error | Add an explicit matching dynamic head entry with `group_size=-1`; the shared looper's injected GPTQ head defaults use 32 |
 | Head quantization fails on a tied-weight model | Untie the head weight first; the shared looper rejects tied head parameters |
 | CPU/MPS EXL3 quantization fails despite MLX pipeline files | Public `quantize()` still requires CUDA/HIP in this revision |
+| Tile encoder reports insufficient shared memory | Check required/available bytes. The automatic compact `K=2` layout fits 64 KiB GPUs; other unsupported layouts require a higher bitrate such as `bits >= 3` |
 | CPU inference raises a CUDA/HIP error | Load with `EXL3_TORCH`, not the extension wrapper |
 | `AUTO` chooses an extension that cannot build | `AUTO` checks the target device, not extension build success; request `EXL3_TORCH` explicitly |
 | EXL3 tensors are on `meta` | Materialize checkpoint tensors before forward/post-initialization |
@@ -438,6 +447,7 @@ The record explains why a latency-bound trellis kernel can leave a large GPU und
 - `gptqmodel/exllamav3/modules/quant/exl3_lib/quantize.py` — Hessian finalization, regularization, LDLQ, scale search, packing, streams.
 - `gptqmodel/exllamav3/util/{arch_list,hadamard,memory,misc,progress,tensor}.py` — runtime/quantization support.
 - `gptqmodel_ext/exllamav3/` — native extension sources.
+- `gptqmodel_ext/exllamav3/quant/quantize.cu` — tile encoder, compact 2-bit layout, and per-device shared-memory guard.
 - `gptqmodel/quantization/mlx_exl3*.py` — native MLX quantization stages listed above.
 - `gptqmodel/nn_modules/qlinear/mlx_exl3.py` — Metal inference.
 - `gptqmodel/utils/mlx.py` — MLX model transfer and packed payload handling.

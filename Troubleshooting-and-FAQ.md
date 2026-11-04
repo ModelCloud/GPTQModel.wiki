@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`08efb7c772bef28bb06482076cb1141ab1089881`](https://github.com/ModelCloud/GPTQModel/tree/08efb7c772bef28bb06482076cb1141ab1089881), which declares GPT-QModel `7.8.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`40948a6eb4992d29e93a7f775eacceb4b7d587a9`](https://github.com/ModelCloud/GPTQModel/tree/40948a6eb4992d29e93a7f775eacceb4b7d587a9), which declares GPT-QModel `7.9.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -280,7 +280,7 @@ Preserve the **first** compiler, missing-header, linker, import, or missing-oper
 - Cache/build root, relevant overrides, target architectures, and write permissions.
 - Whether the same failure occurs in a fresh process with one supported visible GPU.
 
-The common loader logs extension build diagnostics including base/actual root, Python/PID, `TORCH_EXTENSIONS_DIR`, `GPTQMODEL_TORCH_EXTENSIONS_DIR`, candidate binaries and build entries. CPU, CUDA and HIP source sets are not interchangeable.
+The common loader logs extension build diagnostics including base/actual root, Python/PID, `TORCH_EXTENSIONS_DIR`, `GPTQMODEL_TORCH_EXTENSIONS_DIR`, candidate binaries and build entries. It also reports resolved `ninja`/`cmake` executable paths and version probes, or `<not on PATH>`. When `CONDA_PREFIX` is set, `PATH_hint` identifies a missing environment `bin` (Windows `Scripts`) directory and an installed Ninja there. For `Ninja is required to load C++ extensions`, install Ninja or add that environment directory to `PATH` in the shell launching Python; do not treat it as a GPU numerical failure. CPU, CUDA and HIP source sets are not interchangeable.
 
 ### Inspect or rebuild an extension without loading a model
 
@@ -702,7 +702,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/08efb7c772bef28bb06482076cb1141ab1089881/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`
