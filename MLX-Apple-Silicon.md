@@ -28,7 +28,7 @@
 
 ## Overview
 
-The contracts below describe [source revision 1029e23a](https://github.com/ModelCloud/GPTQModel/tree/1029e23a47fadf13652b5b281e91cbdc4e113ae2); installed MLX-LM behavior and supported architectures can also vary by dependency version.
+The contracts below describe [source revision 08efb7c7](https://github.com/ModelCloud/GPTQModel/tree/08efb7c772bef28bb06482076cb1141ab1089881); installed MLX-LM behavior and supported architectures can also vary by dependency version.
 
 GPT-QModel's MLX support has three separate entry points:
 
@@ -621,7 +621,7 @@ These conditions describe this source version, not stable application knobs. A b
 
 1. Output dtype preservation does not mean all intermediates use that dtype. ParoQuant rotations, EXL3 transforms, Hessian stages, and many reductions deliberately use FP32.
 2. FP16 has a smaller exponent range than BF16. Native MXFP8 computes its unscaled dot in FP32 because it can overflow FP16 **before** the checkpoint output scale brings the final result back into range.
-3. QQQ emulates FP16 activation/scaling/rounding even for BF16 callers, then casts the result back. BF16 output is not a fully BF16 internal QQQ algorithm.
+3. QQQ converts activations to FP16 and applies FP16 output rounding even for BF16 callers, then casts the result back. Its per-token max/127 activation scale stays FP32; zero rows use scale `1.0`, avoiding scale underflow/zero division. BF16 output is not a fully BF16 internal QQQ algorithm.
 4. BNB's codebook/scale product rounds through FP16 in the packed Metal path. Its aligned int8 affine path is separate arithmetic and needs separate comparison.
 5. Group-16 may choose a special prefill kernel only for BF16; FP16 and BF16 cannot share one performance result by assumption.
 6. BF16 cannot represent every FP16 result (and vice versa). Compare the FP32 oracle and the oracle rounded to the requested output dtype separately; final-rounding drift is not the same as accumulation error.

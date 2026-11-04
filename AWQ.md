@@ -40,7 +40,7 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `72cde6dbce65f5e22701cf7175f7cd00416fec12`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
+This page describes the implementation at [source revision `08efb7c772bef28bb06482076cb1141ab1089881`](https://github.com/ModelCloud/GPTQModel/tree/08efb7c772bef28bb06482076cb1141ab1089881). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -533,7 +533,7 @@ The following table lists AWQ kernel modules' declared contracts. `-1` means one
 | `torch_int8_awq.py` / `TorchInt8AwqLinear` | `AWQ_TORCH_INT8` / `awq_torch_int8` | Retired | No usable runtime | Validation fails and construction raises `NotImplementedError`; persistent INT4-to-INT8 expansion is disabled. |
 | `mlx_awq.py` / `MlxAWQLinear`, `MlxAWQGroup16Linear` | `MLX` / `mlx` | Packed-transfer holders for GEMM, GEMV, GEMV_FAST, LLM_AWQ, MARLIN, BITBLAS | Depends on source holder/transfer path | Apple Silicon, macOS arm64, Metal; `mlx` and `mlx_lm` required. These are MLX runtime modules, not interchangeable Torch qlinear classes. |
 
-The file list is not the entire registry: `exllamav2_awq.py` also supplies `AwqExllamaV2Linear` (`AWQ_EXLLAMA_V2` / `awq_exllama_v2`) for 4-bit GEMM with groups `-1,32,64,128`, CUDA on Linux/Windows, `K/N` divisible by 32, and FP16/BF16 interface dtypes. It unpacks/reorders/re-packs AWQ codes, converts scales/computation to FP16, and restores the input dtype at output. Group 16 is deliberately disabled; ROCm is not declared supported. It requires ExLlamaV2 runtime initialization and scratch space.
+The file list is not the entire registry: `exllamav2_awq.py` also supplies `AwqExllamaV2Linear` (`AWQ_EXLLAMA_V2` / `awq_exllama_v2`) for 4-bit GEMM with groups `-1,32,64,128`, CUDA on Linux/Windows, `K/N` divisible by 32, and FP16/BF16/FP32 activation/output dtypes. It unpacks/reorders/re-packs AWQ codes and retains FP16 scales, but no longer unconditionally narrows activations to FP16. Native GEMM accumulates in FP32 and returns the input activation dtype. Group 16 is deliberately disabled; ROCm is not declared supported. It requires ExLlamaV2 runtime initialization and scratch space.
 
 `swordfish.py` additionally defines `AwqSwordfishLinear` under `SWORDFISH` / `swordfish`, with its own validation/repacking policy. Consult [Kernel backends reference](Kernel-Backends-Reference) for that implementation and the complete registry, rather than assuming all AWQ backend names are aliases for native GEMM.
 
@@ -693,7 +693,7 @@ The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/08efb7c772bef28bb06482076cb1141ab1089881).
 
 | Area | Key paths |
 | --- | --- |

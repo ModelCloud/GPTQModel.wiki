@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`1029e23a47fadf13652b5b281e91cbdc4e113ae2`](https://github.com/ModelCloud/GPTQModel/tree/1029e23a47fadf13652b5b281e91cbdc4e113ae2), which declares GPT-QModel `7.8.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`08efb7c772bef28bb06482076cb1141ab1089881`](https://github.com/ModelCloud/GPTQModel/tree/08efb7c772bef28bb06482076cb1141ab1089881), which declares GPT-QModel `7.8.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -245,7 +245,8 @@ The final four numeric controls use direct `int`/`float` conversion during modul
 | `GPTQMODEL_GGUF_FUSED_CUDA_MIN_MATRIX_ELEMENTS` | `8388608`, `>=0` | CUDA fused-path matrix-size threshold. |
 | `GPTQMODEL_GGUF_FUSED_CPU_MAX_ROWS` | `64`, `>=0` | CPU fused-path row threshold. |
 | `GPTQMODEL_GGUF_FUSED_CPU_MIN_MATRIX_ELEMENTS` | `0`, `>=0` | CPU fused-path matrix-size threshold. |
-| `GPTQMODEL_GGUF_FUSED_CHUNK_BLOCKS` | `8`, `>=1` | Fused dequantization chunk size in blocks. |
+| `GPTQMODEL_GGUF_FUSED_CHUNK_BLOCKS` | `0`, `>=0` | Zero selects byte-budgeted fused chunks; positive values override the block count. |
+| `GPTQMODEL_GGUF_FUSED_CHUNK_BYTES` | `33554432` (32 MiB), `>=1` | FP32 reconstructed-weight chunk budget when block override is zero; at least one complete block, not a total-memory cap. |
 | `GPTQMODEL_GGUF_FUSED_AUTOTUNE_WARMUP` | `1`, `>=0` | Fused-path tuning warmups. |
 | `GPTQMODEL_GGUF_FUSED_AUTOTUNE_ITERS` | `2`, `>=1` | Tuning iterations. |
 | `GPTQMODEL_GGUF_FUSED_AUTOTUNE_MARGIN` | `0.05`, `>=0` | Tuning margin. |
@@ -381,12 +382,14 @@ GPTQ checkpoint repacking disables expensive tuning by default unless `BITBLAS_E
 
 `METHOD` identifies the quantization family. `FORMAT` identifies the saved tensor layout. `BACKEND` selects execution. The selector normalizes legacy backend names with the method, validates candidate qlinear classes, and applies auto-selection priorities. It does not reinterpret arbitrary packed tensors as another format.
 
+For a supported device family, qlinear validation now preserves the kernel's specific rejection reason (for example compute capability or a missing kernel image) instead of replacing it with a generic device mismatch. Unsupported families retain a concise family error without repeating the same sentence. Use the detailed reason to distinguish hardware limits from build/runtime problems; the diagnostic change does not enable new devices.
+
 The following is a focused compatibility reference from class declarations, **not** a complete substitute for shape/device/dtype/packing/runtime validation:
 
 | GPTQ backend | Bits | `group_size` | `desc_act` | `sym` | Device / activation dtype |
 | --- | --- | --- | --- | --- | --- |
 | `MARLIN` | 4, 8 | -1, 32, 64, 128 | False, True | True only | NVIDIA CUDA; FP16/BF16, but FP16 only on capability 7.5; Linux and shape/capability checks. |
-| `GPTQ_EXLLAMAV2` | 4 | -1, 32, 64, 128 | False, True | False, True | CUDA; FP16/BF16. Source excludes ROCm because of accuracy issues. |
+| `GPTQ_EXLLAMAV2` | 4 | -1, 32, 64, 128 | False, True | False, True | CUDA; FP16/BF16/FP32 activations and outputs, FP16 scales. Source excludes ROCm because of accuracy issues. |
 | `GPTQ_TRITON` | 2, 4, 8 | -1, 16, 32, 64, 128, 256, 512, 1024 | False, True | False, True | CUDA; FP16/BF16. XPU is not declared supported by this class. |
 | `GPTQ_BITBLAS` | 2, 4, 8 | -1, 32, 64, 128 | False only | False, True | CUDA; FP16/BF16, with BitBLAS dependency/runtime checks. |
 
@@ -699,7 +702,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/1029e23a47fadf13652b5b281e91cbdc4e113ae2/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/08efb7c772bef28bb06482076cb1141ab1089881/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`

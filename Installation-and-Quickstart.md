@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.8.0**, verified against source revision [`72cde6dbce65f5e22701cf7175f7cd00416fec12`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.8.0**, verified against source revision [`08efb7c772bef28bb06482076cb1141ab1089881`](https://github.com/ModelCloud/GPTQModel/tree/08efb7c772bef28bb06482076cb1141ab1089881). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -84,9 +84,11 @@ Runtime dependencies come from `requirements.txt`. The exact declarations in thi
 | `pyarrow` | `>=25.0.1` on Python <3.11; `>=26.0.0` on >=3.11 |
 | `dill` | `>=0.4.1` |
 | `torchao` | `>=0.18.0` |
-| `defuser` | `>=0.0.28` |
+| `defuser` | `>=0.0.29` |
 
 The package build uses `setuptools.build_meta` with `setuptools>=84.2.1,<85`. `setup.py` reads the version from `gptqmodel/version.py`, discovers packages, and includes extension sources. It does not compile every inference kernel during `pip install`; many native extensions are built on first use.
+
+The Defuser 0.0.29 floor supplies the expert-defusion registrations needed by `afmoe` and `bailing_hybrid`. Older wheels can leave expert layouts incompatible with the model definitions; upgrade rather than treating missing routed projections as intentionally dense modules.
 
 ### Hardware and operating systems
 
@@ -159,7 +161,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 72cde6dbce65f5e22701cf7175f7cd00416fec12
+git checkout --detach 08efb7c772bef28bb06482076cb1141ab1089881
 python -m pip install -v .
 ```
 
@@ -678,7 +680,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/08efb7c772bef28bb06482076cb1141ab1089881):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.
