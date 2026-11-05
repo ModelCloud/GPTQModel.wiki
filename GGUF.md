@@ -30,7 +30,7 @@ GPT-QModel supports GGUF in two related but distinct forms:
 
 These are not interchangeable file formats. `FORMAT.GGUF` identifies the quantization family; it does not mean that `model.save(...)` writes a standalone llama.cpp model file. GGUF block compatibility, model-file compatibility, architecture support, and execution-kernel support are separate checks.
 
-This page describes the implementation at [source revision 08efb7c7](https://github.com/ModelCloud/GPTQModel/tree/40948a6eb4992d29e93a7f775eacceb4b7d587a9). Package requirements and format coverage can change; use the source for your installed revision when diagnosing differences.
+This page describes the implementation at [source revision 2a82112d](https://github.com/ModelCloud/GPTQModel/tree/2a82112d64ff2460ec4e0549b167387ad14601bf). Package requirements and format coverage can change; use the source for your installed revision when diagnosing differences.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -228,11 +228,11 @@ The internal enum also recognizes unquantized/raw `F32`, `F16`, `BF16`, `F64`, a
 | Internal reader / documented Bonsai import | Does not require the external `gguf` PyPI package |
 | Native ggml CPU | `llama-cpp-python` with loadable `ggml-base` and `ggml-cpu` libraries and required symbols |
 | Native ggml CUDA | Additionally needs loadable `ggml-cuda`, available ggml CUDA devices, and a working CUDA build; installing a CPU-only wheel does not supply this |
-| GGUF Triton | Installed Triton `>=2.0.0`; free-threaded/GIL-disabled Python requires Triton `>=3.4.0`; class advertises CUDA devices on Linux/Windows |
+| GGUF Triton | Installed Triton `>=2.0.0`; free-threaded/GIL-disabled Python requires Triton `>=3.4.0`; class advertises CUDA/ROCm devices on Linux/Windows |
 | Triton package extra | `pip install 'gptqmodel[triton]'`; current metadata requests `triton>=3.8.0` on Python <3.15, a higher floor than the kernel's import-time compatibility check |
 | MLX | Apple Silicon (`Darwin`, `arm64`), available Metal, `mlx` and `mlx_lm`; `gptqmodel[mlx]` declares `mlx>=0.32.4`, and `mlx_lm>=0.31.3` on Python <3.11 or `>=0.32.2` on Python ≥3.11 |
 
-The portable Torch class advertises all device/platform families, but actual operators, dtypes, and optional dequantizers must be supported by the installed stack. Neither the native `GGUF_CPP_CUDA` class nor the GGUF Triton class declares a separate ROCm backend; do not assume ROCm availability from generic Triton or PyTorch HIP support. See [Installation and Quickstart](Installation-and-Quickstart) and [Inference Backends](Inference-Backends).
+The portable Torch class advertises all device/platform families, but actual operators, dtypes, and optional dequantizers must be supported by the installed stack. `GGUF_TRITON` now declares and validates ROCm support, using generic/autotuned launches rather than NVIDIA capability specializations. The native `GGUF_CPP_CUDA` class remains a separate CUDA-only path; do not infer its HIP support from the Triton backend. See [Installation and Quickstart](Installation-and-Quickstart) and [Inference Backends](Inference-Backends).
 
 ## Usage and checkpoint workflows
 
@@ -294,7 +294,7 @@ These are model-file loader restrictions, separate from a class's generic bit-wi
 
 ### Prism/Bonsai
 
-The repository's [Prism/Bonsai guide](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/docs/prism-bonsai-gguf.md) documents inference-only support:
+The repository's [Prism/Bonsai guide](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/docs/prism-bonsai-gguf.md) documents inference-only support:
 
 ```python
 from gptqmodel import GPTQModel
@@ -389,7 +389,7 @@ The internal helper defaults to CPU/FP32. The linear wrapper resolves its target
 | `GGUF_TORCH` / `gguf_torch` | `GGUFTorchLinear` | General GGUF reference/fallback; uint8 packed weights; optional chunked paths; advertises all devices/platforms |
 | `GGUF_CPP_CPU` / `gguf_cpp_cpu` | `GGUFCppKernel` | CPU; selects native ggml versus Torch per shape/dtype/type through benchmarking or an explicit override |
 | `GGUF_CPP_CUDA` / `gguf_cpp_cuda` | `GGUFCudaKernel` | CUDA ggml graph/plan execution; requires matching native libraries; rejects `Q8_1`, `Q8_K`, `TQ1_0`, and `TQ2_0` |
-| `GGUF_TRITON` / `gguf_triton` | `GGUFTritonKernel` | CUDA; only `Q1_0`/compatibility, `Q4_K`, `Q5_K`, `Q6_K` |
+| `GGUF_TRITON` / `gguf_triton` | `GGUFTritonKernel` | CUDA/ROCm; only `Q1_0`/compatibility, `Q4_K`, `Q5_K`, `Q6_K` |
 | `MLX` / `mlx` | `GGUFMlxQuantLinear` checkpoint holder; `MlxGGUFLinear` / `MlxGGUFQ6KLinear` runtime | Apple Silicon/Metal; exact packed transfer subset and alignment constraints |
 
 The Torch, C++ CPU/CUDA, and Triton classes accept FP16, BF16, and FP32 activations in their declarations. This does not imply identical internal precision: Triton converts non-FP16 inputs to FP16 for its fused matmul, then casts the output back to the original dtype. Bias and supported adapters are applied by the wrappers.
@@ -427,7 +427,7 @@ Bridge initialization is locked; CPU execution also locks shared mutable ggml gr
 
 ### Triton
 
-Triton fuses packed code decoding with matmul for the explicitly supported types. It uses FP32 accumulators and FP16 matmul operands, then stores an FP16 kernel result before the wrapper restores the original activation dtype. Returning FP32/BF16 therefore does not remove the intermediate FP16 rounding. Its caches hold packed planes and scale/minimum metadata, not a dense floating matrix. `Q1_0` has shape/capability-specific launch choices for CUDA capabilities `(8, 0)` and `(8, 9)`, including packed-word and K=2048 decode specializations. Other supported configurations use the general/autotuned choices; these specializations are not a claim that every CUDA device has the same performance.
+Triton fuses packed code decoding with matmul for the explicitly supported types. It uses FP32 accumulators and FP16 matmul operands, then stores an FP16 kernel result before the wrapper restores the original activation dtype. Returning FP32/BF16 therefore does not remove the intermediate FP16 rounding. Its caches hold packed planes and scale/minimum metadata, not a dense floating matrix. `Q1_0` has shape/capability-specific launch choices for CUDA capabilities `(8, 0)` and `(8, 9)`, including packed-word and K=2048 decode specializations. `Q4_K`/`Q5_K`/`Q6_K` also have fixed SM 8.9 launches for selected decode and mid/prefill row bands; nonmatching shapes retain the autotuned path. On ROCm, CUDA capability probing returns `None`, so none of the SM80/SM89 choices apply. The ROCm class is eligible for AUTO at priority 45 (Torch is 15), subject to normal qtype/dtype/availability checks; `BACKEND.GGUF_TORCH` remains an explicit alternative. These specializations are not a claim that every GPU or shape has the same performance.
 
 ### MLX
 
@@ -484,22 +484,22 @@ Paths below are relative to the repository and link to the documented revision.
 
 | Source | Responsibility |
 |---|---|
-| [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/quantization/config.py) | Enums, aliases, `GGUFBits`, config normalization and serialization |
-| [gptqmodel/utils/backend.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/utils/backend.py) | Backend and profile enums |
-| [gptqmodel/utils/internal_gguf.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/utils/internal_gguf.py) | Internal reader, types, dequantization, native checkpoint inspection |
-| [gptqmodel/utils/mlx_gguf_packing.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/utils/mlx_gguf_packing.py) | Exact MLX packed transcodes |
-| [gptqmodel/quantization/mlx_gguf.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/quantization/mlx_gguf.py) | Metal GGUF packers |
-| [gptqmodel/nn_modules/qlinear/gguf.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/nn_modules/qlinear/gguf.py) | Layout registry, pack/dequantize logic, Torch linear |
-| [gptqmodel/nn_modules/qlinear/gguf_cpp.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/nn_modules/qlinear/gguf_cpp.py) | Native ggml SIMD/dequantization and CPU/CUDA graph execution |
-| [gptqmodel/nn_modules/qlinear/gguf_triton.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/nn_modules/qlinear/gguf_triton.py) | Fused Triton inference |
-| [gptqmodel/nn_modules/qlinear/mlx_gguf.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/nn_modules/qlinear/mlx_gguf.py) | MLX runtime wrappers and packed Q6_K kernel |
-| [gptqmodel/nn_modules/qlinear/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/nn_modules/qlinear/mlx.py) | MLX source-layout capability validation |
-| [gptqmodel/utils/hf.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/utils/hf.py) | Artifact discovery, public argument handling, Transformers compatibility |
-| [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/loader.py) | Native packed import, profiles, tensor mapping |
-| [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/auto.py) | Public load/export entry points |
-| [gptqmodel/nn_modules/qlinear/torch.py](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/nn_modules/qlinear/torch.py) | Generic HF export dequantizer's TorchLinear restriction |
-| [docs/prism-bonsai-gguf.md](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/docs/prism-bonsai-gguf.md) | Prism inference and Q1_0 compatibility |
-| [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/pyproject.toml), [requirements.txt](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/requirements.txt) | Optional extras and dependency floors |
+| [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/quantization/config.py) | Enums, aliases, `GGUFBits`, config normalization and serialization |
+| [gptqmodel/utils/backend.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/utils/backend.py) | Backend and profile enums |
+| [gptqmodel/utils/internal_gguf.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/utils/internal_gguf.py) | Internal reader, types, dequantization, native checkpoint inspection |
+| [gptqmodel/utils/mlx_gguf_packing.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/utils/mlx_gguf_packing.py) | Exact MLX packed transcodes |
+| [gptqmodel/quantization/mlx_gguf.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/quantization/mlx_gguf.py) | Metal GGUF packers |
+| [gptqmodel/nn_modules/qlinear/gguf.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/nn_modules/qlinear/gguf.py) | Layout registry, pack/dequantize logic, Torch linear |
+| [gptqmodel/nn_modules/qlinear/gguf_cpp.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/nn_modules/qlinear/gguf_cpp.py) | Native ggml SIMD/dequantization and CPU/CUDA graph execution |
+| [gptqmodel/nn_modules/qlinear/gguf_triton.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/nn_modules/qlinear/gguf_triton.py) | Fused Triton inference |
+| [gptqmodel/nn_modules/qlinear/mlx_gguf.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/nn_modules/qlinear/mlx_gguf.py) | MLX runtime wrappers and packed Q6_K kernel |
+| [gptqmodel/nn_modules/qlinear/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/nn_modules/qlinear/mlx.py) | MLX source-layout capability validation |
+| [gptqmodel/utils/hf.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/utils/hf.py) | Artifact discovery, public argument handling, Transformers compatibility |
+| [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/models/loader.py) | Native packed import, profiles, tensor mapping |
+| [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/models/auto.py) | Public load/export entry points |
+| [gptqmodel/nn_modules/qlinear/torch.py](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/gptqmodel/nn_modules/qlinear/torch.py) | Generic HF export dequantizer's TorchLinear restriction |
+| [docs/prism-bonsai-gguf.md](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/docs/prism-bonsai-gguf.md) | Prism inference and Q1_0 compatibility |
+| [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/pyproject.toml), [requirements.txt](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/requirements.txt) | Optional extras and dependency floors |
 
 ## See also
 

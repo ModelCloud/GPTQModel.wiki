@@ -31,7 +31,7 @@ A quantized checkpoint is a **tensor layout plus a configuration contract**, not
 
 Here, **checkpoint** means a saved model artifact for loading or distribution. `model.save()` does not create the interrupted-quantization resume state managed by `CheckpointConfig`; see [Quantization Lifecycle](Quantization-Lifecycle) for that separate contract.
 
-This page describes revision `72cde6dbce65f5e22701cf7175f7cd00416fec12`. The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
+This page describes revision `2a82112d64ff2460ec4e0549b167387ad14601bf`. The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -139,7 +139,7 @@ AWQ uses `zero_point = not sym` in config serialization; `version` is the histor
 
 ### AWQ GEMV
 
-GEMV stores qweight as `[N, K/(W/b)]`; codes run along inputs, not outputs. qzeros is `[N, Z]` in the packing dtype and scales is `[N, Z*(W/b)]` in FP16, where `Z = calculate_zeros_width(K, group_size)` includes padding. Its packer pads group slots before packing. Standard runtime declares four-bit, int32 storage. This is a distinct tensor contract, not merely a selection of the GEMM kernel for small batches.
+GEMV stores qweight as `[N, K/(W/b)]`; codes run along inputs, not outputs. qzeros is `[N, Z]` in the packing dtype and scales is `[N, Z*(W/b)]` in FP16, where `Z = calculate_zeros_width(K, group_size)` includes padding. Its packer pads group slots before packing. Standard runtime declares four-bit, int32 storage. `BACKEND.AWQ_GEMV_TRITON` reads this same packing on Linux CUDA/ROCm with FP16 compute, normalized group sizes 64/128, and output width divisible by 8 (no auto-padding). It is explicit-only; AUTO keeps its native CUDA policy and ROCm rejection. It does not accept GEMV_FAST/LLM_AWQ layouts. This is a distinct tensor contract, not merely a selection of the GEMM kernel for small batches.
 
 ### AWQ GEMV_FAST and LLM_AWQ
 
@@ -266,8 +266,9 @@ In the table, backend/method/format names are enum member names. `ALL` means `DE
 | AWQ_TORCH_INT8 | AWQ | GEMM | 4 | CPU | torch_int8_awq.py |
 | AWQ_GEMM | AWQ | GEMM | 4 | CUDA | gemm_awq.py |
 | AWQ_GEMM_TRITON | AWQ | GEMM | 4 | CUDA, ROCM | gemm_awq_triton.py |
-| AWQ_GEMV | AWQ | GEMV | 4 | CUDA, ROCM | gemv_awq.py |
-| AWQ_GEMV_FAST | AWQ | GEMV_FAST, LLM_AWQ (separate LLMAwqLinear) | 4 | CUDA, ROCM | gemv_fast_awq.py |
+| AWQ_GEMV | AWQ | GEMV | 4 | CUDA | gemv_awq.py |
+| AWQ_GEMV_TRITON | AWQ | GEMV (explicit-only) | 4 | CUDA, ROCM | gemv_awq.py |
+| AWQ_GEMV_FAST | AWQ | GEMV_FAST, LLM_AWQ (separate LLMAwqLinear) | 4 | CUDA | gemv_fast_awq.py |
 | AWQ_EXLLAMA_V2 | AWQ | GEMM | 4 | CUDA | exllamav2_awq.py |
 | MARLIN | AWQ | GEMM, MARLIN | 4,8 | CUDA | marlin_awq.py |
 | MACHETE | AWQ | GEMM, MARLIN | 4,8 | CUDA | machete_awq.py |
@@ -284,7 +285,7 @@ In the table, backend/method/format names are enum member names. `ALL` means `DE
 | GGUF_TORCH | GGUF | GGUF | 1,2,3,4,5,6,8 | ALL | gguf.py |
 | GGUF_CPP_CPU | GGUF | GGUF | 1,2,3,4,5,6,8 | CPU | gguf_cpp.py |
 | GGUF_CPP_CUDA | GGUF | GGUF | 1,2,3,4,5,6,8 | CUDA | gguf_cpp.py |
-| GGUF_TRITON | GGUF | GGUF | 1,4,5,6 | CUDA | gguf_triton.py |
+| GGUF_TRITON | GGUF | GGUF | 1,4,5,6 | CUDA, ROCM | gguf_triton.py |
 | MLX | GPTQ | GPTQ, GPTQ_V2, GPTQ_P | 2–8 | MPS | mlx.py / MlxQuantLinear |
 | MLX | GPTQ | MARLIN | 4,8 | MPS | mlx.py / GPTQMarlinMlxQuantLinear |
 | MLX | GPTQ | BITBLAS | 2,4,8 | MPS | mlx.py / GPTQBitBLASMlxQuantLinear |

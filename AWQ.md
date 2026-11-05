@@ -40,7 +40,7 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `08efb7c772bef28bb06482076cb1141ab1089881`](https://github.com/ModelCloud/GPTQModel/tree/08efb7c772bef28bb06482076cb1141ab1089881). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
+This page describes the implementation at [source revision `2a82112d64ff2460ec4e0549b167387ad14601bf`](https://github.com/ModelCloud/GPTQModel/tree/2a82112d64ff2460ec4e0549b167387ad14601bf). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -521,8 +521,9 @@ The following table lists AWQ kernel modules' declared contracts. `-1` means one
 | `allspark_awq.py` / `AllSparkAwqLinear` | `ALLSPARK` / `allspark` | GEMM | 8; `-1` | Explicit W8A16, Linux, FP16/BF16; CUDA capability 8.0–12.0 or ROCm gfx1200/gfx1201 only; K/N divisible by 16, int32 words, no shards/training/adapters. CUDA and HIP use different repacking layouts. |
 | `gemm_awq.py` / `AwqGEMMLinear` | `AWQ_GEMM` / `awq_gemm` | GEMM | 4; `-1,16,32,64,128` | CUDA; all platforms; FP16/BF16. Native CUDA extension required. |
 | `gemm_awq_triton.py` / `AwqGEMMTritonLinear` | `AWQ_GEMM_TRITON` / `awq_gemm_triton` | GEMM | 4; `-1,32,64,128` | CUDA/ROCm; Linux/Windows; FP16. Requires `K % 32 == 0`, `N % 8 == 0`. |
-| `gemv_awq.py` / `AwqGEMVLinear` | `AWQ_GEMV` / `awq_gemv` | GEMV | 4; `-1,64,128` | Declares CUDA/ROCm, all platforms; FP16. Requires `N % 64 == 0`; native runtime caveat below. |
-| `gemv_fast_awq.py` / `AwqGEMVFastLinear`, `LLMAwqLinear` | `AWQ_GEMV_FAST` / `awq_gemv_fast` | GEMV_FAST; LLM_AWQ through subclass | 4; `-1,16,32,64,128` | Declares CUDA/ROCm, all platforms; FP16; INT16 qweight. Native runtime and packer-shape caveats below. |
+| `gemv_awq.py` / `AwqGEMVLinear` | `AWQ_GEMV` / `awq_gemv` | GEMV | 4; `-1,64,128` | CUDA only, all platforms; FP16. Requires `N % 64 == 0`; native runtime caveat below. |
+| `gemv_awq.py` / `AwqGEMVTritonLinear` | `AWQ_GEMV_TRITON` / `awq_gemv_triton` | GEMV | 4; `-1,64,128` | Explicit-only (AUTO priority 0), CUDA/ROCm, Linux; FP16 and INT32 words. Requires `N % 8 == 0`, no automatic padding; normalized group must be 64 or 128. |
+| `gemv_fast_awq.py` / `AwqGEMVFastLinear`, `LLMAwqLinear` | `AWQ_GEMV_FAST` / `awq_gemv_fast` | GEMV_FAST; LLM_AWQ through subclass | 4; `-1,16,32,64,128` | CUDA only, all platforms; FP16; INT16 qweight. Native runtime and packer-shape caveats below. |
 | `marlin_awq.py` / `AwqMarlinLinear` | `MARLIN` / `marlin` | GEMM, MARLIN | 4 or 8; `-1,32,64,128` | NVIDIA CUDA, Linux, compute capability >= 8.0; FP16/BF16. Not ROCm. |
 | `machete_awq.py` / `AwqMacheteLinear` | `MACHETE` / `machete` | GEMM, MARLIN at class level | 4 or 8; `-1,32,64,128` | CUDA, Linux, Hopper SM90 only; FP16/BF16; `K % 64 == 0`, `N % 128 == 0`; `desc_act=False`. |
 | `bitblas_awq.py` / `AWQBitBlasKernel` (`AwqBitBLASLinear` alias) | `AWQ_BITBLAS` / `awq_bitblas` | GEMM, BITBLAS | 4; `-1,32,64,128` | CUDA, Linux/Windows; FP16/BF16; `K` and `N` divisible by 16. |
@@ -551,7 +552,7 @@ Triton requires version >= 2.0.0; when Python's GIL is disabled, validation requ
 
 `AwqTritonPlan` records `path`, tile sizes, split-K, and optional warps/stages. Defaults are tiles `(32,32,32)`, split-K 8, and implicit launch warps/stages. Historical dispatch uses fused execution for `M <= 128` and temporary dequantization plus dense matmul for `M > 128`.
 
-`GPTQMODEL_AWQ_TRITON_SCHEDULE` selects `"auto"` (default) or `"legacy"`. Auto can use exact measured device/shape/dtype rules; the built-in table is gated on the source's precise RTX 4090 device profile and FP16 input/compute/output with FP32 accumulation. Unlisted cases retain legacy behavior; there is no general promise that one GPU family's threshold applies to another. Runtime measured rules can be registered with `register_awq_triton_rule()`, and explicit plans are validated before launch. Training deliberately keeps legacy scheduling.
+`GPTQMODEL_AWQ_TRITON_SCHEDULE` selects `"auto"` (default) or `"legacy"`. Auto can use exact measured device/shape/dtype rules; separate built-in tables are gated on the source's precise RTX 4090 and Radeon AI PRO R9700 (gfx1201) profiles and FP16 input/compute/output with FP32 accumulation. The HIP profile includes board name, gfx architecture, compute-unit count, and memory size; a different board or dtype does not inherit its rules. Unlisted cases retain legacy behavior; there is no general promise that one GPU family's threshold applies to another. Runtime measured rules can be registered with `register_awq_triton_rule()`, and explicit plans are validated before launch. Training deliberately keeps legacy scheduling.
 
 The scheduler has bounded plan/warmup caches (256 entries) and separate helpers to clear plans, warmup state, or registered rules. CUDA Graph capture performs cache lookup only and requires a successful eager prewarm for the **exact** plan/request; discovery, compilation, and benchmarking do not occur during capture. `candidate_plans()` describes an offline search space rather than performing online autotuning.
 
@@ -584,7 +585,18 @@ Its validator resolves `group_size=-1` to `K` and then accepts only normalized g
 
 GEMV_FAST uses the decode kernel only for rank-3 input with `batch_size < 8` and `n_tokens == 1`. Other shapes, including flattened rank-2 input, use the prefill entry point. Its fast packer requires `K % 64 == 0` and `N % 4 == 0` for its reshapes; these constraints are additional to the generic class metadata. Runtime preparation makes weights, scales, offsets, and bias contiguous and resident on the execution device. `LLMAwqLinear` uses that same execution logic with the `scaled_zeros` buffer.
 
-**ROCm:** the GEMV, GEMV_FAST, and LLM_AWQ kernels are now declared CUDA-only — they call the shared AWQ native extension (`gemv_forward`/`gemmv2_forward`/`gemv_fast_forward_decode`), whose `cuda_fp16.h`, CUDA inline asm, and 64-bit warp mask cannot be built by hipcc. Loading one of those formats on ROCm raises `NotImplementedError` naming `AWQ_GEMM_TRITON` instead of failing later with a bare “no valid quant linear”. For ROCm deployments, GEMM-format checkpoints with validated Triton or portable Torch execution are the supported path; the Triton GEMM requires Triton >= 2.0.0 (>= 3.4.0 with the GIL disabled).
+**Portable GEMV:** `BACKEND.AWQ_GEMV_TRITON` (string `"awq_gemv_triton"`; legacy `GEMV_TRITON` / `"gemv_triton"`) reads the same INT32 GEMV checkpoint without the native CUDA extension. It is an explicit-only Linux backend for CUDA/ROCm with FP16 compute/scales, output width divisible by 8, no automatic padding, and normalized group size 64 or 128 (`-1` is accepted only when `K` resolves to one of those). It checks packed-buffer co-location and casts the kernel result back to the input dtype before bias and optional LoRA adapter processing. Ada/RDNA4 launch tables target decode (`M == 1`); wider batches still read packed weights through this kernel, but are not promised a speedup. It does not read GEMV_FAST or LLM_AWQ layouts.
+
+```python
+from gptqmodel import BACKEND, GPTQModel
+
+# A compatible four-bit AWQ GEMV checkpoint, not a GEMM/GEMV_FAST checkpoint.
+model = GPTQModel.load(
+    "/models/awq-gemv", backend=BACKEND.AWQ_GEMV_TRITON, device="cuda:0"
+)
+```
+
+**ROCm native restriction:** `AWQ_GEMV`, `AWQ_GEMV_FAST`, and the LLM_AWQ native class remain CUDA-only: their shared extension uses `cuda_fp16.h`, CUDA inline asm, and a warp mask that hipcc cannot build. AUTO does not switch GEMV checkpoints to Triton. On ROCm, explicitly select `AWQ_GEMV_TRITON` for compatible GEMV checkpoints, or use a GEMM-format checkpoint with AUTO, `AWQ_GEMM_TRITON`, or portable Torch. GEMV_FAST/LLM_AWQ still have no equivalent ROCm Triton reader. The Triton GEMM requires Triton >= 2.0.0 (>= 3.4.0 with the GIL disabled).
 
 ### Marlin and Machete
 
@@ -693,7 +705,7 @@ The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/08efb7c772bef28bb06482076cb1141ab1089881).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/2a82112d64ff2460ec4e0549b167387ad14601bf).
 
 | Area | Key paths |
 | --- | --- |
@@ -702,12 +714,12 @@ Paths below are relative to the [verified source tree](https://github.com/ModelC
 | Shared preprocessor planning | `gptqmodel/looper/module_preprocessor.py` |
 | AWQ graph transforms | `gptqmodel/quantization/awq/quantize/scale.py`, `gptqmodel/quantization/awq/modules/act.py` |
 | Packing and calibration helpers | `gptqmodel/quantization/awq/utils/packing_utils.py`, `calib_data.py`, `module.py`, `utils.py` in that directory |
-| Triton implementation/policy | `gptqmodel/quantization/awq/modules/triton/gemm.py`, `gptqmodel/quantization/awq/modules/triton/scheduler.py` |
+| Triton implementation/policy | `gptqmodel/quantization/awq/modules/triton/gemm.py`, `gemv.py`, `scheduler.py` in that directory |
 | Public model integration | `gptqmodel/models/auto.py`, `gptqmodel/models/base.py`, `gptqmodel/models/loader.py`, `gptqmodel/models/writer.py` |
 | Backend registry/validation | `gptqmodel/utils/backend.py`, `gptqmodel/utils/importer.py`, `gptqmodel/nn_modules/qlinear/__init__.py` |
 | Native AWQ runtime | `gptqmodel/utils/awq.py`, `gptqmodel/utils/cpp.py`, `gptqmodel/extension.py`, `gptqmodel_ext/awq/` |
 | Native GEMM/GEMV/fast | `gptqmodel/nn_modules/qlinear/gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py` in that directory; `gptqmodel/utils/gemv.py` |
-| Triton qlinear | `gptqmodel/nn_modules/qlinear/gemm_awq_triton.py` |
+| Triton qlinear | `gptqmodel/nn_modules/qlinear/gemm_awq_triton.py`, `gemv_awq.py` in that directory |
 | Marlin | `gptqmodel/nn_modules/qlinear/marlin_awq.py`, `gptqmodel/utils/marlin.py` |
 | Machete | `gptqmodel/nn_modules/qlinear/machete_awq.py`, `gptqmodel/utils/machete.py` |
 | BitBLAS | `gptqmodel/nn_modules/qlinear/bitblas_awq.py`, `gptqmodel/nn_modules/qlinear/bitblas.py` |

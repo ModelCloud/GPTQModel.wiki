@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`40948a6eb4992d29e93a7f775eacceb4b7d587a9`](https://github.com/ModelCloud/GPTQModel/tree/40948a6eb4992d29e93a7f775eacceb4b7d587a9), which declares GPT-QModel `7.9.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`2a82112d64ff2460ec4e0549b167387ad14601bf`](https://github.com/ModelCloud/GPTQModel/tree/2a82112d64ff2460ec4e0549b167387ad14601bf), which declares GPT-QModel `7.9.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -231,13 +231,14 @@ The final four numeric controls use direct `int`/`float` conversion during modul
 | `GPTQMODEL_CPU_BF16X3` | True; `env_flag` | Allow eligible oneDNN BF16x3 FP32 matmul; requires the checked CPU ISA and API; `utils/cpu_features.py`. |
 | `GPTQMODEL_EXL3_CPU_BF16X3` | True; `env_flag` | EXL3-specific BF16x3 eligibility; `nn_modules/exllamav3_torch.py`. |
 | `GPTQMODEL_BITSANDBYTES_CPU_PACKED` | False; `env_flag` | Opt-in CPU packed BitsAndBytes implementation eligibility. |
+| `GPTQMODEL_BNB_TRITON` | False; `env_flag` | Force the fused four-bit Triton path for A/B use on a registered family (Ada/RDNA4), still requiring at least 16 flattened rows and FP16/BF16 compute. RDNA4 is enabled by default on ROCm; setting `0` does not disable that default. See [BitsAndBytes](BitsAndBytes). |
 | `GPTQMODEL_BITSANDBYTES_CPU_INT8_DENSE` | True; `env_flag` | Named CPU INT8 fallback eligibility in `qlinear/bitsandbytes.py`; this name is an implementation switch, not an exception to the quantized-storage rule. |
 | `GPTQMODEL_FLOATX_CPU_THREADS` | Usually `8`; `32` for eligible large calls with at least `64*1024*1024` elements | Thread count capped to `1..min(32, os.cpu_count() or 1)`; invalid text uses auto default; `quantization/dtype.py`. |
 | `GPTQMODEL_FLOATX_CPU_FORCE_NATIVE_FP8` | Off; accepts `1`, `true`, `yes`, `on` | Force the native CPU FP8 conversion candidate before normal size-based eligibility; not `env_flag`. |
 | `GPTQ_TORCH_STREAMING` | `0`; `bool(int(...))` | Torch qlinear streaming mode. |
 | `GPTQ_TORCH_STREAM_TILE` | `512`; integer | Output-column streaming tile size. |
 | `GPTQ_TORCH_TRITON_DEQUANT` | Auto | If unset, follows Triton availability; explicit `0`, `false`, `False` disable, other values permit it only if Triton dequant is available. |
-| `GPTQ_TORCH_ROCM_GEMV`, `GPTQ_TORCH_ROCM_GEMM` | `1`; `bool(int(...))` | Permit eligible ROCm Torch-backend optimized GEMV/GEMM paths. |
+| `GPTQ_TORCH_ROCM_GEMV`, `GPTQ_TORCH_ROCM_GEMM` | `1`; `bool(int(...))` | Permit eligible ROCm **and Ada (SM 8.9)** Torch-backend fused GEMV/GEMM paths. Ada small-M GEMM additionally needs 2–16 rows, K/N <= 2048, FP16/BF16, and the common packed/alignment checks; RDNA4 keeps its FP16-only GEMM gate. Both depend on Triton dequant eligibility. |
 | `GPTQ_TORCH_CACHE_WEIGHTS`, `GPTQ_TORCH_LOOKAHEAD` | `0`; `bool(int(...))` | Retired compatibility switches in `qlinear/torch.py`. A nonzero value calls a shim that emits `FutureWarning` and leaves caching/lookahead disabled. They do not enable dense weight reuse or speculative dense prefetch in this revision. |
 | `GPTQMODEL_GGUF_CPP_THREADS` | Torch thread count | GGML CPU thread override, clamped to at least one; invalid text falls back. |
 | `GPTQMODEL_GGUF_CPP_NATIVE_MATMUL` | Auto benchmarks GGML versus Torch per shape/dtype/qtype | Explicit values other than `0`, `false`, `off` enable native candidate; unsupported qtypes remain excluded. Failures fall back to Torch. |
@@ -400,7 +401,8 @@ Examples outside GPTQ:
 | Class / family | Bits and groups | Ordering/symmetry | Important constraints |
 | --- | --- | --- | --- |
 | `AwqGEMMLinear` / GEMM | 4; -1,16,32,64,128 | Both declared values | CUDA; FP16/BF16. |
-| `AwqGEMVLinear` / GEMV | 4; -1,64,128 | Both declared values | CUDA declaration; FP16 only. On ROCm the GEMV-family layouts raise `NotImplementedError` naming `AWQ_GEMM_TRITON`. |
+| `AwqGEMVLinear` / GEMV | 4; -1,64,128 | Both declared values | Native CUDA only; FP16. On ROCm explicitly choose `BACKEND.AWQ_GEMV_TRITON` for a compatible GEMV checkpoint, or use a GEMM checkpoint with AUTO/`AWQ_GEMM_TRITON`. AUTO does not switch GEMV to Triton. |
+| `AwqGEMVTritonLinear` / GEMV | 4; normalized 64,128 (`-1` only when K resolves accordingly) | Both declared values | Explicit-only Linux CUDA/ROCm; FP16 compute, INT32 storage, N divisible by 8, no auto-padding. Not a GEMV_FAST/LLM_AWQ reader. |
 | `AwqGEMVFastLinear` / GEMV_FAST | 4; -1,16,32,64,128 | Both declared values | CUDA declaration; FP16; format-specific `int16` packing. |
 | `QQQLinear` / QQQ | 4; -1,128 | `desc_act=False`, `sym=True` | Linux CUDA declaration; NVIDIA capability at least 8.0; FP16/BF16 activation declarations, with the native forward converting to FP16 internally and restoring the input dtype. On ROCm it is rejected up front and AUTO selects the portable `QQQTorchLinear`. |
 
@@ -699,10 +701,10 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/models/auto.py`, `base.py`, `loader.py`, `writer.py`, `_const.py`
 - `gptqmodel/quantization/config.py`, `gptq.py`, `qqq.py`, `gptq_cuda.py`, `dtype.py`, `npu_linalg.py`
 - `gptqmodel/quantization/awq/modules/triton/`, `gptqmodel/quantization/paroquant/`
-- `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `gguf.py`, `gguf_cpp.py`
+- `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `bitsandbytes_triton.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`
