@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`2a82112d64ff2460ec4e0549b167387ad14601bf`](https://github.com/ModelCloud/GPTQModel/tree/2a82112d64ff2460ec4e0549b167387ad14601bf), which declares GPT-QModel `7.9.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`11cedb69`](https://github.com/ModelCloud/GPTQModel/tree/11cedb69f07416a226f2ccbe918c29d2e06bcedb), which declares GPT-QModel `7.9.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -265,7 +265,7 @@ Integer-based Torch flags accept numeric strings, not `true`/`false`. GGUF fused
 | `CUDA_VISIBLE_DEVICES` | CUDA visibility/logical indexing. Set before Python/Torch initialization; `optimize/_common.py` also writes and verifies it for its CLI. |
 | `ROCR_VISIBLE_DEVICES` | ROCm visibility variable considered by optimizer GPU setup. `models/auto.py` deletes it when both it and `CUDA_VISIBLE_DEVICES` are present, preferring the CUDA visibility setting to avoid the ROCm conflict. |
 | `CUDA_DEVICE_ORDER` | `models/auto.py` sets `PCI_BUS_ID` if the current value is missing or empty, preserving a nonempty explicit value. CI also selects PCI bus ordering. |
-| `PYTORCH_ALLOC_CONF` | `models/auto.py` sets `expandable_segments:True,max_split_size_mb:256,garbage_collection_threshold:0.7` if missing or empty, before that module's Torch import. This cannot guarantee application startup order if Torch was already imported elsewhere. Set explicitly before process startup for reliable effect; it cannot create additional VRAM. |
+| `PYTORCH_ALLOC_CONF`, `PYTORCH_CUDA_ALLOC_CONF` | At package import, before submodule imports, `_alloc_conf.py` sets both to `expandable_segments:True,max_split_size_mb:256,garbage_collection_threshold:0.7` only when neither has a nonempty value. Explicit caller settings are preserved. Already-initialized native CUDA gets a best-effort runtime update; non-native backends are left alone. For wide-layer Hessian OOMs, try `PYTORCH_ALLOC_CONF=backend:cudaMallocAsync` before Python starts; see [allocator defaults and caveats](Memory-Offload-and-Multi-GPU#cuda-allocator-defaults-and-wide-layer-ooms), including unsupported memory snapshots. |
 | `LOGBAR_ANIMATION` | LogBar's animation control; CI sets `0`. It is not the logger's sole pytest-capture detection mechanism. |
 | `PYTEST_CURRENT_TEST` | Pytest-owned signal used with non-TTY stdout to suppress live redraw during test capture. |
 | `GPU_ALLOCATOR_URL` | CI/optimization GPU-allocation service setting, not a qlinear backend or local device-selection API. |
@@ -424,6 +424,8 @@ When diagnosing selection, include dimensions, activation dtype, packing dtype, 
 
 Quantization works with original weights, forward activations, method-specific statistics, temporary solver tensors, packing buffers, and sometimes multiple devices/replicas. Inference checkpoint size is not a peak-quantization-memory estimate. Identify the stage from the traceback and optional timing/Hessian/telemetry logs before choosing a remedy.
 
+For a very wide projection, a single Hessian/factor/workspace request can fail with substantial free VRAM, including `cuMemSetAccess` OOMs under expandable segments. Try `PYTORCH_ALLOC_CONF=backend:cudaMallocAsync python quantize.py` before process startup. The backend is opt-in and does not support memory snapshots/history; see [wide-layer allocator guidance](Memory-Offload-and-Multi-GPU#cuda-allocator-defaults-and-wide-layer-ooms).
+
 | Setting | Actual default | Diagnostic action |
 | --- | --- | --- |
 | `quantize(..., batch_size=...)` | `1` | Reduce a larger batch to one. Models that disallow batch quantization force one. |
@@ -484,10 +486,12 @@ The selector accepts device information through normalization helpers, including
 | ROCm shown as CUDA in Torch | Expected API convention; GPT-QModel checks `IS_ROCM` and backend support separately. Do not select a CUDA-only extension based solely on `torch.cuda.is_available()`. |
 | CPU fallback unexpectedly used | Inspect requested versus AUTO backend, optional import failures, actual tensor placement and device validation. |
 | Wrong ordinal after masking | Report original visibility variables and in-process enumerated names/capabilities. |
+| Explicit GPU list still uses excluded devices | For source quantization, use a list/tuple such as `device=("cuda:1", "cuda:2")` and leave `quantize_config.device` and `compute_device_filter` unset for automatic filtering. Existing filters are preserved. Older revisions expanded the list to all visible GPUs; see [specific GPU selection](Memory-Offload-and-Multi-GPU#selecting-specific-gpus-at-load-time). |
+| Native QQQ fails on a non-current CUDA device | Current dispatch guards the activation tensor's CUDA context and restores the caller's device. Upgrade older revisions that could produce NaNs/illegal accesses in sharded inference; this does not relax QQQ's kernel requirements. See [QQQ](QQQ#native-extension-utilsqqqpy). |
 | Unsupported NPU or XPU operation | Check the selected qlinear class and platform API support. `hw/ascend_npu.md` lists missing CUDA-equivalent capability/memory APIs. |
 | Optimizer CLI waits for GPU | `optimize/_common.py` has GPU allocation/idle-gate behavior beyond normal model loading. Check CLI arguments and allocator availability. |
 
-`CUDA_DEVICE_ORDER` and allocator defaults applied during import preserve existing user values and may be too late if Torch was imported first. Explicit process-start environment is more reliable than relying on import side effects.
+`CUDA_DEVICE_ORDER` and allocator defaults preserve existing nonempty user values. Allocator defaults are now installed before package submodule imports, with a best-effort runtime update if native CUDA was already initialized. Explicit process-start environment remains more reliable than import side effects, especially when choosing a different allocator backend.
 
 ## `trust_remote_code` and Hugging Face loading
 
@@ -695,6 +699,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 
 - `gptqmodel/utils/env.py`, `logger.py`, `cpp.py`, `device_telemetry.py`
 - `gptqmodel/extension.py`, `gptqmodel/version.py`, `gptqmodel/__init__.py`
+- `gptqmodel/_alloc_conf.py`, `docs/multi_gpu_quantization.md`, `tests/test_alloc_conf.py`, `tests/test_layerwise_device_placement.py`
 - `gptqmodel/utils/marlin.py`, `machete.py`, `bitblas.py`, `paroquant.py`, `awq.py`, `qqq.py`, `vptq_cuda.py`, `hadamard.py`, `exllamav2.py`
 - `gptqmodel/utils/importer.py`, `backend.py`, `model.py`, `looper_helpers.py`, `linalg_warmup.py`, `rocm.py`, `cpu_features.py`
 - `gptqmodel/utils/hf.py`, `internal_gguf.py`, `modelscope.py`, `calibration.py`, `gptqmodel/utils/__init__.py`
@@ -704,7 +709,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `bitsandbytes_triton.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/2a82112d64ff2460ec4e0549b167387ad14601bf/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`

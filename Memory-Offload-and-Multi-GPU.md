@@ -23,7 +23,7 @@
 
 GPT-QModel has several independent memory and placement controls: quantization calculation pools, calibration-cache placement, optional forward data parallelism, lazy checkpoint materialization, and completed-module disk offload. These controls solve different problems. Merely exposing more GPUs does not enable parallel quantization, and inference `device_map="auto"` is not the quantization pool scheduler.
 
-This page describes commit [`eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa`](https://github.com/ModelCloud/GPTQModel/tree/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa). Device availability, model-definition strategy support, quantization method, Python threading mode, host RAM, and disk bandwidth affect the actual execution path.
+This page describes commit [`11cedb69`](https://github.com/ModelCloud/GPTQModel/tree/11cedb69f07416a226f2ccbe918c29d2e06bcedb). Device availability, model-definition strategy support, quantization method, Python threading mode, host RAM, and disk bandwidth affect the actual execution path.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -109,6 +109,50 @@ The lower-level `_resolve_strategy_device_pool()` then implements these rules:
 4. Unsupported values or entries outside the available pool raise `ValueError`.
 
 An empty result from `compute_device_filter` is different from a pool validation error: the looper warns and retains the unfiltered device list. Do not use an empty callback result to request "no compute devices." Use explicit device names and return the devices intended for the run.
+
+### Selecting specific GPUs at load time
+
+For source-model quantization, `GPTQModel.load(..., device=("cuda:1", "cuda:2"))` uses those concrete devices for layer-wise checkpoint placement rather than expanding the request to every visible GPU. Lists and tuples of at least two distinct, indexed non-CPU devices qualify; duplicates are removed in first-occurrence order. A single device, a family selector, or an entry without an ordinal does not activate this explicit-list behavior.
+
+Leave `quantize_config.device` and `compute_device_filter` unset to let the loader propagate the list into the quantization compute filter. An existing filter is preserved, and setting `quantize_config.device` explicitly bypasses that automatic filter installation. The looper chooses its primary forward/activation device from the filtered pool, not from the original family-wide pool. This fixes earlier runs where requesting two GPUs could still use all visible GPUs.
+
+```python
+from gptqmodel import GPTQModel, QuantizeConfig
+
+quant_config = QuantizeConfig(bits=4, group_size=128)
+model = GPTQModel.load(
+    "MODEL_REPO_OR_LOCAL_PATH",
+    quantize_config=quant_config,
+    device=("cuda:1", "cuda:2"),
+    dtype="bfloat16",
+)
+model.quantize(calibration_dataset)
+model.save("My-GPTQ")
+```
+
+Ordinals remain process-logical after `CUDA_VISIBLE_DEVICES`. This is a quantization-placement control, not inference tensor parallelism; use `device_map` for saved-model inference placement. Method restrictions and dense/MoE pool validation still apply.
+
+### CUDA allocator defaults and wide-layer OOMs
+
+Before importing submodules, `gptqmodel/__init__.py` calls the dependency-light `_alloc_conf.py` helper. If neither `PYTORCH_ALLOC_CONF` nor its legacy spelling `PYTORCH_CUDA_ALLOC_CONF` has a nonempty value, both receive:
+
+```text
+expandable_segments:True,max_split_size_mb:256,garbage_collection_threshold:0.7
+```
+
+A caller's nonempty setting in either variable is preserved. If CUDA was already initialized, the helper also makes a best-effort attempt to apply these defaults through Torch's runtime settings hook for the native allocator only. It leaves an active non-native backend alone. Set allocator configuration before Python starts for reliable startup behavior; the helper does not switch an already-selected backend.
+
+Expandable segments do not eliminate every wide-layer allocation failure. GPTQ's FP32 Hessian scales as `columns ** 2 * 4` bytes: at width 40960, the Hessian alone is **6.25 GiB**. Together with its Cholesky factor and cuSOLVER workspace, roughly three such buffers can coexist. Data-parallel devices retain full partial Hessians, and global materialization adds an accumulator on the target device. The native allocator can fail a multi-GiB request despite substantial reported free VRAM, including a `cuMemSetAccess` OOM with expandable segments.
+
+For these CUDA runs, select the async allocator before process startup:
+
+```bash
+PYTORCH_ALLOC_CONF=backend:cudaMallocAsync python quantize.py
+```
+
+GPTQ logs this escape hatch when native-allocator Hessian OOM handling falls back to CPU. `cudaMallocAsync` is opt-in, not the package default, and does not reduce the mathematical workspace requirement. The repository's multi-GPU guide reports a completed 80-layer run on four RTX 4090s where native allocation failed, and 237/237 bit-identical tensors in a separate native-versus-async comparison; these are measured cases, not capacity guarantees.
+
+On the async backend, `torch.cuda.memory_snapshot()` and `torch.cuda.memory._record_memory_history()` are unsupported. Allocation/reservation statistics, `memory_summary()`, `mem_get_info()`, and `empty_cache()` remain available. `expandable_segments` is a native-allocator feature and is ignored by the async backend.
 
 ## Usage examples
 
@@ -523,6 +567,7 @@ P2P is not NCCL P2P. The GSQ `gloo`/`nccl` distributed path (`gptqmodel/quantiza
 | Several GPUs are visible but work stays serial | Verify the relevant dense versus MoE strategy, effective device pool, method restriction, model support, GIL state, and stage's serial-forward rules. |
 | Invalid pool device despite the physical GPU existing | Use process-logical ordinals after `CUDA_VISIBLE_DEVICES`; ensure explicit pools are subsets after filtering. |
 | OOM after enabling forward parallelism | Module replicas and their state can increase memory; try `auto_forward_data_parallel=False` independently of pool strategy. |
+| Wide-layer Hessian OOM despite free VRAM, or `cuMemSetAccess` OOM | Account for the Hessian, factor, workspace, and partials; try `PYTORCH_ALLOC_CONF=backend:cudaMallocAsync` before startup. See [allocator caveats](#cuda-allocator-defaults-and-wide-layer-ooms). |
 | Calibration cache still occupies CPU RAM | `None` follows capture placement; choose an explicit device or `"balanced"` if appropriate, and account for masks/kwargs too. |
 | More GPU memory available but host memory rises | Pinned activation queues, serialization staging, pickle conversion, and retained calibration tensors still consume RAM. |
 | Temporary offload directory disappeared | Keep shared config/handle lifetime valid; use an explicit durable scratch path when required and do not manually clean live backing files. |
@@ -535,27 +580,29 @@ Do not clean module working directories until finalizers, offload hooks, queued 
 
 ## Source files
 
-- [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/quantization/config.py)
-- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/models/loader.py)
-- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/models/auto.py)
-- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/importer.py)
-- [`gptqmodel/utils/structure.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/structure.py)
-- [`gptqmodel/looper/module_looper.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/looper/module_looper.py)
-- [`gptqmodel/looper/stage_subset.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/looper/stage_subset.py)
-- [`gptqmodel/looper/stage_inputs_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/looper/stage_inputs_capture.py)
-- [`gptqmodel/utils/threadx.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/threadx.py)
-- [`gptqmodel/utils/threads.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/threads.py)
-- [`gptqmodel/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/__init__.py)
-- [`gptqmodel/utils/offload.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/offload.py)
-- [`gptqmodel/utils/disk.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/disk.py)
-- [`gptqmodel/utils/device.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/device.py)
-- [`gptqmodel/utils/device_telemetry.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/device_telemetry.py)
-- [`gptqmodel/utils/cuda_activation_buffer.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/cuda_activation_buffer.py)
-- [`gptqmodel/utils/memory.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/memory.py)
-- [`gptqmodel/utils/vram.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/vram.py)
-- [`gptqmodel/utils/p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/gptqmodel/utils/p2p.py)
-- [`docs/multi_gpu_quantization.md`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/docs/multi_gpu_quantization.md)
-- [`scripts/benchmark_multi_gpu_p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa/scripts/benchmark_multi_gpu_p2p.py)
+- [`gptqmodel/_alloc_conf.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/_alloc_conf.py)
+- [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/quantization/gptq.py)
+- [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/quantization/config.py)
+- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/loader.py)
+- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/auto.py)
+- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/utils/importer.py)
+- [`gptqmodel/utils/structure.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/utils/structure.py)
+- [`gptqmodel/looper/module_looper.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/looper/module_looper.py)
+- [`gptqmodel/looper/stage_subset.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/looper/stage_subset.py)
+- [`gptqmodel/looper/stage_inputs_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/looper/stage_inputs_capture.py)
+- [`gptqmodel/utils/threadx.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/utils/threadx.py)
+- [`gptqmodel/utils/threads.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/utils/threads.py)
+- [`gptqmodel/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/__init__.py)
+- [`gptqmodel/utils/offload.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/utils/offload.py)
+- [`gptqmodel/utils/disk.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/utils/disk.py)
+- [`gptqmodel/utils/device.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/utils/device.py)
+- [`gptqmodel/utils/device_telemetry.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/utils/device_telemetry.py)
+- [`gptqmodel/utils/cuda_activation_buffer.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/utils/cuda_activation_buffer.py)
+- [`gptqmodel/utils/memory.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/utils/memory.py)
+- [`gptqmodel/utils/vram.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/utils/vram.py)
+- [`gptqmodel/utils/p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/utils/p2p.py)
+- [`docs/multi_gpu_quantization.md`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/docs/multi_gpu_quantization.md)
+- [`scripts/benchmark_multi_gpu_p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/scripts/benchmark_multi_gpu_p2p.py)
 
 ## See also
 

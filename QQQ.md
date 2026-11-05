@@ -321,6 +321,8 @@ Only a packed INT4 CPU representation and unpermuted scale metadata are cached. 
 
 ### Native extension: `utils/qqq.py`
 
+The native `qqq_gemm` dispatch enters the CUDA context of its activation tensor (`A.device()`) for the call and restores the caller's context afterward. A QQQ module on `cuda:1` can therefore run while the calling thread's current device is `cuda:0`, including `device_map`-sharded models; earlier revisions could launch in the wrong context and produce NaNs or illegal memory accesses. This fixes device-context selection, not tensor-parallel execution or the other dtype/shape/device requirements above. Regression coverage is in `tests/test_qqq_jit.py`.
+
 `TorchOpsJitExtension` registers extension `gptqmodel_qqq_ops`, namespace `gptqmodel_qqq`, required operation `qqq_gemm`, and the sources `gptqmodel_ext/qqq/qqq.cpp` and `qqq_gemm.cu`. Its CUDA include resolver explicitly checks for `cusparse.h`. `requires_cuda=True` checks Torch's CUDA-facing availability API, not the GPU vendor; the shared loader's ROCm handling does not by itself establish portability of these native kernels.
 
 ```python
@@ -404,7 +406,7 @@ See [MLX on Apple Silicon](MLX-Apple-Silicon) for installation, model conversion
 
 ## Source files
 
-The behavior above follows the implementation at [08efb7c7](https://github.com/ModelCloud/GPTQModel/commit/08efb7c772bef28bb06482076cb1141ab1089881). Relevant paths in the repository:
+The behavior above follows the implementation at [11cedb69](https://github.com/ModelCloud/GPTQModel/commit/11cedb69f07416a226f2ccbe918c29d2e06bcedb). Relevant paths in the repository:
 
 | Path | Responsibility |
 | --- | --- |
@@ -417,6 +419,7 @@ The behavior above follows the implementation at [08efb7c7](https://github.com/M
 | `gptqmodel/nn_modules/qlinear/qqq.py` | `QQQLinear`, `QQQTorchLinear`, packing, dynamic activation quantization |
 | `gptqmodel/utils/qqq.py` | Native extension configuration and operation wrappers |
 | `gptqmodel_ext/qqq/qqq.cpp`, `qqq_gemm.cu`, `qqq_gemm.h` | Native QQQ operation and kernel |
+| `tests/test_qqq_jit.py` | Native extension and non-current-device dispatch regressions |
 | `gptqmodel/extension.py` | Central extension registration |
 | `gptqmodel/nn_modules/qlinear/mlx.py` | QQQ packed-source compatibility and MLX transfer |
 | `gptqmodel/nn_modules/qlinear/mlx_qqq.py` | MLX QQQ inference wrapper |

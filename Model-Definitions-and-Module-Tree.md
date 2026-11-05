@@ -27,7 +27,7 @@
 
 A model definition tells GPT-QModel how a Hugging Face model is organized, which modules may be quantized, the order in which their activations must be collected, and which model-specific loading and replay hooks are necessary. Definitions are Python subclasses of `BaseQModel` in `gptqmodel/models/definitions/`; `MODEL_MAP` in `gptqmodel/models/auto.py` selects one using the checkpoint configuration's `model_type`.
 
-This page describes the source at revision `40948a6eb4992d29e93a7f775eacceb4b7d587a9`. Architecture names and Transformers layouts change between releases; inspect the definition shipped with the installed GPT-QModel version, not just a checkpoint's marketing name.
+This page describes the source at revision `11cedb69f07416a226f2ccbe918c29d2e06bcedb`. Architecture names and Transformers layouts change between releases; inspect the definition shipped with the installed GPT-QModel version, not just a checkpoint's marketing name.
 
 **The current declaration is named `module_tree`.** There is no `BaseQModel.layers_modules_tree` declaration in this revision. Similarly, “base modules” and “layer modules” describe computed plans: use `get_base_modules()`, `build_layer_modules()`, `simple_layer_modules()`, and `full_layer_modules()`, rather than assigning old `base_modules` or `layer_modules` lists.
 
@@ -77,7 +77,7 @@ def __init__(
 ):
 ```
 
-Source: [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/base.py).
+Source: [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/base.py).
 
 Important definition attributes and their **base-class** defaults:
 
@@ -86,7 +86,7 @@ Important definition attributes and their **base-class** defaults:
 | `module_tree` | `None` | Root path, layer-container delimiter, and layer-relative module mapping; may contain multiple complete variants. |
 | `module_tree_overrides` | `None` | Mapping from `METHOD` to a tree override applied for that quantization method. |
 | `lm_head` | `"lm_head"` | Output-head path. Quantizing the head is separately controlled by the quantization configuration. |
-| `pre_lm_head_norm_module` | `None` | Final normalization applied to cached inputs before head quantization. Some definitions supply alternative paths. |
+| `pre_lm_head_norm_module` | `None` | Final normalization applied to cached inputs before head quantization; a path string or ordered list of alternative paths. A nonempty declaration that cannot be resolved raises `ValueError`. |
 | `rotary_embedding` | `None` | Optional architecture-specific rotary embedding path. |
 | `layer_modules_strict` | `True` | Require planned modules to exist; heterogeneous/optional-layer definitions may set `False`. Unresolved quantization specs are tracked across layers and reported at run exit. |
 | `awq_scale_optimize_shape_dependent_modules` | `None` | Optional module names whose AWQ scale search needs architecture-specific shape handling. |
@@ -167,6 +167,22 @@ Flags on a dictionary parent describe that parent entry; they are not recursive 
 
 Class-level planning calls use the static declaration; calls through an instance use its selected tree. `__getattribute__` wraps the tree-sensitive class methods in a `ContextVar` binding, and the quantized loader uses `_module_tree_context()` while planning before wrapper construction. One instance's method override must not affect another model instance.
 
+### Final norm path resolution
+
+The shared resolver normalizes `pre_lm_head_norm_module` to an ordered, deduplicated list of nonempty strings (tuples are accepted too). Exact `get_submodule()` matches take precedence across all candidates; prefix matching is attempted only if no exact candidate resolves. The head-input hook uses the first resolved module, and norm-tuning discovery uses the same resolver. `None` leaves the final norm unset; invalid declarations raise `TypeError`, and an unresolved nonempty declaration raises rather than silently skipping the norm or passing `None` into `pre_quantize()`.
+
+Definitions accommodate these text-decoder layouts:
+
+| Definition | Ordered final-norm candidates |
+| --- | --- |
+| Qwen3-VL base | `model.language_model.norm`, `language_model.norm`, `model.norm`, `norm` |
+| Mistral3, GLM4V, Voxtral | `model.language_model.norm`, `model.norm` |
+| Ovis2 | `model.language_model.norm`, `model.language_model.model.norm` |
+| GLM-ASR | `language_model.norm`, `language_model.model.norm` |
+| Ernie 4.5 VL MoE | `model.language_model.norm`, `language_model.norm`, `model.norm` |
+
+See `tests/test_pre_lm_head_norm_resolution.py` for layout regressions. These candidates do not change which vision/audio towers are quantized.
+
 ## Traversal and derived plans
 
 ```python
@@ -174,14 +190,14 @@ Class-level planning calls use the static declaration; calls through an instance
 def full_layer_modules(cls, model_config=None, is_awq_quantize: bool = False, include_capture_only: bool = False):
 ```
 
-Source: [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/base.py).
+Source: [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/base.py).
 
 ```python
 @classmethod
 def simple_layer_modules(cls, model_config, quantize_config, is_awq_quantize: bool = False, include_capture_only: bool = False):
 ```
 
-Source: [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/base.py).
+Source: [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/base.py).
 
 ```python
 @classmethod
@@ -193,7 +209,7 @@ def shared_input_plan(
 ) -> SharedInputPlan:
 ```
 
-Source: [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/base.py).
+Source: [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/base.py).
 
 | API | Result and purpose |
 |---|---|
@@ -230,7 +246,7 @@ This recursive helper removes parsed flags from strings and keys, choosing the f
 
 Non-AWQ expansion is projection-major within a block: all expert `gate_proj` paths, then all `up_proj` paths, etc. Entries without `{expert_index}` are emitted once, even in a mixed expert/shared/dense block, not repeated per routed expert. AWQ expansion preserves non-expert segments in forward order and expands expert segments expert-major where family cardinalities match. During MoE expansion, an all-capture-only block is removed from its original position (leaving an empty block); AWQ may attach its entries to a qualifying expert input block. Therefore, `include_capture_only=True` does not guarantee that a MoE parent remains in its own block in the full plan. Do not independently reorder shared experts and routed experts: replay depends on the declared order.
 
-[`LayerModuleCoverageTracker`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/looper/module_coverage.py) records per-spec hit/miss layer sets in both the calibration and weight-only loopers. Quantization and EoRA-generation entry points report coverage in `finally`, including exceptional exits. A spec with zero matches produces a `Quantization coverage` warning that it was **NOT quantized**; numeric path segments normalize to `.#` so expanded experts share one report entry. Specs present in only some layers produce an informational hybrid/optional summary, with per-spec counts at DEBUG level. This is a module-resolution diagnostic, not proof that every routed expert received calibration tokens or that an interrupted run completed. Strict definitions still raise on a missing module; intentionally excluded/capture-only entries belong in `:!`/`:?` declarations rather than stale quantization specs.
+[`LayerModuleCoverageTracker`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/looper/module_coverage.py) records per-spec hit/miss layer sets in both the calibration and weight-only loopers. Quantization and EoRA-generation entry points report coverage in `finally`, including exceptional exits. A spec with zero matches produces a `Quantization coverage` warning that it was **NOT quantized**; numeric path segments normalize to `.#` so expanded experts share one report entry. Specs present in only some layers produce an informational hybrid/optional summary, with per-spec counts at DEBUG level. This is a module-resolution diagnostic, not proof that every routed expert received calibration tokens or that an interrupted run completed. Strict definitions still raise on a missing module; intentionally excluded/capture-only entries belong in `:!`/`:?` declarations rather than stale quantization specs.
 
 ## Shared-input metadata and Hessian reuse
 
@@ -244,6 +260,14 @@ Non-AWQ expansion is projection-major within a block: all expert `gate_proj` pat
 * Metadata may span subsets, but runtime deduplication is within a subset: each subset elects its own leader. `dedup_followers`/`dedup_count` reflect only same-subset reuse.
 
 `probe_shared_inputs(layer, plan, forward)` installs pre-hooks, copies captured tensors to CPU, runs the supplied forward under inference mode, removes hooks, and checks call counts, shape, dtype, and exact tensor equality. Its report distinguishes `mismatches`, `unverified` groups, `undeclared` sharing, and `missing_modules`. `ok` is a strict alias of `fully_verified`, not “no mismatch among the experts that happened to run.” Cover unrouted experts deliberately before declaring a model type verified. See `tests/module_tree/test_shared_input_cpu_forward.py` for the real-forward verification gate.
+
+### Ricursive Ripple
+
+`RicursiveQModel` registers `model_type="ricursive"` for Ripple and requires `trust_remote_code=True`. Its `model.layers.#` tree includes attention q/k/v/g/o projections, per-head Q/K norms, four decoder norms (input, post-attention, pre-feedforward, post-feedforward), and MLP gate/up/down projections. Norm leaves remain non-quantized full-plan entries tagged for separate norm tuning (`:!:norm`), not packed linear targets. Full versus sliding attention does not change the quantization target set.
+
+Attention q/k/g declare `in=x`; **v does not**. With value residuals enabled, `v_proj` consumes a blend of the first-layer and current hidden states, so sharing its Hessian with q/k/g would be incorrect. As for any definition, declarations alone do not enable shared-input reuse without the verification allowlist.
+
+`after_model_load()` installs the idempotent compatibility helper in `gptqmodel/utils/ricursive_patch.py`: it handles Transformers 5 generation setup, cache/input slicing, prompt device movement, padded position/causal masks, and sliding-window cache/mask compatibility. A class declaring `_ricursive_tf5_native_fix` bypasses these shims; missing generation configuration is still populated when appropriate. See `tests/test_ricursive_support.py` for tree, value-residual, generation, and tiny quantize/save/reload coverage.
 
 ## Loading and dispatch
 
@@ -267,7 +291,7 @@ def load(
 ):
 ```
 
-Source: [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/auto.py).
+Source: [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/auto.py).
 
 `load()` normalizes model IDs/GGUF references, config dictionaries, backend/profile values, and trust settings. It checks supported embedded quantization metadata or quantization config files to choose source-model versus quantized loading. With a new quantization config, recognized native FP8/NVFP4 sources are treated as inputs for new quantization rather than automatically as finished inference checkpoints. Remote-adapter options are rejected on the source-model branch.
 
@@ -360,7 +384,7 @@ def save(
 ):
 ```
 
-Source: [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/base.py).
+Source: [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/base.py).
 
 `save()` dispatches on `self.quantized`. Ordinary quantized models use `save_quantized()`; a model flagged `_model_free_weight_only_replacements_only` instead uses `save_quantized_embeddings()`. Unquantized wrappers call the writer's redirecting `save_pretrained()` (see the warning below).
 
@@ -464,203 +488,204 @@ OLMo (`olmo`) and Helium (`helium`) reuse `LlamaQModel`: `model.layers.#` contai
 
 | `model_type` | Definition | Implementation | Registration |
 |---|---|---|---|
-| `afmoe` | `AfMoeQModel` | [`gptqmodel/models/definitions/afmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/afmoe.py) | Static |
-| `agnes` | `AgnesQModel` | [`gptqmodel/models/definitions/agnes.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/agnes.py) | Static |
-| `apertus` | `ApertusQModel` | [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/apertus.py) | Static |
-| `apertus1p5` | `Apertus1p5QModel` | [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/apertus.py) | Static |
-| `apertus1p5_text` | `Apertus1p5TextQModel` | [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/apertus.py) | Static |
-| `axk2` | `AXK2QModel` | [`gptqmodel/models/definitions/axk2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/axk2.py) | Static |
-| `baichuan` | `BaiChuanQModel` | [`gptqmodel/models/definitions/baichuan.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/baichuan.py) | Static |
-| `bailing_hybrid` | `BailingMoeQModel` | [`gptqmodel/models/definitions/bailing_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/bailing_moe.py) | Static |
-| `bailing_moe` | `BailingMoeQModel` | [`gptqmodel/models/definitions/bailing_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/bailing_moe.py) | Static |
-| `bloom` | `BloomQModel` | [`gptqmodel/models/definitions/bloom.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/bloom.py) | Static |
-| `brumby` | `BrumbyQModel` | [`gptqmodel/models/definitions/brumby.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/brumby.py) | Static |
-| `chatglm` | `ChatGLMQModel` | [`gptqmodel/models/definitions/chatglm.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/chatglm.py) | Static |
-| `codegen` | `CodeGenQModel` | [`gptqmodel/models/definitions/codegen.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/codegen.py) | Static |
-| `cohere` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `cohere2` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `cohere2_moe` | `Cohere2MoeQModel` | [`gptqmodel/models/definitions/cohere2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/cohere2_moe.py) | Static |
-| `cohere_compass` | `CohereCompassQModel` | [`gptqmodel/models/definitions/cohere_compass.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/cohere_compass.py) | Static |
-| `dbrx` | `DbrxQModel` | [`gptqmodel/models/definitions/dbrx.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/dbrx.py) | Static |
-| `dbrx_converted` | `DbrxConvertedQModel` | [`gptqmodel/models/definitions/dbrx_converted.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/dbrx_converted.py) | Static |
-| `deci` | `DeciLMQModel` | [`gptqmodel/models/definitions/decilm.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/decilm.py) | Static |
-| `deepseek_ocr2` | `DeepSeekOCR2QModel` | [`gptqmodel/models/definitions/deepseek_ocr2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/deepseek_ocr2.py) | Static |
-| `deepseek_v2` | `DeepSeekV2QModel` | [`gptqmodel/models/definitions/deepseek_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/deepseek_v2.py) | Static |
-| `deepseek_v3` | `DeepSeekV3QModel` | [`gptqmodel/models/definitions/deepseek_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/deepseek_v3.py) | Static |
-| `deepseek_v32` | `DeepSeekV32QModel` | [`gptqmodel/models/definitions/deepseek_v32.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/deepseek_v32.py) | Static |
-| `deepseek_v4` | `DeepSeekV4QModel` | [`gptqmodel/models/definitions/deepseek_v4.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/deepseek_v4.py) | Static |
-| `deepseek_vl` | `DeepSeekVLQModel` | [`gptqmodel/models/definitions/deepseek_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/deepseek_vl.py) | Static |
-| `deepseek_vl_v2` | `DeepSeekVLV2QModel` | [`gptqmodel/models/definitions/deepseek_vl_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/deepseek_vl_v2.py) | Static |
-| `diffusion_gemma` | `DiffusionGemmaQModel` | [`gptqmodel/models/definitions/diffusion_gemma.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/diffusion_gemma.py) | Static |
-| `dots1` | `Dots1QModel` | [`gptqmodel/models/definitions/dots1.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/dots1.py) | Static |
-| `dream` | `DreamQModel` | [`gptqmodel/models/definitions/dream.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/dream.py) | Static |
-| `ernie4_5` | `Ernie4_5QModel` | [`gptqmodel/models/definitions/ernie4_5.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/ernie4_5.py) | Static |
-| `ernie4_5_moe` | `Ernie4_5_MoeQModel` | [`gptqmodel/models/definitions/ernie4_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/ernie4_5_moe.py) | Static |
-| `ernie4_5_moe_vl` | `Ernie4_5_VLMoeQModel` | [`gptqmodel/models/definitions/ernie4_5_vl_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/ernie4_5_vl_moe.py) | Static |
-| `ernie4_5_vl_moe` | `Ernie4_5_VLMoeQModel` | [`gptqmodel/models/definitions/ernie4_5_vl_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/ernie4_5_vl_moe.py) | Static |
-| `exaone` | `ExaOneQModel` | [`gptqmodel/models/definitions/exaone.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/exaone.py) | Static |
-| `exaone4` | `Exaone4QModel` | [`gptqmodel/models/definitions/exaone4.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/exaone4.py) | Static |
-| `exaone4_5` | `Exaone4_5QModel` | [`gptqmodel/models/definitions/exaone4.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/exaone4.py) | Static |
-| `exaone4_5_text` | `Exaone4QModel` | [`gptqmodel/models/definitions/exaone4.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/exaone4.py) | Static |
-| `falcon` | `RwgQModel` | [`gptqmodel/models/definitions/rw.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/rw.py) | Static |
-| `falcon_h1` | `FalconH1QModel` | [`gptqmodel/models/definitions/falcon_h1.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/falcon_h1.py) | Static |
-| `falcon_mamba` | `FalconMambaQModel` | [`gptqmodel/models/definitions/falcon_mamba.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/falcon_mamba.py) | Static |
-| `flint` | `FlintQModel` | [`gptqmodel/models/definitions/flint.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/flint.py) | Static |
-| `gemma` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `gemma2` | `Gemma2QModel` | [`gptqmodel/models/definitions/gemma2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gemma2.py) | Static |
-| `gemma3` | `Gemma3ForConditionalGenerationGPTQ` | [`gptqmodel/models/definitions/gemma3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gemma3.py) | Static |
-| `gemma3_text` | `Gemma3QModel` | [`gptqmodel/models/definitions/gemma3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gemma3.py) | Static |
-| `gemma3n` | `Gemma3nForConditionalGenerationGPTQ` | [`gptqmodel/models/definitions/gemma3n.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gemma3n.py) | Static |
-| `gemma3n_text` | `Gemma3nTextQModel` | [`gptqmodel/models/definitions/gemma3n.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gemma3n.py) | Static |
-| `gemma4` | `Gemma4ForConditionalGenerationGPTQ` | [`gptqmodel/models/definitions/gemma4.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gemma4.py) | Static |
-| `gemma4_text` | `Gemma4TextQModel` | [`gptqmodel/models/definitions/gemma4.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gemma4.py) | Static |
-| `gemma4_unified` | `Gemma4UnifiedForConditionalGenerationGPTQ` | [`gptqmodel/models/definitions/gemma4_unified.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gemma4_unified.py) | Static |
-| `gemma4_unified_text` | `Gemma4UnifiedTextQModel` | [`gptqmodel/models/definitions/gemma4_unified.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gemma4_unified.py) | Static |
-| `glm` | `GlmQModel` | [`gptqmodel/models/definitions/glm.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/glm.py) | Static |
-| `glm4` | `GlmQModel` | [`gptqmodel/models/definitions/glm.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/glm.py) | Static |
-| `glm4_moe` | `GLM4MoEGPTQ` | [`gptqmodel/models/definitions/glm4_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/glm4_moe.py) | Static |
-| `glm4_moe_lite` | `Glm4MoeLiteQModel` | [`gptqmodel/models/definitions/glm4_moe_lite.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/glm4_moe_lite.py) | Static |
-| `glm4v` | `Glm4vGPTQ` | [`gptqmodel/models/definitions/glm4v.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/glm4v.py) | Static |
-| `glm4v_moe` | `Glm4vMoeQModel` | [`gptqmodel/models/definitions/glm4v_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/glm4v_moe.py) | Static |
-| `glm4v_moe_text` | `Glm4vMoeTextQModel` | [`gptqmodel/models/definitions/glm4v_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/glm4v_moe.py) | Static |
-| `glm5_next` | `Glm5NextQModel` | [`gptqmodel/models/definitions/glm5_next.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/glm5_next.py) | Static |
-| `glm_moe_dsa` | `GlmMoeDsaQModel` | [`gptqmodel/models/definitions/glm_moe_dsa.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/glm_moe_dsa.py) | Static |
-| `glm_ocr` | `GlmOCRGPTQ` | [`gptqmodel/models/definitions/glm_ocr.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/glm_ocr.py) | Static |
-| `glmasr` | `GlmASRGPTQ` | [`gptqmodel/models/definitions/glmasr.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/glmasr.py) | Static |
-| `gpt2` | `GPT2QModel` | [`gptqmodel/models/definitions/gpt2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gpt2.py) | Static |
-| `gpt_bigcode` | `GptBigCodeQModel` | [`gptqmodel/models/definitions/gpt_bigcode.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gpt_bigcode.py) | Static |
-| `gpt_neo` | `GptNeoQModel` | [`gptqmodel/models/definitions/gpt_neo.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gpt_neo.py) | Static |
-| `gpt_neox` | `GPTNeoXQModel` | [`gptqmodel/models/definitions/gpt_neox.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gpt_neox.py) | Static |
-| `gpt_oss` | `GPTOSSGPTQ` | [`gptqmodel/models/definitions/gpt_oss.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gpt_oss.py) | Static |
-| `gpt_pangu` | `PanguAlphaQModel` | [`gptqmodel/models/definitions/pangu_alpha.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/pangu_alpha.py) | Static |
-| `gptj` | `GptJQModel` | [`gptqmodel/models/definitions/gptj.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/gptj.py) | Static |
-| `granite` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `granitemoe` | `GraniteMoeQModel` | [`gptqmodel/models/definitions/granitemoe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/granitemoe.py) | Static |
-| `granitemoehybrid` | `GraniteMoeHybridQModel` | [`gptqmodel/models/definitions/granitemoehybrid.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/granitemoehybrid.py) | Static |
-| `grinmoe` | `GrinMoeQModel` | [`gptqmodel/models/definitions/grinmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/grinmoe.py) | Static |
-| `helium` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `hrm_text` | `HrmTextQModel` | [`gptqmodel/models/definitions/hrm_text.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/hrm_text.py) | Static |
-| `hunyuan_v1_dense` | `HunYuanDenseV1QModel` | [`gptqmodel/models/definitions/hunyuan_v1_dense.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/hunyuan_v1_dense.py) | Static |
-| `hunyuan_v1_moe` | `HunYuanMoEV1QModel` | [`gptqmodel/models/definitions/hunyuan_v1_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/hunyuan_v1_moe.py) | Static |
-| `hunyuan_vl` | `HunYuanVLQModel` | [`gptqmodel/models/definitions/hunyuan_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/hunyuan_vl.py) | Static |
-| `hy_v3` | `HYV3QModel` | [`gptqmodel/models/definitions/hy_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/hy_v3.py) | Static |
-| `hymba` | `HymbaQModel` | [`gptqmodel/models/definitions/hymba.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/hymba.py) | Static |
-| `inkling_mm_model` | `InklingMMQModel` | [`gptqmodel/models/definitions/inkling.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/inkling.py) | Static |
-| `instella` | `InstellaQModel` | [`gptqmodel/models/definitions/instella.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/instella.py) | Static |
-| `intern_s2_preview` | `InternS2PreviewQModel` | [`gptqmodel/models/definitions/intern_s2_preview.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/intern_s2_preview.py) | Static |
-| `internlm` | `InternLMQModel` | [`gptqmodel/models/definitions/internlm.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/internlm.py) | Static |
-| `internlm2` | `InternLM2QModel` | [`gptqmodel/models/definitions/internlm2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/internlm2.py) | Static |
-| `interns1` | `InternS1QModel` | [`gptqmodel/models/definitions/interns1.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/interns1.py) | Static |
-| `internvl` | `InternVLQModel` | [`gptqmodel/models/definitions/internvl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/internvl.py) | Static |
-| `internvl_chat` | `InternVLChatQModel` | [`gptqmodel/models/definitions/internvl_chat.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/internvl_chat.py) | Static |
-| `jamba` | `JambaQModel` | [`gptqmodel/models/definitions/jamba.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/jamba.py) | Static |
-| `k2_horizon` | `K2HorizonQModel` | [`gptqmodel/models/definitions/k2_horizon.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/k2_horizon.py) | Static |
-| `kimi_k2` | `DeepSeekV3QModel` | [`gptqmodel/models/definitions/deepseek_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/deepseek_v3.py) | Static |
-| `kimi_k25` | `KimiK25QModel` | [`gptqmodel/models/definitions/kimi_k25.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/kimi_k25.py) | Static |
-| `klear` | `KlearQModel` | [`gptqmodel/models/definitions/klear.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/klear.py) | Static |
-| `laguna` | `LagunaQModel` | [`gptqmodel/models/definitions/laguna.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/laguna.py) | Static |
-| `lfm2` | `LFM2QModel` | [`gptqmodel/models/definitions/lfm2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/lfm2.py) | Static |
-| `lfm2_moe` | `LFM2MoeQModel` | [`gptqmodel/models/definitions/lfm2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/lfm2_moe.py) | Static |
-| `lfm2_vl` | `LFM2VLQModel` | [`gptqmodel/models/definitions/lfm2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/lfm2_vl.py) | Static |
-| `lfm3` | `LFM3QModel` | [`gptqmodel/models/definitions/lfm3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/lfm3.py) | Static |
-| `lfm3_omni` | `LFM3OmniQModel` | [`gptqmodel/models/definitions/lfm3_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/lfm3_omni.py) | Static |
-| `lfm3_vl` | `LFM3VLQModel` | [`gptqmodel/models/definitions/lfm3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/lfm3_vl.py) | Static |
-| `llada2_moe` | `LLaDA2MoeQModel` | [`gptqmodel/models/definitions/llada2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llada2.py) | Static |
-| `llama` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `llama4` | `Llama4QModel` | [`gptqmodel/models/definitions/llama4.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama4.py) | Static |
-| `llama4_text` | `Llama4TextQModel` | [`gptqmodel/models/definitions/llama4.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama4.py) | Static |
-| `llava` | `LlavaQModel` | [`gptqmodel/models/definitions/llava.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llava.py) | Static |
-| `llava_qwen2` | `LlavaQwen2QModel` | [`gptqmodel/models/definitions/llava_qwen2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llava_qwen2.py) | Static |
-| `locateanything` | `LocateAnythingQModel` | [`gptqmodel/models/definitions/locateanything.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/locateanything.py) | Static |
-| `longcat_flash` | `LongCatFlashQModel` | [`gptqmodel/models/definitions/longcat_flash.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/longcat_flash.py) | Static |
-| `longllama` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `mage_vl` | `MageVLQModel` | [`gptqmodel/models/definitions/mage_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/mage_vl.py) | Static |
-| `marin` | `Qwen3QModel` | [`gptqmodel/models/definitions/qwen3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen3.py) | Static |
-| `mimo` | `MimoQModel` | [`gptqmodel/models/definitions/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/mimo.py) | Static |
-| `mimo_v2` | `MimoV2QModel` | [`gptqmodel/models/definitions/mimo_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/mimo_v2.py) | Static |
-| `minicpm` | `MiniCPMGPTQ` | [`gptqmodel/models/definitions/minicpm.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/minicpm.py) | Static |
-| `minicpm3` | `MiniCpm3QModel` | [`gptqmodel/models/definitions/minicpm3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/minicpm3.py) | Static |
-| `minicpmo` | `MiniCPMOQModel` | [`gptqmodel/models/definitions/minicpm_o.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/minicpm_o.py) | Static |
-| `minicpmv` | `MiniCPMVQModel` | [`gptqmodel/models/definitions/minicpmv.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/minicpmv.py) | Static |
-| `minicpmv4_6` | `MiniCPMV4_6QModel` | [`gptqmodel/models/definitions/minicpmv_4_6.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/minicpmv_4_6.py) | Static |
-| `minimax` | `MiniMaxQModel` | [`gptqmodel/models/definitions/minimax_m2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/minimax_m2.py) | Static |
-| `minimax_m2` | `MiniMaxM2GPTQ` | [`gptqmodel/models/definitions/minimax_m2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/minimax_m2.py) | Static |
-| `minimax_m3_vl` | `MiniMaxM3VLGPTQ` | [`gptqmodel/models/definitions/minimax_m3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/minimax_m3_vl.py) | Static |
-| `ministral3` | `Ministral3GPTQ` | [`gptqmodel/models/definitions/ministral3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/ministral3.py) | Static |
-| `mistral` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `mistral3` | `Mistral3GPTQ` | [`gptqmodel/models/definitions/mistral3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/mistral3.py) | Static |
-| `mixtral` | `MixtralQModel` | [`gptqmodel/models/definitions/mixtral.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/mixtral.py) | Static |
-| `mllama` | `MLlamaQModel` | [`gptqmodel/models/definitions/mllama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/mllama.py) | Static |
-| `mllama_text_model` | `MLlamaTextQModel` | [`gptqmodel/models/definitions/mllama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/mllama.py) | Static |
-| `mobilellm` | `MobileLLMQModel` | [`gptqmodel/models/definitions/mobilellm.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/mobilellm.py) | Static |
-| `moss` | `MossQModel` | [`gptqmodel/models/definitions/moss.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/moss.py) | Static |
-| `mpt` | `MptQModel` | [`gptqmodel/models/definitions/mpt.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/mpt.py) | Static |
-| `muse_glimmer` | `MuseGlimmerQModel` | [`gptqmodel/models/definitions/muse_glimmer.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/muse_glimmer.py) | Static |
-| `nanbeige` | `NanbeigeQModel` | [`gptqmodel/models/definitions/nanbeige.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/nanbeige.py) | Static |
-| `nemotron-nas` | `DeciLMQModel` | [`gptqmodel/models/definitions/decilm.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/decilm.py) | Static |
-| `nemotron_h` | `NemotronHQModel` | [`gptqmodel/models/definitions/nemotron_h.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/nemotron_h.py) | Static |
-| `nemotron_h_puzzle` | `NemotronHPuzzleQModel` | [`gptqmodel/models/definitions/nemotron_h_puzzle.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/nemotron_h_puzzle.py) | Static |
-| `nemotron_labs_diffusion` | `NemotronLabsDiffusionQModel` | [`gptqmodel/models/definitions/nemotron_labs_diffusion.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/nemotron_labs_diffusion.py) | Static |
-| `nemotronh_nano_omni_reasoning_v3` | `NemotronOmniQModel` | [`gptqmodel/models/definitions/nemotron_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/nemotron_omni.py) | Static |
-| `olmo` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `olmo2` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `olmo3` | `Olmo3QModel` | [`gptqmodel/models/definitions/olmo3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/olmo3.py) | Static |
-| `olmoe` | `OlmoeQModel` | [`gptqmodel/models/definitions/olmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/olmoe.py) | Static |
-| `openvla` | `OpenVLAQModel` | [`gptqmodel/models/definitions/openvla.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/openvla.py) | Static |
-| `opt` | `OptQModel` | [`gptqmodel/models/definitions/opt.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/opt.py) | Static |
-| `ouro` | `OuroQModel` | [`gptqmodel/models/definitions/ouro.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/ouro.py) | Static |
-| `ovis` | `OvisQModel` | [`gptqmodel/models/definitions/ovis.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/ovis.py) | Static |
-| `ovis2` | `Ovis2QModel` | [`gptqmodel/models/definitions/ovis2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/ovis2.py) | Static |
-| `ovis2_5` | `Ovis2_5QModel` | [`gptqmodel/models/definitions/ovis2_5.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/ovis2_5.py) | Static |
-| `ovis2_6_moe` | `Ovis2_6_MoeQModel` | [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/ovis2_6_moe.py) | Static |
-| `ovis2_6_next` | `Ovis2_6_NextQModel` | [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/ovis2_6_moe.py) | Static |
-| `phi` | `PhiQModel` | [`gptqmodel/models/definitions/phi.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/phi.py) | Static |
-| `phi3` | `Phi3QModel` | [`gptqmodel/models/definitions/phi3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/phi3.py) | Static |
-| `phi4mm` | `Phi4MMGPTQ` | [`gptqmodel/models/definitions/phi4.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/phi4.py) | Static |
-| `phimoe` | `PhiMoEGPTQForCausalLM` | [`gptqmodel/models/definitions/phi3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/phi3.py) | Static |
-| `qwen` | `QwenQModel` | [`gptqmodel/models/definitions/qwen.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen.py) | Static |
-| `qwen2` | `Qwen2QModel` | [`gptqmodel/models/definitions/qwen2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen2.py) | Static |
-| `qwen2_5_omni` | `Qwen2_5_OmniGPTQ` | [`gptqmodel/models/definitions/qwen2_5_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen2_5_omni.py) | Static |
-| `qwen2_5_vl` | `Qwen2_5_VLQModel` | [`gptqmodel/models/definitions/qwen2_5_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen2_5_vl.py) | Static |
-| `qwen2_5_vl_text` | `Qwen2_5_VLQModel` | [`gptqmodel/models/definitions/qwen2_5_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen2_5_vl.py) | Static |
-| `qwen2_audio` | `Qwen2AudioGPTQ` | [`gptqmodel/models/definitions/qwen2_audio.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen2_audio.py) | Static |
-| `qwen2_moe` | `Qwen2MoeQModel` | [`gptqmodel/models/definitions/qwen2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen2_moe.py) | Static |
-| `qwen2_vl` | `Qwen2VLQModel` | [`gptqmodel/models/definitions/qwen2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen2_vl.py) | Static |
-| `qwen2_vl_text` | `Qwen2VLQModel` | [`gptqmodel/models/definitions/qwen2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen2_vl.py) | Static |
-| `qwen3` | `Qwen3QModel` | [`gptqmodel/models/definitions/qwen3.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen3.py) | Static |
-| `qwen3_5` | `Qwen3_5QModel` | [`gptqmodel/models/definitions/qwen3_5.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen3_5.py) | Conditional |
-| `qwen3_5_moe` | `Qwen3_5_MoeQModel` | [`gptqmodel/models/definitions/qwen3_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen3_5_moe.py) | Conditional |
-| `qwen3_5_moe_text` | `Qwen3_5_MoeTextQModel` | [`gptqmodel/models/definitions/qwen3_5_moe_text.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen3_5_moe_text.py) | Conditional |
-| `qwen3_5_text` | `Qwen3_5TextQModel` | [`gptqmodel/models/definitions/qwen3_5_text.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen3_5_text.py) | Conditional |
-| `qwen3_moe` | `Qwen3MoeQModel` | [`gptqmodel/models/definitions/qwen3_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen3_moe.py) | Static |
-| `qwen3_next` | `Qwen3NextGPTQ` | [`gptqmodel/models/definitions/qwen3_next.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen3_next.py) | Static |
-| `qwen3_omni_moe` | `Qwen3OmniMoeGPTQ` | [`gptqmodel/models/definitions/qwen3_omni_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen3_omni_moe.py) | Static |
-| `qwen3_vl` | `Qwen3_VLQModel` | [`gptqmodel/models/definitions/qwen3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen3_vl.py) | Static |
-| `qwen3_vl_moe` | `Qwen3_VL_MoeQModel` | [`gptqmodel/models/definitions/qwen3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen3_vl.py) | Static |
-| `qwen4_exp` | `Qwen4ExpQModel` | [`gptqmodel/models/definitions/qwen4_exp.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen4_exp.py) | Static |
-| `qwen4_exp_text` | `Qwen4ExpTextQModel` | [`gptqmodel/models/definitions/qwen4_exp.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen4_exp.py) | Static |
-| `qwen_drive` | `QwenDriveQModel` | [`gptqmodel/models/definitions/qwen_drive.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/qwen_drive.py) | Static |
-| `raon1_mini` | `Raon1MiniQModel` | [`gptqmodel/models/definitions/raon1_mini.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/raon1_mini.py) | Static |
-| `refinedWeb` | `RwgQModel` | [`gptqmodel/models/definitions/rw.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/rw.py) | Static |
-| `refinedWebModel` | `RwgQModel` | [`gptqmodel/models/definitions/rw.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/rw.py) | Static |
-| `seed_oss` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `smollm3` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `smolvlm` | `SmolVLMQModel` | [`gptqmodel/models/definitions/smolvlm.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/smolvlm.py) | Static |
-| `solar_open` | `SolarOpenQModel` | [`gptqmodel/models/definitions/solar_open.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/solar_open.py) | Static |
-| `solar_open2` | `SolarOpen2QModel` | [`gptqmodel/models/definitions/solar_open2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/solar_open2.py) | Static |
-| `spark2_5` | `Spark2_5QModel` | [`gptqmodel/models/definitions/spark2_5.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/spark2_5.py) | Static |
-| `stablelm` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `stablelm_epoch` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `starcoder2` | `Starcoder2QModel` | [`gptqmodel/models/definitions/starcoder2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/starcoder2.py) | Static |
-| `telechat` | `TeleChat2QModel` | [`gptqmodel/models/definitions/telechat2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/telechat2.py) | Static |
-| `unlimited-ocr` | `UnlimitedOCRQModel` | [`gptqmodel/models/definitions/unlimited_ocr.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/unlimited_ocr.py) | Static |
-| `voxtral` | `VoxtralGPTQ` | [`gptqmodel/models/definitions/voxtral.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/voxtral.py) | Static |
-| `xing4_0` | `Xing4_0QModel` | [`gptqmodel/models/definitions/xing4_0.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/xing4_0.py) | Static |
-| `xverse` | `XverseQModel` | [`gptqmodel/models/definitions/xverse.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/xverse.py) | Static |
-| `yi` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/llama.py) | Static |
-| `zamba` | `ZambaQModel` | [`gptqmodel/models/definitions/zamba.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/zamba.py) | Static |
-| `zamba2` | `Zamba2QModel` | [`gptqmodel/models/definitions/zamba2.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/zamba2.py) | Static |
-| `zdtaichu5_0` | `ZDTaichu5QModel` | [`gptqmodel/models/definitions/zdtaichu5.py`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/gptqmodel/models/definitions/zdtaichu5.py) | Conditional |
+| `afmoe` | `AfMoeQModel` | [`gptqmodel/models/definitions/afmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/afmoe.py) | Static |
+| `agnes` | `AgnesQModel` | [`gptqmodel/models/definitions/agnes.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/agnes.py) | Static |
+| `apertus` | `ApertusQModel` | [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/apertus.py) | Static |
+| `apertus1p5` | `Apertus1p5QModel` | [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/apertus.py) | Static |
+| `apertus1p5_text` | `Apertus1p5TextQModel` | [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/apertus.py) | Static |
+| `axk2` | `AXK2QModel` | [`gptqmodel/models/definitions/axk2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/axk2.py) | Static |
+| `baichuan` | `BaiChuanQModel` | [`gptqmodel/models/definitions/baichuan.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/baichuan.py) | Static |
+| `bailing_hybrid` | `BailingMoeQModel` | [`gptqmodel/models/definitions/bailing_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/bailing_moe.py) | Static |
+| `bailing_moe` | `BailingMoeQModel` | [`gptqmodel/models/definitions/bailing_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/bailing_moe.py) | Static |
+| `bloom` | `BloomQModel` | [`gptqmodel/models/definitions/bloom.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/bloom.py) | Static |
+| `brumby` | `BrumbyQModel` | [`gptqmodel/models/definitions/brumby.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/brumby.py) | Static |
+| `chatglm` | `ChatGLMQModel` | [`gptqmodel/models/definitions/chatglm.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/chatglm.py) | Static |
+| `codegen` | `CodeGenQModel` | [`gptqmodel/models/definitions/codegen.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/codegen.py) | Static |
+| `cohere` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `cohere2` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `cohere2_moe` | `Cohere2MoeQModel` | [`gptqmodel/models/definitions/cohere2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/cohere2_moe.py) | Static |
+| `cohere_compass` | `CohereCompassQModel` | [`gptqmodel/models/definitions/cohere_compass.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/cohere_compass.py) | Static |
+| `dbrx` | `DbrxQModel` | [`gptqmodel/models/definitions/dbrx.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/dbrx.py) | Static |
+| `dbrx_converted` | `DbrxConvertedQModel` | [`gptqmodel/models/definitions/dbrx_converted.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/dbrx_converted.py) | Static |
+| `deci` | `DeciLMQModel` | [`gptqmodel/models/definitions/decilm.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/decilm.py) | Static |
+| `deepseek_ocr2` | `DeepSeekOCR2QModel` | [`gptqmodel/models/definitions/deepseek_ocr2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/deepseek_ocr2.py) | Static |
+| `deepseek_v2` | `DeepSeekV2QModel` | [`gptqmodel/models/definitions/deepseek_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/deepseek_v2.py) | Static |
+| `deepseek_v3` | `DeepSeekV3QModel` | [`gptqmodel/models/definitions/deepseek_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/deepseek_v3.py) | Static |
+| `deepseek_v32` | `DeepSeekV32QModel` | [`gptqmodel/models/definitions/deepseek_v32.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/deepseek_v32.py) | Static |
+| `deepseek_v4` | `DeepSeekV4QModel` | [`gptqmodel/models/definitions/deepseek_v4.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/deepseek_v4.py) | Static |
+| `deepseek_vl` | `DeepSeekVLQModel` | [`gptqmodel/models/definitions/deepseek_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/deepseek_vl.py) | Static |
+| `deepseek_vl_v2` | `DeepSeekVLV2QModel` | [`gptqmodel/models/definitions/deepseek_vl_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/deepseek_vl_v2.py) | Static |
+| `diffusion_gemma` | `DiffusionGemmaQModel` | [`gptqmodel/models/definitions/diffusion_gemma.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/diffusion_gemma.py) | Static |
+| `dots1` | `Dots1QModel` | [`gptqmodel/models/definitions/dots1.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/dots1.py) | Static |
+| `dream` | `DreamQModel` | [`gptqmodel/models/definitions/dream.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/dream.py) | Static |
+| `ernie4_5` | `Ernie4_5QModel` | [`gptqmodel/models/definitions/ernie4_5.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/ernie4_5.py) | Static |
+| `ernie4_5_moe` | `Ernie4_5_MoeQModel` | [`gptqmodel/models/definitions/ernie4_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/ernie4_5_moe.py) | Static |
+| `ernie4_5_moe_vl` | `Ernie4_5_VLMoeQModel` | [`gptqmodel/models/definitions/ernie4_5_vl_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/ernie4_5_vl_moe.py) | Static |
+| `ernie4_5_vl_moe` | `Ernie4_5_VLMoeQModel` | [`gptqmodel/models/definitions/ernie4_5_vl_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/ernie4_5_vl_moe.py) | Static |
+| `exaone` | `ExaOneQModel` | [`gptqmodel/models/definitions/exaone.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/exaone.py) | Static |
+| `exaone4` | `Exaone4QModel` | [`gptqmodel/models/definitions/exaone4.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/exaone4.py) | Static |
+| `exaone4_5` | `Exaone4_5QModel` | [`gptqmodel/models/definitions/exaone4.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/exaone4.py) | Static |
+| `exaone4_5_text` | `Exaone4QModel` | [`gptqmodel/models/definitions/exaone4.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/exaone4.py) | Static |
+| `falcon` | `RwgQModel` | [`gptqmodel/models/definitions/rw.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/rw.py) | Static |
+| `falcon_h1` | `FalconH1QModel` | [`gptqmodel/models/definitions/falcon_h1.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/falcon_h1.py) | Static |
+| `falcon_mamba` | `FalconMambaQModel` | [`gptqmodel/models/definitions/falcon_mamba.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/falcon_mamba.py) | Static |
+| `flint` | `FlintQModel` | [`gptqmodel/models/definitions/flint.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/flint.py) | Static |
+| `gemma` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `gemma2` | `Gemma2QModel` | [`gptqmodel/models/definitions/gemma2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gemma2.py) | Static |
+| `gemma3` | `Gemma3ForConditionalGenerationGPTQ` | [`gptqmodel/models/definitions/gemma3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gemma3.py) | Static |
+| `gemma3_text` | `Gemma3QModel` | [`gptqmodel/models/definitions/gemma3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gemma3.py) | Static |
+| `gemma3n` | `Gemma3nForConditionalGenerationGPTQ` | [`gptqmodel/models/definitions/gemma3n.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gemma3n.py) | Static |
+| `gemma3n_text` | `Gemma3nTextQModel` | [`gptqmodel/models/definitions/gemma3n.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gemma3n.py) | Static |
+| `gemma4` | `Gemma4ForConditionalGenerationGPTQ` | [`gptqmodel/models/definitions/gemma4.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gemma4.py) | Static |
+| `gemma4_text` | `Gemma4TextQModel` | [`gptqmodel/models/definitions/gemma4.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gemma4.py) | Static |
+| `gemma4_unified` | `Gemma4UnifiedForConditionalGenerationGPTQ` | [`gptqmodel/models/definitions/gemma4_unified.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gemma4_unified.py) | Static |
+| `gemma4_unified_text` | `Gemma4UnifiedTextQModel` | [`gptqmodel/models/definitions/gemma4_unified.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gemma4_unified.py) | Static |
+| `glm` | `GlmQModel` | [`gptqmodel/models/definitions/glm.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/glm.py) | Static |
+| `glm4` | `GlmQModel` | [`gptqmodel/models/definitions/glm.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/glm.py) | Static |
+| `glm4_moe` | `GLM4MoEGPTQ` | [`gptqmodel/models/definitions/glm4_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/glm4_moe.py) | Static |
+| `glm4_moe_lite` | `Glm4MoeLiteQModel` | [`gptqmodel/models/definitions/glm4_moe_lite.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/glm4_moe_lite.py) | Static |
+| `glm4v` | `Glm4vGPTQ` | [`gptqmodel/models/definitions/glm4v.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/glm4v.py) | Static |
+| `glm4v_moe` | `Glm4vMoeQModel` | [`gptqmodel/models/definitions/glm4v_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/glm4v_moe.py) | Static |
+| `glm4v_moe_text` | `Glm4vMoeTextQModel` | [`gptqmodel/models/definitions/glm4v_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/glm4v_moe.py) | Static |
+| `glm5_next` | `Glm5NextQModel` | [`gptqmodel/models/definitions/glm5_next.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/glm5_next.py) | Static |
+| `glm_moe_dsa` | `GlmMoeDsaQModel` | [`gptqmodel/models/definitions/glm_moe_dsa.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/glm_moe_dsa.py) | Static |
+| `glm_ocr` | `GlmOCRGPTQ` | [`gptqmodel/models/definitions/glm_ocr.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/glm_ocr.py) | Static |
+| `glmasr` | `GlmASRGPTQ` | [`gptqmodel/models/definitions/glmasr.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/glmasr.py) | Static |
+| `gpt2` | `GPT2QModel` | [`gptqmodel/models/definitions/gpt2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gpt2.py) | Static |
+| `gpt_bigcode` | `GptBigCodeQModel` | [`gptqmodel/models/definitions/gpt_bigcode.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gpt_bigcode.py) | Static |
+| `gpt_neo` | `GptNeoQModel` | [`gptqmodel/models/definitions/gpt_neo.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gpt_neo.py) | Static |
+| `gpt_neox` | `GPTNeoXQModel` | [`gptqmodel/models/definitions/gpt_neox.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gpt_neox.py) | Static |
+| `gpt_oss` | `GPTOSSGPTQ` | [`gptqmodel/models/definitions/gpt_oss.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gpt_oss.py) | Static |
+| `gpt_pangu` | `PanguAlphaQModel` | [`gptqmodel/models/definitions/pangu_alpha.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/pangu_alpha.py) | Static |
+| `gptj` | `GptJQModel` | [`gptqmodel/models/definitions/gptj.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/gptj.py) | Static |
+| `granite` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `granitemoe` | `GraniteMoeQModel` | [`gptqmodel/models/definitions/granitemoe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/granitemoe.py) | Static |
+| `granitemoehybrid` | `GraniteMoeHybridQModel` | [`gptqmodel/models/definitions/granitemoehybrid.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/granitemoehybrid.py) | Static |
+| `grinmoe` | `GrinMoeQModel` | [`gptqmodel/models/definitions/grinmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/grinmoe.py) | Static |
+| `helium` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `hrm_text` | `HrmTextQModel` | [`gptqmodel/models/definitions/hrm_text.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/hrm_text.py) | Static |
+| `hunyuan_v1_dense` | `HunYuanDenseV1QModel` | [`gptqmodel/models/definitions/hunyuan_v1_dense.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/hunyuan_v1_dense.py) | Static |
+| `hunyuan_v1_moe` | `HunYuanMoEV1QModel` | [`gptqmodel/models/definitions/hunyuan_v1_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/hunyuan_v1_moe.py) | Static |
+| `hunyuan_vl` | `HunYuanVLQModel` | [`gptqmodel/models/definitions/hunyuan_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/hunyuan_vl.py) | Static |
+| `hy_v3` | `HYV3QModel` | [`gptqmodel/models/definitions/hy_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/hy_v3.py) | Static |
+| `hymba` | `HymbaQModel` | [`gptqmodel/models/definitions/hymba.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/hymba.py) | Static |
+| `inkling_mm_model` | `InklingMMQModel` | [`gptqmodel/models/definitions/inkling.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/inkling.py) | Static |
+| `instella` | `InstellaQModel` | [`gptqmodel/models/definitions/instella.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/instella.py) | Static |
+| `intern_s2_preview` | `InternS2PreviewQModel` | [`gptqmodel/models/definitions/intern_s2_preview.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/intern_s2_preview.py) | Static |
+| `internlm` | `InternLMQModel` | [`gptqmodel/models/definitions/internlm.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/internlm.py) | Static |
+| `internlm2` | `InternLM2QModel` | [`gptqmodel/models/definitions/internlm2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/internlm2.py) | Static |
+| `interns1` | `InternS1QModel` | [`gptqmodel/models/definitions/interns1.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/interns1.py) | Static |
+| `internvl` | `InternVLQModel` | [`gptqmodel/models/definitions/internvl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/internvl.py) | Static |
+| `internvl_chat` | `InternVLChatQModel` | [`gptqmodel/models/definitions/internvl_chat.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/internvl_chat.py) | Static |
+| `jamba` | `JambaQModel` | [`gptqmodel/models/definitions/jamba.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/jamba.py) | Static |
+| `k2_horizon` | `K2HorizonQModel` | [`gptqmodel/models/definitions/k2_horizon.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/k2_horizon.py) | Static |
+| `kimi_k2` | `DeepSeekV3QModel` | [`gptqmodel/models/definitions/deepseek_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/deepseek_v3.py) | Static |
+| `kimi_k25` | `KimiK25QModel` | [`gptqmodel/models/definitions/kimi_k25.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/kimi_k25.py) | Static |
+| `klear` | `KlearQModel` | [`gptqmodel/models/definitions/klear.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/klear.py) | Static |
+| `laguna` | `LagunaQModel` | [`gptqmodel/models/definitions/laguna.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/laguna.py) | Static |
+| `lfm2` | `LFM2QModel` | [`gptqmodel/models/definitions/lfm2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/lfm2.py) | Static |
+| `lfm2_moe` | `LFM2MoeQModel` | [`gptqmodel/models/definitions/lfm2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/lfm2_moe.py) | Static |
+| `lfm2_vl` | `LFM2VLQModel` | [`gptqmodel/models/definitions/lfm2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/lfm2_vl.py) | Static |
+| `lfm3` | `LFM3QModel` | [`gptqmodel/models/definitions/lfm3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/lfm3.py) | Static |
+| `lfm3_omni` | `LFM3OmniQModel` | [`gptqmodel/models/definitions/lfm3_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/lfm3_omni.py) | Static |
+| `lfm3_vl` | `LFM3VLQModel` | [`gptqmodel/models/definitions/lfm3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/lfm3_vl.py) | Static |
+| `llada2_moe` | `LLaDA2MoeQModel` | [`gptqmodel/models/definitions/llada2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llada2.py) | Static |
+| `llama` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `llama4` | `Llama4QModel` | [`gptqmodel/models/definitions/llama4.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama4.py) | Static |
+| `llama4_text` | `Llama4TextQModel` | [`gptqmodel/models/definitions/llama4.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama4.py) | Static |
+| `llava` | `LlavaQModel` | [`gptqmodel/models/definitions/llava.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llava.py) | Static |
+| `llava_qwen2` | `LlavaQwen2QModel` | [`gptqmodel/models/definitions/llava_qwen2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llava_qwen2.py) | Static |
+| `locateanything` | `LocateAnythingQModel` | [`gptqmodel/models/definitions/locateanything.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/locateanything.py) | Static |
+| `longcat_flash` | `LongCatFlashQModel` | [`gptqmodel/models/definitions/longcat_flash.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/longcat_flash.py) | Static |
+| `longllama` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `mage_vl` | `MageVLQModel` | [`gptqmodel/models/definitions/mage_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/mage_vl.py) | Static |
+| `marin` | `Qwen3QModel` | [`gptqmodel/models/definitions/qwen3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen3.py) | Static |
+| `mimo` | `MimoQModel` | [`gptqmodel/models/definitions/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/mimo.py) | Static |
+| `mimo_v2` | `MimoV2QModel` | [`gptqmodel/models/definitions/mimo_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/mimo_v2.py) | Static |
+| `minicpm` | `MiniCPMGPTQ` | [`gptqmodel/models/definitions/minicpm.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/minicpm.py) | Static |
+| `minicpm3` | `MiniCpm3QModel` | [`gptqmodel/models/definitions/minicpm3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/minicpm3.py) | Static |
+| `minicpmo` | `MiniCPMOQModel` | [`gptqmodel/models/definitions/minicpm_o.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/minicpm_o.py) | Static |
+| `minicpmv` | `MiniCPMVQModel` | [`gptqmodel/models/definitions/minicpmv.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/minicpmv.py) | Static |
+| `minicpmv4_6` | `MiniCPMV4_6QModel` | [`gptqmodel/models/definitions/minicpmv_4_6.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/minicpmv_4_6.py) | Static |
+| `minimax` | `MiniMaxQModel` | [`gptqmodel/models/definitions/minimax_m2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/minimax_m2.py) | Static |
+| `minimax_m2` | `MiniMaxM2GPTQ` | [`gptqmodel/models/definitions/minimax_m2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/minimax_m2.py) | Static |
+| `minimax_m3_vl` | `MiniMaxM3VLGPTQ` | [`gptqmodel/models/definitions/minimax_m3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/minimax_m3_vl.py) | Static |
+| `ministral3` | `Ministral3GPTQ` | [`gptqmodel/models/definitions/ministral3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/ministral3.py) | Static |
+| `mistral` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `mistral3` | `Mistral3GPTQ` | [`gptqmodel/models/definitions/mistral3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/mistral3.py) | Static |
+| `mixtral` | `MixtralQModel` | [`gptqmodel/models/definitions/mixtral.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/mixtral.py) | Static |
+| `mllama` | `MLlamaQModel` | [`gptqmodel/models/definitions/mllama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/mllama.py) | Static |
+| `mllama_text_model` | `MLlamaTextQModel` | [`gptqmodel/models/definitions/mllama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/mllama.py) | Static |
+| `mobilellm` | `MobileLLMQModel` | [`gptqmodel/models/definitions/mobilellm.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/mobilellm.py) | Static |
+| `moss` | `MossQModel` | [`gptqmodel/models/definitions/moss.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/moss.py) | Static |
+| `mpt` | `MptQModel` | [`gptqmodel/models/definitions/mpt.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/mpt.py) | Static |
+| `muse_glimmer` | `MuseGlimmerQModel` | [`gptqmodel/models/definitions/muse_glimmer.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/muse_glimmer.py) | Static |
+| `nanbeige` | `NanbeigeQModel` | [`gptqmodel/models/definitions/nanbeige.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/nanbeige.py) | Static |
+| `nemotron-nas` | `DeciLMQModel` | [`gptqmodel/models/definitions/decilm.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/decilm.py) | Static |
+| `nemotron_h` | `NemotronHQModel` | [`gptqmodel/models/definitions/nemotron_h.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/nemotron_h.py) | Static |
+| `nemotron_h_puzzle` | `NemotronHPuzzleQModel` | [`gptqmodel/models/definitions/nemotron_h_puzzle.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/nemotron_h_puzzle.py) | Static |
+| `nemotron_labs_diffusion` | `NemotronLabsDiffusionQModel` | [`gptqmodel/models/definitions/nemotron_labs_diffusion.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/nemotron_labs_diffusion.py) | Static |
+| `nemotronh_nano_omni_reasoning_v3` | `NemotronOmniQModel` | [`gptqmodel/models/definitions/nemotron_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/nemotron_omni.py) | Static |
+| `olmo` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `olmo2` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `olmo3` | `Olmo3QModel` | [`gptqmodel/models/definitions/olmo3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/olmo3.py) | Static |
+| `olmoe` | `OlmoeQModel` | [`gptqmodel/models/definitions/olmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/olmoe.py) | Static |
+| `openvla` | `OpenVLAQModel` | [`gptqmodel/models/definitions/openvla.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/openvla.py) | Static |
+| `opt` | `OptQModel` | [`gptqmodel/models/definitions/opt.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/opt.py) | Static |
+| `ouro` | `OuroQModel` | [`gptqmodel/models/definitions/ouro.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/ouro.py) | Static |
+| `ovis` | `OvisQModel` | [`gptqmodel/models/definitions/ovis.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/ovis.py) | Static |
+| `ovis2` | `Ovis2QModel` | [`gptqmodel/models/definitions/ovis2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/ovis2.py) | Static |
+| `ovis2_5` | `Ovis2_5QModel` | [`gptqmodel/models/definitions/ovis2_5.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/ovis2_5.py) | Static |
+| `ovis2_6_moe` | `Ovis2_6_MoeQModel` | [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/ovis2_6_moe.py) | Static |
+| `ovis2_6_next` | `Ovis2_6_NextQModel` | [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/ovis2_6_moe.py) | Static |
+| `phi` | `PhiQModel` | [`gptqmodel/models/definitions/phi.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/phi.py) | Static |
+| `phi3` | `Phi3QModel` | [`gptqmodel/models/definitions/phi3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/phi3.py) | Static |
+| `phi4mm` | `Phi4MMGPTQ` | [`gptqmodel/models/definitions/phi4.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/phi4.py) | Static |
+| `phimoe` | `PhiMoEGPTQForCausalLM` | [`gptqmodel/models/definitions/phi3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/phi3.py) | Static |
+| `qwen` | `QwenQModel` | [`gptqmodel/models/definitions/qwen.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen.py) | Static |
+| `qwen2` | `Qwen2QModel` | [`gptqmodel/models/definitions/qwen2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen2.py) | Static |
+| `qwen2_5_omni` | `Qwen2_5_OmniGPTQ` | [`gptqmodel/models/definitions/qwen2_5_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen2_5_omni.py) | Static |
+| `qwen2_5_vl` | `Qwen2_5_VLQModel` | [`gptqmodel/models/definitions/qwen2_5_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen2_5_vl.py) | Static |
+| `qwen2_5_vl_text` | `Qwen2_5_VLQModel` | [`gptqmodel/models/definitions/qwen2_5_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen2_5_vl.py) | Static |
+| `qwen2_audio` | `Qwen2AudioGPTQ` | [`gptqmodel/models/definitions/qwen2_audio.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen2_audio.py) | Static |
+| `qwen2_moe` | `Qwen2MoeQModel` | [`gptqmodel/models/definitions/qwen2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen2_moe.py) | Static |
+| `qwen2_vl` | `Qwen2VLQModel` | [`gptqmodel/models/definitions/qwen2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen2_vl.py) | Static |
+| `qwen2_vl_text` | `Qwen2VLQModel` | [`gptqmodel/models/definitions/qwen2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen2_vl.py) | Static |
+| `qwen3` | `Qwen3QModel` | [`gptqmodel/models/definitions/qwen3.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen3.py) | Static |
+| `qwen3_5` | `Qwen3_5QModel` | [`gptqmodel/models/definitions/qwen3_5.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen3_5.py) | Conditional |
+| `qwen3_5_moe` | `Qwen3_5_MoeQModel` | [`gptqmodel/models/definitions/qwen3_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen3_5_moe.py) | Conditional |
+| `qwen3_5_moe_text` | `Qwen3_5_MoeTextQModel` | [`gptqmodel/models/definitions/qwen3_5_moe_text.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen3_5_moe_text.py) | Conditional |
+| `qwen3_5_text` | `Qwen3_5TextQModel` | [`gptqmodel/models/definitions/qwen3_5_text.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen3_5_text.py) | Conditional |
+| `qwen3_moe` | `Qwen3MoeQModel` | [`gptqmodel/models/definitions/qwen3_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen3_moe.py) | Static |
+| `qwen3_next` | `Qwen3NextGPTQ` | [`gptqmodel/models/definitions/qwen3_next.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen3_next.py) | Static |
+| `qwen3_omni_moe` | `Qwen3OmniMoeGPTQ` | [`gptqmodel/models/definitions/qwen3_omni_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen3_omni_moe.py) | Static |
+| `qwen3_vl` | `Qwen3_VLQModel` | [`gptqmodel/models/definitions/qwen3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen3_vl.py) | Static |
+| `qwen3_vl_moe` | `Qwen3_VL_MoeQModel` | [`gptqmodel/models/definitions/qwen3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen3_vl.py) | Static |
+| `qwen4_exp` | `Qwen4ExpQModel` | [`gptqmodel/models/definitions/qwen4_exp.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen4_exp.py) | Static |
+| `qwen4_exp_text` | `Qwen4ExpTextQModel` | [`gptqmodel/models/definitions/qwen4_exp.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen4_exp.py) | Static |
+| `qwen_drive` | `QwenDriveQModel` | [`gptqmodel/models/definitions/qwen_drive.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/qwen_drive.py) | Static |
+| `raon1_mini` | `Raon1MiniQModel` | [`gptqmodel/models/definitions/raon1_mini.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/raon1_mini.py) | Static |
+| `ricursive` | `RicursiveQModel` | [`gptqmodel/models/definitions/ricursive.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/ricursive.py) | Static |
+| `refinedWeb` | `RwgQModel` | [`gptqmodel/models/definitions/rw.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/rw.py) | Static |
+| `refinedWebModel` | `RwgQModel` | [`gptqmodel/models/definitions/rw.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/rw.py) | Static |
+| `seed_oss` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `smollm3` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `smolvlm` | `SmolVLMQModel` | [`gptqmodel/models/definitions/smolvlm.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/smolvlm.py) | Static |
+| `solar_open` | `SolarOpenQModel` | [`gptqmodel/models/definitions/solar_open.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/solar_open.py) | Static |
+| `solar_open2` | `SolarOpen2QModel` | [`gptqmodel/models/definitions/solar_open2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/solar_open2.py) | Static |
+| `spark2_5` | `Spark2_5QModel` | [`gptqmodel/models/definitions/spark2_5.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/spark2_5.py) | Static |
+| `stablelm` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `stablelm_epoch` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `starcoder2` | `Starcoder2QModel` | [`gptqmodel/models/definitions/starcoder2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/starcoder2.py) | Static |
+| `telechat` | `TeleChat2QModel` | [`gptqmodel/models/definitions/telechat2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/telechat2.py) | Static |
+| `unlimited-ocr` | `UnlimitedOCRQModel` | [`gptqmodel/models/definitions/unlimited_ocr.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/unlimited_ocr.py) | Static |
+| `voxtral` | `VoxtralGPTQ` | [`gptqmodel/models/definitions/voxtral.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/voxtral.py) | Static |
+| `xing4_0` | `Xing4_0QModel` | [`gptqmodel/models/definitions/xing4_0.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/xing4_0.py) | Static |
+| `xverse` | `XverseQModel` | [`gptqmodel/models/definitions/xverse.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/xverse.py) | Static |
+| `yi` | `LlamaQModel` | [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/llama.py) | Static |
+| `zamba` | `ZambaQModel` | [`gptqmodel/models/definitions/zamba.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/zamba.py) | Static |
+| `zamba2` | `Zamba2QModel` | [`gptqmodel/models/definitions/zamba2.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/zamba2.py) | Static |
+| `zdtaichu5_0` | `ZDTaichu5QModel` | [`gptqmodel/models/definitions/zdtaichu5.py`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/gptqmodel/models/definitions/zdtaichu5.py) | Conditional |
 
 ## Pitfalls and edge cases
 
@@ -682,6 +707,8 @@ OLMo (`olmo`) and Helium (`helium`) reuse `LlamaQModel`: `model.layers.#` contai
 * `gptqmodel/models/loader.py` — HF source/quantized loaders, requirement checks, Defuser integration, lazy source setup, runtime replacement.
 * `gptqmodel/models/writer.py` — quantized configuration/weight streaming, sharding, extra tensors, tokenizer/processor packaging.
 * `gptqmodel/models/shared_input.py` — metadata collection, grouping, verification probes.
+* `gptqmodel/models/definitions/ricursive.py`, `gptqmodel/utils/ricursive_patch.py`, `tests/test_ricursive_support.py` — Ripple targets, generation compatibility, and regression coverage.
+* `tests/test_pre_lm_head_norm_resolution.py` — ordered final-norm candidate and multimodal layout regressions.
 * `gptqmodel/models/moe_lifecycle.py` — expert replay/lifecycle interfaces.
 * `gptqmodel/models/_const.py` — device/platform enums, supported module types, expert placeholder, shard default.
 * `gptqmodel/utils/structure.py` — `LazyTurtle` and checkpoint-backed tensor materialization.

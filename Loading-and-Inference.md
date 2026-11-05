@@ -28,7 +28,7 @@
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`72cde6db`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`11cedb69`](https://github.com/ModelCloud/GPTQModel/tree/11cedb69f07416a226f2ccbe918c29d2e06bcedb). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -91,7 +91,7 @@ def load(
 | `model_id_or_path` | Required; annotated `Optional[str]` | Local model directory, Hub repository ID, or supported GGUF artifact path. Strings are stripped. The annotation does not make `None` a usable model identifier. |
 | `quantize_config` | `None` | `QuantizeConfig` or a dictionary converted with `QuantizeConfig(**quantize_config)`. Used for source-model loading/re-quantization, not as an override for the saved quantization configuration on the normal quantized path. |
 | `device_map` | `None` | Forwarded to the selected loading path. A dictionary provides module-to-device placements; string policies enter device normalization/automatic placement logic. Source-model and quantized loading implement different placement policies. |
-| `device` | `None` | Requested device, forwarded to either loading path. Source-model quantization placement also involves its `QuantizeConfig`. |
+| `device` | `None` | Requested device, forwarded to either loading path. Source-model quantization also accepts a list/tuple of at least two distinct indexed accelerators for explicit layer-wise placement; automatic compute filtering requires `quantize_config.device` and `compute_device_filter` to be unset. See [specific GPU selection](Memory-Offload-and-Multi-GPU#selecting-specific-gpus-at-load-time). |
 | `backend` | `BACKEND.AUTO` | Normalized through `normalize_backend()`, then passed to the selected path. Explicit incompatible kernels/formats fail validation; selecting an engine does not convert a checkpoint into an arbitrary supported format. |
 | `profile` | `PROFILE.AUTO` | Normalized through `normalize_profile()`, passed to source loading. It is not passed to the normal `from_quantized()` dispatch. |
 | `trust_remote_code` | `False` | Model custom-code permission, resolved through `resolve_trust_remote_code()`. Native Transformers support can cause a caller's `True` to be safely reduced to `False`. This is separate from remote adapter download permission. |
