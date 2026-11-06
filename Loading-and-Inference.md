@@ -28,7 +28,7 @@
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`11cedb69`](https://github.com/ModelCloud/GPTQModel/tree/11cedb69f07416a226f2ccbe918c29d2e06bcedb). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`3ebdc6e8`](https://github.com/ModelCloud/GPTQModel/tree/3ebdc6e8fdb01cef9951cf06a8c369ae06ca4ecd). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -263,6 +263,8 @@ The native quantized loader rejects unsafe PyTorch `.bin` checkpoint loading. Us
 
 Explicit native backends are checked against the requested device set. A kernel supporting one GPU architecture may not support another GPU in a heterogeneous map. Consult [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU), [Inference Backends](Inference-Backends), and [Kernel Backends Reference](Kernel-Backends-Reference).
 
+**Asymmetric ROCm P2P:** successful multi-GPU quantization does not guarantee safe sharded inference. GPT-QModel's direction-aware quantization transfers do not replace Accelerate's `AlignDevicesHook` activation moves; those can still segfault inside `hipMemcpyPeerAsync` on an unsupported direction. Use single-device inference placement on affected topologies. See [P2P routing and limitations](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p).
+
 For source loading **with** a quantization configuration, setting `QuantizeConfig.device` together with either `device` or `device_map` raises `AttributeError`. The quantization device selects computation placement, not a request to eagerly load all source weights onto that accelerator.
 
 ### Backend and profile selection
@@ -319,6 +321,8 @@ For native GGUF Q1_0 source loading, `_resolve_native_gguf_profile()` resolves `
 The helper patches Transformers GGUF compatibility as needed. GGUF support, native execution, and HF GGUF import are separate paths; see [Packing Formats and Compatibility](Packing-Formats-and-Compatibility). The private internal filename kwarg is an implementation detail, not a user API.
 
 ## Tokenizers and generation
+
+For Ricursive Ripple (`model_type="ricursive"`, `trust_remote_code=True`), model loading also installs eligible fused RMSNorm and native SDPA grouped-query-attention patches automatically. These are independent of the Transformers 5 compatibility marker and require no new quantization setting. The patched attention does not return attention weights. See [Ricursive runtime behavior and installation gates](Model-Definitions-and-Module-Tree#ricursive-ripple).
 
 ### Tokenizer ownership
 

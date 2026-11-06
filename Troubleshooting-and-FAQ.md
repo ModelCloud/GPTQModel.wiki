@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`11cedb69`](https://github.com/ModelCloud/GPTQModel/tree/11cedb69f07416a226f2ccbe918c29d2e06bcedb), which declares GPT-QModel `7.9.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`3ebdc6e8`](https://github.com/ModelCloud/GPTQModel/tree/3ebdc6e8fdb01cef9951cf06a8c369ae06ca4ecd), which declares GPT-QModel `7.9.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -484,6 +484,7 @@ The selector accepts device information through normalization helpers, including
 | Several GPU families in one map | Importer validation rejects maps spanning different accelerator families. CPU offload plus one accelerator family is not equivalent to combining CUDA/XPU/MPS/NPU families. |
 | Different GPU compute capabilities in one map | The selector also rejects heterogeneous CUDA/ROCm capability tuples, even within one accelerator family. Report each visible device's capability, not only its family. |
 | ROCm shown as CUDA in Torch | Expected API convention; GPT-QModel checks `IS_ROCM` and backend support separately. Do not select a CUDA-only extension based solely on `torch.cuda.is_available()`. |
+| ROCm exit 139 inside `hipMemcpyPeerAsync` | Peer access can be asymmetric. Current covered quantization moves check each direction and host-stage unsupported, degraded, or forced-but-unverified links. `GPTQMODEL_P2P=1` cannot make a denied direction safe; `NCCL_P2P_DISABLE=1` does not disable plain Torch peer copies. Accelerate's sharded inference hooks remain outside this routing: use single-device inference on affected topologies. See [P2P safety and probe controls](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p). |
 | CPU fallback unexpectedly used | Inspect requested versus AUTO backend, optional import failures, actual tensor placement and device validation. |
 | Wrong ordinal after masking | Report original visibility variables and in-process enumerated names/capabilities. |
 | Explicit GPU list still uses excluded devices | For source quantization, use a list/tuple such as `device=("cuda:1", "cuda:2")` and leave `quantize_config.device` and `compute_device_filter` unset for automatic filtering. Existing filters are preserved. Older revisions expanded the list to all visible GPUs; see [specific GPU selection](Memory-Offload-and-Multi-GPU#selecting-specific-gpus-at-load-time). |
@@ -700,6 +701,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/utils/env.py`, `logger.py`, `cpp.py`, `device_telemetry.py`
 - `gptqmodel/extension.py`, `gptqmodel/version.py`, `gptqmodel/__init__.py`
 - `gptqmodel/_alloc_conf.py`, `docs/multi_gpu_quantization.md`, `tests/test_alloc_conf.py`, `tests/test_layerwise_device_placement.py`
+- `gptqmodel/utils/p2p.py`, `tests/test_p2p.py` — directed transfer routing, host staging, forced-unverified links, and replication fallback.
 - `gptqmodel/utils/marlin.py`, `machete.py`, `bitblas.py`, `paroquant.py`, `awq.py`, `qqq.py`, `vptq_cuda.py`, `hadamard.py`, `exllamav2.py`
 - `gptqmodel/utils/importer.py`, `backend.py`, `model.py`, `looper_helpers.py`, `linalg_warmup.py`, `rocm.py`, `cpu_features.py`
 - `gptqmodel/utils/hf.py`, `internal_gguf.py`, `modelscope.py`, `calibration.py`, `gptqmodel/utils/__init__.py`
@@ -709,7 +711,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `bitsandbytes_triton.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/11cedb69f07416a226f2ccbe918c29d2e06bcedb/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/3ebdc6e8fdb01cef9951cf06a8c369ae06ca4ecd/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`
