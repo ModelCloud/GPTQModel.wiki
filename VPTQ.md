@@ -517,6 +517,8 @@ The fused route reads packed indices/codebooks without first materializing a per
 
 `gptqmodel/utils/vptq_cuda.py` defines `TorchOpsJitExtension` named `gptqmodel_vptq_ops`, namespace `gptqmodel_vptq`, with required operations `vptq_dequantize` and `vptq_linear`. Its native sources are `gptqmodel_ext/vptq/vptq.cpp` and `vptq_kernel.cu`. The central registry exposes `vptq` with `vptq_cuda` as an alias.
 
+The helper and registry build gates require an available **NVIDIA CUDA** device, not merely Torch's CUDA-facing device namespace. On ROCm or CPU-only hosts, runtime checks and prewarming return `False` without trying a native build; direct registry loading reports an unsupported-host error. Use `BACKEND.VPTQ_TORCH` for portable inference.
+
 ```python
 def clear_vptq_extension_cache() -> None:
 def vptq_cuda_runtime_available() -> bool:
@@ -526,9 +528,9 @@ def prewarm_vptq_extension() -> bool:
 
 | Function/control | Behavior |
 | --- | --- |
-| `vptq_cuda_runtime_available()` | Returns `False` without an available CUDA device; otherwise asks the extension registry |
-| `vptq_cuda_runtime_error()` | Returns a no-CUDA message, empty string when available, or the registry/runtime diagnostic |
-| `prewarm_vptq_extension()` | Returns `False` without CUDA; otherwise loads registry extension `vptq` and returns its status |
+| `vptq_cuda_runtime_available()` | Returns `False` on ROCm or without an available NVIDIA CUDA device; otherwise asks the extension registry |
+| `vptq_cuda_runtime_error()` | Reports that NVIDIA CUDA is required on ROCm/CPU-only hosts, empty string when available, or the registry/runtime diagnostic |
+| `prewarm_vptq_extension()` | Returns `False` on ROCm or without NVIDIA CUDA; otherwise loads registry extension `vptq` and returns its status |
 | `clear_vptq_extension_cache()` | Clears the extension helper's cache |
 | `GPTQMODEL_VPTQ_BUILD_ROOT` | Overrides build location |
 | `GPTQMODEL_VPTQ_FORCE_REBUILD` | Force-rebuild control |
@@ -633,7 +635,7 @@ The script reports synchronized GPU-event timing and wall-clock latency, includi
 
 ## Source files
 
-The behavior above follows the implementation at [eb90dbdd](https://github.com/ModelCloud/GPTQModel/commit/eb90dbdd5416c0c8e50d1b64f1ac562012afe4aa). Key source paths:
+The behavior above follows the implementation at [24d1b770](https://github.com/ModelCloud/GPTQModel/commit/24d1b77009ab8b70ec73da6dc563c800d2f4305c). Key source paths:
 
 | Path | Responsibility |
 | --- | --- |

@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.9.0**, verified against source revision [`2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.10.0**, verified against source revision [`24d1b77009ab8b70ec73da6dc563c800d2f4305c`](https://github.com/ModelCloud/GPTQModel/tree/24d1b77009ab8b70ec73da6dc563c800d2f4305c). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -110,6 +110,8 @@ On ROCm, PyTorch uses the `torch.cuda` API and device names such as `cuda:0`; in
 
 ROCm JIT builds keep HIP/Torch include discovery separate from NVIDIA wheel headers. NVIDIA Python-wheel headers are not appended to `hipcc` include paths even when NVIDIA packages are installed: mixing their `vector_types.h`/`cuda_runtime.h` with HIP headers causes conflicting vector-type aliases. Do not work around a HIP build error by adding CUDA wheel headers.
 
+ExLlamaV2 GPTQ/AWQ and VPTQ CUDA availability/registry gates reject ROCm **before** attempting a JIT build. VPTQ additionally requires an available NVIDIA CUDA device for building/prewarming. A working hipcc toolchain cannot enable these CUDA-only kernels; use AUTO or the method-specific Torch backend instead.
+
 AllSpark adds an explicit W8A16 route for NVIDIA compute capability 8.0–12.0 and ROCm **gfx1200/gfx1201**. This does not extend support to every RDNA4 GPU; see the per-channel, layout, and shape constraints in [Inference Backends](Inference-Backends).
 
 The experimental W4A FP8 stream requires Linux CUDA SM89+ and Triton with the Gluon `mma_v2` FP8 GEMM (the API first appears in Triton 3.6.0); activation packing runs on older Triton builds, but the GEMM launch raises a named error. The NVFP4 stream documents the GB10/SM121 path; its validator requires compute capability >=12.1 and native Torch FP4/block-scaled GEMM APIs, and its plain-`tl.jit` packer does not need Gluon. These are **not** the requirements for ordinary GPTQ W4A16. See [FP8 and NVFP4](FP8-and-NVFP4).
@@ -161,7 +163,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1
+git checkout --detach 24d1b77009ab8b70ec73da6dc563c800d2f4305c
 python -m pip install -v .
 ```
 
@@ -676,7 +678,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/24d1b77009ab8b70ec73da6dc563c800d2f4305c):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.

@@ -29,7 +29,7 @@ GPT-QModel supports architectures whose language model is embedded inside a larg
 
 The model definition—not the presence of a vision encoder, audio tower, or `Linear` module—determines which weights are quantized. In the VL/Omni definitions below, the ordinary decoder quantization tree targets language/thinker layers. Towers, projectors, speech generators, routers, and normalization modules may still execute during calibration while remaining outside that plan.
 
-This page is verified against revision `2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1`. HF layouts, Defuser conversions, and remote model implementations are version-sensitive. See [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree) for the definition contract, parser flags, registry, and loading/saving internals.
+This page is verified against revision `24d1b77009ab8b70ec73da6dc563c800d2f4305c`. HF layouts, Defuser conversions, and remote model implementations are version-sensitive. See [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree) for the definition contract, parser flags, registry, and loading/saving internals.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -77,6 +77,8 @@ The paths below are runtime layer-container paths in this source, not checkpoint
 |---|---|---|
 | `Qwen2VLQModel`, `Qwen2_5_VLQModel` | `model.language_model.layers` or `language_model.layers` via `BaseQwen2VLGPTQ.extract_layers_node()` | Dense visual tower, embeddings, and rotary modules are materialized for multimodal input capture; no visual-layer quantization tree. |
 | `Qwen3_VLQModel`, `Qwen3_VL_MoeQModel` | `model.language_model.layers` or `language_model.layers` via `BaseQwen3VLGPTQ.extract_layers_node()` | Base discovery includes the visual tower. Dense tree skips Q/K norms; MoE tree additionally skips router and expands defused experts. |
+| `GlmOCRGPTQ` (`glm_ocr`) | `model.language_model.layers` or `language_model.layers` via `BaseQwen3VLGPTQ` | Inherits Qwen3-VL media preparation/capture; multimodal processor output must include `mm_token_type_ids` for RoPE. Visual tower remains dense. |
+| `MiniMaxM3VLGPTQ` (`minimax_m3_vl`) | `model.language_model.layers` | Native MiniMax processor builds image-conditioned batches; batch quantization disabled. Dense and routed MoE decoder projections are quantized, not the vision tower. |
 | `Qwen3_5QModel`, `Qwen3_5_MoeQModel` | `model.language_model.layers`; MoE also inherits the Qwen3-VL layout resolver | Hybrid self-attention/linear-attention decoder trees; dense and MoE classes have different preprocessing inheritance. MoE requires processor-produced `mm_token_type_ids` for multimodal batches. Both preserve auxiliary `mtp` tensor prefixes. |
 | `OvisQModel` (`ovis`) | `llm.model.layers` | Original Ovis uses `visual_tokenizer`, `vte`, a generation-based capture path, and model-specific conversation preprocessing. |
 | `Ovis2QModel` (`ovis2`) | `model.language_model.layers` | `AutoModelForImageTextToText`; dense `model.vision_tower` and `model.visual_embeddings_table`. |
@@ -88,15 +90,25 @@ The paths below are runtime layer-container paths in this source, not checkpoint
 | `MLlamaTextQModel` (`mllama_text_model`) | `model.layers` | CausalLM text layout; retains architecture skip hooks. |
 | `Qwen2AudioGPTQ` (`qwen2_audio`) | `model.language_model.layers` | `AutoModelForPreTraining`; dense `model.audio_tower`, `model.multi_modal_projector`, embeddings, and rotary modules. |
 | `Qwen2_5_OmniGPTQ` (`qwen2_5_omni`) | `thinker.model.layers` or `thinker.model.language_model.layers` | `AutoModelForTextToWaveform`; quantization/capture targets thinker; visual/audio towers, optional talker/token2wav, and speaker data are not a speech-generator quantization plan. |
-| `Qwen3OmniMoeGPTQ` (`qwen3_omni_moe`) | `thinker.model.layers` or `thinker.model.language_model.layers` | Text-to-waveform loader; decoder MoE experts quantized, router/QK norms skipped; visual/audio towers and optional speech generators materialized outside that plan. |
+| `Qwen3OmniMoeGPTQ` (`qwen3_omni_moe`) | `thinker.model.layers` or `thinker.model.language_model.layers` | Text-to-waveform loader with image+text conversation calibration; decoder MoE experts quantized, router/QK norms skipped; visual/audio towers and optional speech generators materialized outside that plan. |
 | `Gemma3ForConditionalGenerationGPTQ` | `model.language_model.layers` | Vision-language decoder tree, processor-based calibration; batch quantization disabled. `gemma3_text` instead maps to a Llama-derived text definition. |
 | `Gemma3nForConditionalGenerationGPTQ` | `model.language_model.layers` | Custom capture/replay handles additional per-layer inputs; non-strict module matching and batch size one. `gemma3n_text` uses `model.layers`. |
-| `NemotronOmniQModel` (`nemotron_omni`) | `language_model.backbone.layers` | Hybrid text-backbone plan; base discovery adds top-level `vision_model`, `mlp1`, `sound_encoder`, `sound_projection`. Text-only capture/forward delegates to the language backbone. |
+| `NemotronOmniQModel` (`nemotronh_nano_omni_reasoning_v3`) | `language_model.backbone.layers` | Hybrid text-backbone plan; base discovery adds top-level `vision_model`, `mlp1`, `sound_encoder`, `sound_projection`. Image capture uses the remote `generate()` path; text-only capture/forward delegates to the language backbone. Batch quantization disabled. |
 | `MimoV2QModel` (`mimo_v2`) | `model.layers` | Supports mixed FP8/MXFP4 checkpoint decoding, defused experts, inherited model-forward capture and model-specific replay kwargs; preserves `model.mtp` tensors outside the decoder plan. Its source-decoding utilities are not generic audio preprocessing. |
 
 Both Qwen Omni definitions declare their decoder tree as two complete variants because transformers 5.22 moved the thinker decoder from `thinker.model` to `thinker.model.language_model` and the visual/audio encoders from `thinker` to `thinker.model`. The framework resolves whichever variant exists and de-duplicates the result, so the same definition covers releases before and after the move; `thinker_text_model()`/`thinker_multimodal_model()`/`thinker_text_prefix()` in `utils/model.py` resolve the moved parents for the materialize/offload hooks and the pre-lm-head norm.
 
 For the complete model-type/class mapping, see the registry table in [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). An architecture registration alone does not establish support for every multimodal calibration path or inference backend.
+
+### GLM-OCR, MiniMax-M3 VL, Qwen3-Omni, and Nemotron Omni calibration
+
+These four wrappers declare `TEXT` and `IMAGE_TO_TEXT`. Use representative image+text conversations, not text-only calibration as a substitute for image-conditioned decoder activations. `GlmOCRGPTQ` inherits `BaseQwen3VLGPTQ`; image batches require `pixel_values`, `image_grid_thw`, and `mm_token_type_ids`. Keep the processor-produced token-type field for multimodal RoPE.
+
+The MiniMax-M3 VL, Qwen3-Omni, and Nemotron Omni adapters format conversations and call their processors with text and loaded images. Each requires `input_ids`; MiniMax/Qwen3 image batches also require `pixel_values` and `image_grid_thw`, while Nemotron image batches require `pixel_values`, `num_patches`, `num_tokens`, and `imgs_sizes`. Missing fields and processor failures report the batch index. Their conversation media helpers are **image-only**, not general audio/video calibration adapters; Qwen3-Omni passes `videos=None` to its processor.
+
+MiniMax constructs the native `MiniMaxM3VLProcessor` from local image/tokenizer/video components rather than selecting the checkpoint's remote config implementation. Nemotron uses `AutoProcessor` with remote code enabled. Use `batch_size=1` for MiniMax and Nemotron; Nemotron's dynamic-resolution pixel batches cannot mix differently sized images into the tensor expected by its remote generator.
+
+Nemotron's multimodal input capture calls `generate(..., max_new_tokens=1)` and stops at the first decoder layer. This avoids the top-level `forward()` requirement for `image_flags` and its unconditional distributed-rank lookup; it is input capture, not a generation-based calibration target. Its text-only path still calls the language backbone directly.
 
 ### Qwen-VL
 
@@ -178,7 +190,7 @@ Its `prepare_dataset()` override also accepts pretokenized calibration samples �
 def extract_vision_info(conversations: list[dict] | list[list[dict]]) -> list[dict]:
 ```
 
-Source: [`gptqmodel/utils/image.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/utils/image.py).
+Source: [`gptqmodel/utils/image.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/utils/image.py).
 
 ```python
 def fetch_image(
@@ -187,7 +199,7 @@ def fetch_image(
 ) -> Image.Image:
 ```
 
-Source: [`gptqmodel/utils/image.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/utils/image.py).
+Source: [`gptqmodel/utils/image.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/utils/image.py).
 
 `extract_vision_info()` accepts one conversation or a list of conversations. It scans list-valued message content and selects dictionaries with image/image_url/video keys or matching type names. It does not decode video, load files, or validate a complete conversation schema. These low-level helpers expect nonempty, structurally valid input; the Qwen3 adapter adds higher-level validation.
 
@@ -224,7 +236,7 @@ def process_audio_info(conversations: list[dict] | list[list[dict]],
                       ):
 ```
 
-Source: [`gptqmodel/utils/audio.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/utils/audio.py).
+Source: [`gptqmodel/utils/audio.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/utils/audio.py).
 
 | Parameter/content field | Default | Behavior |
 |---|---|---|
@@ -260,7 +272,7 @@ The result is a list of waveforms or `None` when no audio is found. NumPy inputs
 def is_mimo_mixed_source(config: Any) -> bool:
 ```
 
-Source: [`gptqmodel/utils/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/utils/mimo.py).
+Source: [`gptqmodel/utils/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/utils/mimo.py).
 
 ```python
 def decode_mxfp4(
@@ -268,7 +280,7 @@ def decode_mxfp4(
 ) -> torch.Tensor:
 ```
 
-Source: [`gptqmodel/utils/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/utils/mimo.py).
+Source: [`gptqmodel/utils/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/utils/mimo.py).
 
 ```python
 def decode_mimo_weight(
@@ -281,7 +293,7 @@ def decode_mimo_weight(
 ) -> torch.Tensor | None:
 ```
 
-Source: [`gptqmodel/utils/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/utils/mimo.py).
+Source: [`gptqmodel/utils/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/utils/mimo.py).
 
 | Check / operation | Source contract |
 |---|---|
@@ -333,63 +345,63 @@ This table includes definitions that directly declare expert-count metadata or l
 
 | Definition | Count field / per-family fields | Lifecycle declaration | Implementation |
 |---|---|---|---|
-| `AXK2QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/axk2.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/axk2.py) |
-| `AfMoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/afmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/afmoe.py) |
-| `BailingMoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/bailing_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/bailing_moe.py) |
-| `Cohere2MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/cohere2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/cohere2_moe.py) |
-| `DeepSeekOCR2QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/deepseek_ocr2.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/deepseek_ocr2.py) |
-| `DeepSeekV2QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/deepseek_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/deepseek_v2.py) |
-| `DeepSeekV32QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/deepseek_v32.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/deepseek_v32.py) |
-| `DeepSeekV3QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/deepseek_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/deepseek_v3.py) |
-| `DeepSeekV4QModel` | `'n_routed_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/deepseek_v4.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/deepseek_v4.py) |
-| `DeepSeekVLV2QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/deepseek_vl_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/deepseek_vl_v2.py) |
-| `DiffusionGemmaQModel` | `'num_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/diffusion_gemma.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/diffusion_gemma.py) |
-| `Dots1QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/dots1.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/dots1.py) |
-| `Ernie4_5_MoeQModel` | `'moe_num_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/ernie4_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/ernie4_5_moe.py) |
-| `FlintQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/flint.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/flint.py) |
-| `GLM4MoEGPTQ` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/glm4_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/glm4_moe.py) |
-| `GPTOSSGPTQ` | `'num_local_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/gpt_oss.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/gpt_oss.py) |
-| `Glm4MoeLiteQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/glm4_moe_lite.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/glm4_moe_lite.py) |
-| `Glm4vMoeQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/glm4v_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/glm4v_moe.py) |
-| `Glm5NextQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/glm5_next.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/glm5_next.py) |
-| `GlmMoeDsaQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/glm_moe_dsa.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/glm_moe_dsa.py) |
-| `GraniteMoeHybridQModel` | `'num_local_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/granitemoehybrid.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/granitemoehybrid.py) |
-| `GraniteMoeQModel` | `'num_local_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/granitemoe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/granitemoe.py) |
-| `GrinMoeQModel` | `'num_local_experts'` | `W1W3W2MoELifecycleHooks()` | [`gptqmodel/models/definitions/grinmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/grinmoe.py) |
-| `HYV3QModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/hy_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/hy_v3.py) |
-| `HunYuanMoEV1QModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/hunyuan_v1_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/hunyuan_v1_moe.py) |
-| `HymbaQModel` | Inherited / not declared here | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/hymba.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/hymba.py) |
-| `InklingMMQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/inkling.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/inkling.py) |
-| `InternS2PreviewQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/intern_s2_preview.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/intern_s2_preview.py) |
-| `K2HorizonQModel` | `'num_experts'`<br>`{'mlp.experts': 'num_experts', 'self_attn.v_experts': 'mova_num_experts'}` | `K2HorizonMoELifecycleHooks()` | [`gptqmodel/models/definitions/k2_horizon.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/k2_horizon.py) |
-| `KimiK25QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/kimi_k25.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/kimi_k25.py) |
-| `KlearQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/klear.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/klear.py) |
-| `LFM2MoeQModel` | `'num_experts'` | `W1W3W2MoELifecycleHooks()` | [`gptqmodel/models/definitions/lfm2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/lfm2_moe.py) |
-| `LLaDA2MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/llada2.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/llada2.py) |
-| `LagunaQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/laguna.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/laguna.py) |
-| `Llama4QModel` | `'num_local_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/llama4.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/llama4.py) |
-| `LongCatFlashQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/longcat_flash.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/longcat_flash.py) |
-| `MimoV2QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/mimo_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/mimo_v2.py) |
-| `MiniMaxM2GPTQ` | `'num_local_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/minimax_m2.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/minimax_m2.py) |
-| `MiniMaxQModel` | `'num_local_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/minimax_m2.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/minimax_m2.py) |
-| `MiniMaxM3VLGPTQ` | `'num_local_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/minimax_m3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/minimax_m3_vl.py) |
-| `MixtralQModel` | `'num_local_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/mixtral.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/mixtral.py) |
-| `NemotronHPuzzleQModel` | `'n_routed_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/nemotron_h_puzzle.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/nemotron_h_puzzle.py) |
-| `OlmoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/olmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/olmoe.py) |
-| `Ovis2_6_MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/ovis2_6_moe.py) |
-| `PhiMoEGPTQForCausalLM` | `'num_local_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/phi3.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/phi3.py) |
-| `Qwen2MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/qwen2_moe.py) |
-| `Qwen3MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen3_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/qwen3_moe.py) |
-| `Qwen3NextGPTQ` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen3_next.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/qwen3_next.py) |
-| `Qwen3OmniMoeGPTQ` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen3_omni_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/qwen3_omni_moe.py) |
-| `Qwen3_5_MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen3_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/qwen3_5_moe.py) |
-| `Qwen3_VL_MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/qwen3_vl.py) |
-| `Qwen4ExpQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen4_exp.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/qwen4_exp.py) |
-| `Raon1MiniQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/raon1_mini.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/raon1_mini.py) |
-| `SolarOpen2QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/solar_open2.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/solar_open2.py) |
-| `SolarOpenQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/solar_open.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/solar_open.py) |
-| `UnlimitedOCRQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/unlimited_ocr.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/unlimited_ocr.py) |
-| `Xing4_0QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/xing4_0.py`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/gptqmodel/models/definitions/xing4_0.py) |
+| `AXK2QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/axk2.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/axk2.py) |
+| `AfMoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/afmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/afmoe.py) |
+| `BailingMoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/bailing_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/bailing_moe.py) |
+| `Cohere2MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/cohere2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/cohere2_moe.py) |
+| `DeepSeekOCR2QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/deepseek_ocr2.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/deepseek_ocr2.py) |
+| `DeepSeekV2QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/deepseek_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/deepseek_v2.py) |
+| `DeepSeekV32QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/deepseek_v32.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/deepseek_v32.py) |
+| `DeepSeekV3QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/deepseek_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/deepseek_v3.py) |
+| `DeepSeekV4QModel` | `'n_routed_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/deepseek_v4.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/deepseek_v4.py) |
+| `DeepSeekVLV2QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/deepseek_vl_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/deepseek_vl_v2.py) |
+| `DiffusionGemmaQModel` | `'num_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/diffusion_gemma.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/diffusion_gemma.py) |
+| `Dots1QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/dots1.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/dots1.py) |
+| `Ernie4_5_MoeQModel` | `'moe_num_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/ernie4_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/ernie4_5_moe.py) |
+| `FlintQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/flint.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/flint.py) |
+| `GLM4MoEGPTQ` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/glm4_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/glm4_moe.py) |
+| `GPTOSSGPTQ` | `'num_local_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/gpt_oss.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/gpt_oss.py) |
+| `Glm4MoeLiteQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/glm4_moe_lite.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/glm4_moe_lite.py) |
+| `Glm4vMoeQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/glm4v_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/glm4v_moe.py) |
+| `Glm5NextQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/glm5_next.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/glm5_next.py) |
+| `GlmMoeDsaQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/glm_moe_dsa.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/glm_moe_dsa.py) |
+| `GraniteMoeHybridQModel` | `'num_local_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/granitemoehybrid.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/granitemoehybrid.py) |
+| `GraniteMoeQModel` | `'num_local_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/granitemoe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/granitemoe.py) |
+| `GrinMoeQModel` | `'num_local_experts'` | `W1W3W2MoELifecycleHooks()` | [`gptqmodel/models/definitions/grinmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/grinmoe.py) |
+| `HYV3QModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/hy_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/hy_v3.py) |
+| `HunYuanMoEV1QModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/hunyuan_v1_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/hunyuan_v1_moe.py) |
+| `HymbaQModel` | Inherited / not declared here | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/hymba.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/hymba.py) |
+| `InklingMMQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/inkling.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/inkling.py) |
+| `InternS2PreviewQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/intern_s2_preview.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/intern_s2_preview.py) |
+| `K2HorizonQModel` | `'num_experts'`<br>`{'mlp.experts': 'num_experts', 'self_attn.v_experts': 'mova_num_experts'}` | `K2HorizonMoELifecycleHooks()` | [`gptqmodel/models/definitions/k2_horizon.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/k2_horizon.py) |
+| `KimiK25QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/kimi_k25.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/kimi_k25.py) |
+| `KlearQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/klear.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/klear.py) |
+| `LFM2MoeQModel` | `'num_experts'` | `W1W3W2MoELifecycleHooks()` | [`gptqmodel/models/definitions/lfm2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/lfm2_moe.py) |
+| `LLaDA2MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/llada2.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/llada2.py) |
+| `LagunaQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/laguna.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/laguna.py) |
+| `Llama4QModel` | `'num_local_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/llama4.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/llama4.py) |
+| `LongCatFlashQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/longcat_flash.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/longcat_flash.py) |
+| `MimoV2QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/mimo_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/mimo_v2.py) |
+| `MiniMaxM2GPTQ` | `'num_local_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/minimax_m2.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/minimax_m2.py) |
+| `MiniMaxQModel` | `'num_local_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/minimax_m2.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/minimax_m2.py) |
+| `MiniMaxM3VLGPTQ` | `'num_local_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/minimax_m3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/minimax_m3_vl.py) |
+| `MixtralQModel` | `'num_local_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/mixtral.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/mixtral.py) |
+| `NemotronHPuzzleQModel` | `'n_routed_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/nemotron_h_puzzle.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/nemotron_h_puzzle.py) |
+| `OlmoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/olmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/olmoe.py) |
+| `Ovis2_6_MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/ovis2_6_moe.py) |
+| `PhiMoEGPTQForCausalLM` | `'num_local_experts'` | Inherited / not declared here | [`gptqmodel/models/definitions/phi3.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/phi3.py) |
+| `Qwen2MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/qwen2_moe.py) |
+| `Qwen3MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen3_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/qwen3_moe.py) |
+| `Qwen3NextGPTQ` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen3_next.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/qwen3_next.py) |
+| `Qwen3OmniMoeGPTQ` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen3_omni_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/qwen3_omni_moe.py) |
+| `Qwen3_5_MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen3_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/qwen3_5_moe.py) |
+| `Qwen3_VL_MoeQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/qwen3_vl.py) |
+| `Qwen4ExpQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/qwen4_exp.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/qwen4_exp.py) |
+| `Raon1MiniQModel` | `'num_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/raon1_mini.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/raon1_mini.py) |
+| `SolarOpen2QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/solar_open2.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/solar_open2.py) |
+| `SolarOpenQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/solar_open.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/solar_open.py) |
+| `UnlimitedOCRQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/unlimited_ocr.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/unlimited_ocr.py) |
+| `Xing4_0QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/xing4_0.py`](https://github.com/ModelCloud/GPTQModel/blob/24d1b77009ab8b70ec73da6dc563c800d2f4305c/gptqmodel/models/definitions/xing4_0.py) |
 
 ## MoE configuration and examples
 
@@ -594,7 +606,7 @@ Saving retains the processor after the tokenizer so multimodal chat templates su
 * `gptqmodel/models/definitions/ovis.py`, `ovis2.py`, `ovis2_5.py`, `ovis2_6_moe.py` — version-specific vision tokenization/materialization and dense/MoE language paths.
 * `gptqmodel/models/definitions/internvl.py`, `internvl_chat.py`, `mllama.py` — native/remote InternVL, Mllama layout variants and cross-attention exclusions.
 * `gptqmodel/models/definitions/qwen2_audio.py`, `base_qwen2_5_omni.py`, `qwen2_5_omni.py`, `qwen3_omni_moe.py` — audio/thinker/talker boundaries.
-* `gptqmodel/models/definitions/gemma3.py`, `gemma3n.py`, `nemotron_omni.py`, `mimo_v2.py` — additional multimodal/hybrid capture and replay implementations.
+* `gptqmodel/models/definitions/glm_ocr.py`, `minimax_m3_vl.py`, `gemma3.py`, `gemma3n.py`, `nemotron_omni.py`, `mimo_v2.py` — additional multimodal/hybrid calibration, capture, and replay implementations.
 * `gptqmodel/utils/image.py`, `gptqmodel/utils/audio.py` — media loading helpers and optional dependencies.
 * `gptqmodel/utils/mimo.py`, `gptqmodel/utils/structure.py` — MiMo source decoding and checkpoint-backed materialization.
 * `gptqmodel/models/base.py`, `gptqmodel/models/_const.py`, `gptqmodel/models/shared_input.py` — expert expansion, metadata flags, shared-input isolation.
