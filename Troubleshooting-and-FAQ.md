@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`3ebdc6e8`](https://github.com/ModelCloud/GPTQModel/tree/3ebdc6e8fdb01cef9951cf06a8c369ae06ca4ecd), which declares GPT-QModel `7.9.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`2630bedf`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1), which declares GPT-QModel `7.9.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -482,8 +482,8 @@ The selector accepts device information through normalization helpers, including
 | Problem | Explanation / action |
 | --- | --- |
 | Several GPU families in one map | Importer validation rejects maps spanning different accelerator families. CPU offload plus one accelerator family is not equivalent to combining CUDA/XPU/MPS/NPU families. |
-| Different GPU compute capabilities in one map | The selector also rejects heterogeneous CUDA/ROCm capability tuples, even within one accelerator family. Report each visible device's capability, not only its family. |
-| ROCm shown as CUDA in Torch | Expected API convention; GPT-QModel checks `IS_ROCM` and backend support separately. Do not select a CUDA-only extension based solely on `torch.cuda.is_available()`. |
+| Different GPU compute capabilities in one map | The selector rejects heterogeneous probed capability tuples, including NVIDIA SM versions. HIP's synthetic SM tuple is excluded; AMD-specific kernels must validate each target's supported architecture instead. For AllSpark, every selected GPU must be gfx1200/gfx1201; on a mixed AMD host, explicitly select eligible indexed devices. |
+| ROCm shown as CUDA in Torch | Expected API convention. `normalize_device()` maps HIP `cuda` strings/Torch devices/ordinals and `DEVICE.CUDA` to `DEVICE.ROCM`; AMD stays explicit in config/kernel support, then resolves back to Torch `cuda` at runtime boundaries. Do not select `GPTQ_TRITON`, native EXL3 inference, or W4A FP8/NVFP4 from CUDA availability or HIP's synthetic SM version; use the matching portable backend. |
 | ROCm exit 139 inside `hipMemcpyPeerAsync` | Peer access can be asymmetric. Current covered quantization moves check each direction and host-stage unsupported, degraded, or forced-but-unverified links. `GPTQMODEL_P2P=1` cannot make a denied direction safe; `NCCL_P2P_DISABLE=1` does not disable plain Torch peer copies. Accelerate's sharded inference hooks remain outside this routing: use single-device inference on affected topologies. See [P2P safety and probe controls](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p). |
 | CPU fallback unexpectedly used | Inspect requested versus AUTO backend, optional import failures, actual tensor placement and device validation. |
 | Wrong ordinal after masking | Report original visibility variables and in-process enumerated names/capabilities. |
@@ -654,7 +654,7 @@ For extra diagnostics, `TelemetryConfig(device=True)` records checkpoint prepara
 | Log / artifact | Location and behavior |
 | --- | --- |
 | General messages/progress | LogBar-backed logger and process output. The common setup does not establish a universal rotating file-log directory. Capture stdout and stderr explicitly. |
-| Processor records | `logs/<processor>_log_<random>_time_<timestamp>.log` relative to the **current working directory**, from `LoopProcessor._build_log_file_path()`. Despite the docstring's “project-local” wording, the constant is `Path("logs")`. |
+| Processor records | `logs/<processor>_log_<random>_time_<timestamp>.log` relative to the **current working directory**, from `LoopProcessor._build_log_file_path()`. `keep_processor_logs=True` preserves them by default; False removes files during successful base finalization, not after a failed run. Despite the docstring's “project-local” wording, the constant is `Path("logs")`. |
 | Quantization CSV | `<save_dir>/quant_log.csv` when `writer.py` saves a quantized model with a nonempty `quant_log`. Columns are layer, module, loss, sample count, damping and processing time. Not every failing run reaches save. |
 | JIT diagnostics | Process logs plus the extension's recorded error/build directory; `extension.error(name)` exposes the error text. |
 | CI per-test logs | `/opt/dist/GPTQModel/<run_id>/logs/<test_script>.log` in the self-hosted test runner. Local pytest does not use this path automatically. |
@@ -711,7 +711,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `bitsandbytes_triton.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/3ebdc6e8fdb01cef9951cf06a8c369ae06ca4ecd/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`

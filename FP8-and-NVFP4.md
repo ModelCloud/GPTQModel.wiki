@@ -36,7 +36,7 @@ GPT-QModel has several distinct floating-point quantization paths. They differ i
 
 The W4A paths do **not** save FP8 or FP4 weight checkpoints. They execute native GPTQ INT4 weights through floating tensor-core operands at runtime. Conversely, `FP8Config` is not a switch for the GPTQ W4A activation stream.
 
-This page describes [source revision 72cde6dbce65f5e22701cf7175f7cd00416fec12](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
+This page describes [source revision 2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -439,7 +439,7 @@ def __init__(
 
 `TorchFP4Linear` registers packed `weight`, `weight_scale`, and optional bias. On CPU with CPU weights, it decodes the live E2M1 buffers through `dequantize_f4_e2m1()` for the current `F.linear()` call without retaining a dense weight. On other devices it constructs a TorchAO `NVFP4Tensor` view and calls `F.linear()`. That route requires importable TorchAO NVFP4 support and compatible device/runtime APIs; the source path is `torchao.prototype.mx_formats.nvfp4_tensor`. ROCm does not advertise FP4 at all — the torchao NVFP4 forward has no HIP kernel, so `_advertised_rocm_linear_dtypes()` excludes it and FP4 passthrough checkpoints stay on the decode path on AMD GPUs, CDNA included.
 
-This class is a forward wrapper for already-packed weights, not a generic `FP4Config` quantizer and not the W4A-NVFP4 INT4-weight backend. BitsAndBytes' `fp4` format is another distinct representation; see [BitsAndBytes](BitsAndBytes).
+This class is a forward wrapper for already-packed weights, not a generic `FP4Config` quantizer and not the W4A-NVFP4 INT4-weight backend. It explicitly declares CPU and NVIDIA CUDA only; the TorchAO NVFP4 route is not validated for ROCm. BitsAndBytes' `fp4` format is another distinct representation; see [BitsAndBytes](BitsAndBytes).
 
 ### ModelOpt activation metadata limitation
 
@@ -501,6 +501,8 @@ qcfg = GPTQConfig(
 Use layer indices that exist in the target model. The example promotes the first two MLP layers; it is not a universal accuracy prescription. Without an `attention` override, the installer uses the stream mode for attention too. The default `ActivationAttentionConfig.mode="w4afp8"` does not imply that the optional object is automatically created for every NVFP4 stream.
 
 ### Configuration and model restrictions
+
+**NVIDIA only:** both `GPTQ_W4AFP8` and `GPTQ_W4A_NVFP4` reject AMD/ROCm during validation, and direct FP8 GEMM, INT4-to-E4M3, and NVFP4 packing entry points also reject HIP before compilation/launch. The FP8 path emits NVIDIA MMA/PTX; HIP's `torch.cuda` namespace and synthetic capability values do not establish support. On ROCm, load the original packed GPTQ weights with `BACKEND.GPTQ_TORCH` and no W4A activation policy, or requantize without that policy. This restriction does not remove the separate portable FP8 **weight-only** backend.
 
 | Constraint | Required value/behavior |
 | --- | --- |

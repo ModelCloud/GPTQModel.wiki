@@ -67,7 +67,7 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 - [QQQ](QQQ) — Hessian-compensated 4-bit weights and dynamic INT8 activations; no automatic model rotation.
 - [VPTQ](VPTQ) — vector-quantized weights with learned codebooks.
 - [ParoQuant](ParoQuant) — pairwise rotation quantization with optimized Givens rotations.
-- [EXL3 (ExLlamaV3)](EXL3) — fractional bit-width quantization for the exllamav3 ecosystem.
+- [EXL3 (ExLlamaV3)](EXL3) — integer trellis-width quantization with per-module mixed-width allocation for the exllamav3 ecosystem.
 - [FP8 and NVFP4](FP8-and-NVFP4) — FP8 weight formats, W4A-FP8 and NVFP4 activation paths.
 - [GGUF](GGUF) — GGML block types, GPT-QModel checkpoint directories, and eligible `.gguf` import paths; not a standalone `.gguf` exporter.
 - [BitsAndBytes](BitsAndBytes) — NF4/FP4/INT8 bitsandbytes quantization.
@@ -93,7 +93,7 @@ Config modifiers that attach to several quantization lifecycles rather than stan
 
 ## Platform support
 
-- [Memory, Offload, and Multi-GPU](Memory-Offload-and-Multi-GPU) — VRAM strategies, DeviceThreadPool, LazyTurtle, disk offload, multi-GPU quantization.
+- [Memory, Offload, and Multi-GPU](Memory-Offload-and-Multi-GPU) — VRAM strategies, DeviceThreadPool, LazyTurtle, disk offload, multi-GPU quantization, and [byte-preserving checkpoint resharding](Memory-Offload-and-Multi-GPU#resharding-existing-checkpoints).
 - [MLX (Apple Silicon)](MLX-Apple-Silicon) — the complete MLX backend and `GPTQModel.quantize_mlx`.
 - [Hugging Face Integration](HuggingFace-Integration) — transformers/optimum compatibility, hub uploads, PEFT, hf_kernels.
 - [Supported Models](Supported-Models) — the complete model registry: every supported `model_type`, its creator, Hugging Face base weights, and definition class.
@@ -110,8 +110,8 @@ Config modifiers that attach to several quantization lifecycles rather than stan
 
 ## Documentation scope
 
-These pages describe [GPT-QModel 7.9.0 at source revision `40948a6eb`](https://github.com/ModelCloud/GPTQModel/tree/40948a6eb4992d29e93a7f775eacceb4b7d587a9). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
+These pages describe [GPT-QModel 7.9.0 at source revision `2630bedf1`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
 
-Release highlights are in the [repository README](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/README.md); notes for 7.5.0 and earlier are in the [changelog archive](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/docs/changelog/archive.md).
+Release highlights are in the [repository README](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/README.md); notes for 7.5.0 and earlier are in the [changelog archive](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/docs/changelog/archive.md).
 
 The workflow diagrams are SVGs with text alternatives. Each lane follows its arrows from left to right; the caption identifies alternatives, independent concerns, or nested loops. They complement the API references rather than replacing their validation rules.

@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.9.0**, verified against source revision [`40948a6eb4992d29e93a7f775eacceb4b7d587a9`](https://github.com/ModelCloud/GPTQModel/tree/40948a6eb4992d29e93a7f775eacceb4b7d587a9). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.9.0**, verified against source revision [`2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -161,7 +161,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 40948a6eb4992d29e93a7f775eacceb4b7d587a9
+git checkout --detach 2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1
 python -m pip install -v .
 ```
 
@@ -465,7 +465,7 @@ The **method** describes the quantization recipe, the **format** describes seria
 | FP8 weights | `FP8Config(bits=8, format="float8_e4m3fn", weight_scale_method="row")` | Not required | `FP8_TORCH`; this is not an activation-quantization switch |
 | GGUF | `GGUFConfig(bits=4, format="q_k_m")` | Not required | GGUF block layout; `GGUF_TORCH` baseline, other GGUF engines subject to their own contract |
 | BitsAndBytes NF4 | `BitsAndBytesConfig(bits=4, format="nf4", compress_statistics=False)` | Not required | `BITSANDBYTES`; see its reload caveat below |
-| EXL3 | `EXL3Config(bits=4.0, codebook="mcg")` | Required | `EXL3_EXLLAMA_V3` for quantization; fractional target average bitrate, not uniform INT4 |
+| EXL3 | `EXL3Config(bits=4.0, codebook="mcg")` | Required | `EXL3_EXLLAMA_V3` for quantization; integer trellis depth 1..8, not GPTQ INT4; mixed averages use per-module integer widths |
 | VPTQ | `VPTQConfig(vector_lens=[-1, 8], num_centroids=[-1, 4096], num_res_centroids=[-1, 16])` | Required | `VPTQ_TORCH` baseline; codebook sizes determine nominal bits per weight |
 | ParoQuant | `ParoConfig(bits=4, group_size=128)` | Required, with optimization | `paroquant` layout; compatible CUDA/Triton runtime and optimization budget |
 
@@ -676,7 +676,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/40948a6eb4992d29e93a7f775eacceb4b7d587a9):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.

@@ -40,7 +40,7 @@ There are two distinct execution paths:
 | Calibration-based | `quantize_config.uses_weight_only_lifecycle()` returns `False` | `ModuleLooper` | Input capture, subset statistics, and post-process replay as required by the processors |
 | Weight-only | That method returns `True` | `WeightOnlyLooper` with `WeightOnlyProcessor` | None; conversion uses the source weights directly |
 
-This page follows the implementation at source revision [`1029e23a47fadf13652b5b281e91cbdc4e113ae2`](https://github.com/ModelCloud/GPTQModel/tree/1029e23a47fadf13652b5b281e91cbdc4e113ae2). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+This page follows the implementation at source revision [`2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -420,6 +420,8 @@ For the GPTQ/QQQ/AWQ/ParoQuant paths, finalized modules are eligible for forced 
 The generated directory uses a `gptqmodel_` prefix and is owned by the config's shared temporary-directory object. Set an explicit path when you need operational control over storage lifetime. Do not remove offload files while live model hooks, finalizers, checkpoint attempts, or saving still depend on them.
 
 On successful calibration-loop completion, the looper waits for `DEVICE_THREAD_POOL`, dangling watcher threads, and the stream-device pool; collects processor logs; finalizes processors in reverse; and restores `config.use_cache`. The public entry then runs `after_quantize()`, installs the applicable W4A runtime stream, flushes timers, and sets up online rotation. `model.save()` remains a separate operation.
+
+`keep_processor_logs=True` preserves per-processor files under `logs/` by default. Construct the quantization config with `keep_processor_logs=False` to remove those files during successful base processor finalization; failed runs retain partial logs for diagnosis. The in-memory diagnostic rows returned by `quantize()` are separate from this file-retention setting.
 
 ### Boundary extension contract
 

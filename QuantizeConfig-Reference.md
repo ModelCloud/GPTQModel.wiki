@@ -43,7 +43,7 @@
 
 `QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, or `ParoConfig` directly.
 
-This reference describes the source API at revision `55a3daf3ec09ec924e3f9a2aa22102d93fd59e85`. Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
+This reference describes the source API at revision [`2630bedf`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
 
 Most public classes are exported from `gptqmodel.quantization`. Import MoE routing classes and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
 
@@ -80,7 +80,7 @@ Most public classes are exported from `gptqmodel.quantization`. Import MoE routi
 
 `QuantizeConfigMeta.__call__(cls, *args, **kwargs)` first normalizes deprecated constructor keywords `quant_method -> method` and `checkpoint_format -> format`; canonical names take precedence. `is_marlin_format` fails immediately. Direct `QuantizeConfig(...)` then resolves a concrete class, prepares method-specific kwargs, and filters out fields that are not initializer fields of that class. Use explicit concrete classes when you want Python to reject misspelled or inappropriate keywords rather than silently filtering them. Class selection uses keyword payloads; do not rely on positional arguments to select an algorithm.
 
-Resolution order is significant: GGUF hints (`format="gguf"`, registered GGUF bits, a public GGUF subtype, or the legacy weight-only method) take priority; legacy weight-only FP8/BitsAndBytes/RTN follow; then FP8, BitsAndBytes, EXL3, ParoQuant, VPTQ, QQQ, AWQ, and finally GPTQ. AWQ layout hints GEMM/GEMV/GEMV_FAST/LLM_AWQ select AWQ. MARLIN retains the explicit method family. Concrete-class preparation can repair incompatible method/format hints; an unknown value is not a promise of automatic recovery. In particular, `method="gguf"` **alone** is not a GGUF factory-dispatch condition in this revision; use `GGUFConfig(...)` or an explicit GGUF format/bits hint.
+Resolution order is significant: GGUF hints (`method="gguf"`, `format="gguf"`, registered GGUF bits, a public GGUF subtype, or the legacy weight-only method) take priority; legacy weight-only FP8/BitsAndBytes/RTN follow; then FP8, BitsAndBytes, EXL3, ParoQuant, VPTQ, QQQ, AWQ, and finally GPTQ. AWQ layout hints GEMM/GEMV/GEMV_FAST/LLM_AWQ select AWQ. MARLIN retains the explicit method family. Concrete-class preparation can repair incompatible method/format hints; an unknown value is not a promise of automatic recovery. Config loading without an explicit format preserves the natural GGUF/FP8/BitsAndBytes subtype defaults instead of forcing `FORMAT.GPTQ` onto these methods.
 
 `isinstance(any_base_config, QuantizeConfig)` and `issubclass(ConcreteConfig, QuantizeConfig)` intentionally recognize `BaseQuantizeConfig` descendants through the metaclass. `QuantizeConfig` adds **no dataclass fields** to the base.
 
@@ -109,6 +109,7 @@ All concrete classes inherit these fields unless overridden below. Default facto
 | `adapter` | `Optional[Union[Dict[str, Any], Lora]]` | `None` | Lora instance or a serialized adapter descriptor normalized by normalize_adapter(); None disables EoRA/LoRA recovery. |
 | `offload_to_disk` | `bool` | `True` | Offload completed quantization modules to disk to reduce CPU memory. A truthy rotation disables it automatically. |
 | `offload_to_disk_path` | `str` | `None` | Offload directory. When enabled with an empty path, a managed temporary directory with prefix gptqmodel_ is created. |
+| `keep_processor_logs` | `bool` | `True` | Keep per-processor `logs/<processor>_log_*.log` files. Set False to remove them in base processor finalization after successful quantization; failures retain partial logs. |
 | `_offload_temp_dir` | `Optional[_SharedTemporaryDirectory]` | `None` | Internal shared temporary-directory owner, excluded from initialization, repr, and equality. Copies share cleanup ownership; not a public tuning parameter. |
 | `rotation` | `Optional[str]` | `None` | Optional hadamard or random orthogonal weight rotation. Requires materialized tensors and disables disk offload. The quantization entry point restricts this to Llama/Qwen2 models and GPTQ_TORCH, GPTQ_TRITON, GPTQ_W4AFP8 or GPTQ_W4A_NVFP4. Not supported for QQQ; distinct from ParoQuant's internal rotations. |
 | `fallback` | `Optional[Fallback]` | `Fallback()` | Low-calibration-coverage fallback, normalized from Fallback/dict/scalar/None. None disables it; the default is a fresh Fallback(). |
@@ -389,7 +390,7 @@ AWQ defaults to `desc_act=False`. Valid config exports are GEMM, GEMV, GEMV_FAST
 | `method` | `METHOD` | `METHOD.QQQ` | Algorithm family, normalized to METHOD. Concrete classes validate their allowed family; the factory may repair incompatible family hints. |
 | `format` | `FORMAT` | `FORMAT.QQQ` | Authoritative serialized layout. Usually a FORMAT value; GGUF, FP8, and BitsAndBytes instead expose a subtype string and resolve their family separately. |
 
-Inherits all GPTQConfig fields; method/format are QQQ. Damping defaults differ: 0.005 and 0.001. `desc_act=True` is rejected globally and in any dynamic dictionary. QQQ's packed runtime has contiguous group scales and no GPTQ `g_idx` buffer. `to_dict()` additionally writes `wbits` for vLLM's QQQ loader. Config bit parsing is inherited, but the QQQ runtime declares 4-bit support, not all base widths. The inherited `gsq` field is accepted only with `FORMAT.QQQ` export and `learn_scales=False`; staged `gsq_training` is rejected outright for QQQ packing.
+Inherits all GPTQConfig fields; method/format are QQQ. Damping defaults differ: 0.005 and 0.001. `desc_act=True` is rejected globally and in any dynamic dictionary. QQQ's packed runtime has contiguous group scales and no GPTQ `g_idx` buffer. `to_dict()` additionally writes `wbits` for vLLM's QQQ loader. Both config construction and dynamic overrides require 4-bit weights. The inherited `gsq` field is accepted only with `FORMAT.QQQ` export and `learn_scales=False`; staged `gsq_training` is rejected outright for QQQ packing.
 
 ## VPTQConfig
 
@@ -502,13 +503,13 @@ BitsAndBytes forces `group_size=-1`, `desc_act=False`, `sym=True`. Four-bit form
 | `group_size` | `int` | `-1` | Forced to -1 by EXL3 normalization; not a GPTQ-style group-size tuning knob. |
 | `desc_act` | `Optional[bool]` | `False` | Fixed False by EXL3 normalization. |
 | `sym` | `bool` | `True` | Forced True by EXL3 normalization. |
-| `head_bits` | `Optional[float]` | `None` | Optional EXL3 fractional output-head bits-per-weight target; finite in [1, 8]. None inherits the main target in logging/quantization paths. |
+| `head_bits` | `Optional[float]` | `None` | Optional integer-valued output-head trellis width in [1, 8], stored as float. None inherits the main target in logging/quantization paths. |
 | `out_scales` | `Optional[str]` | `'auto'` | EXL3 output-scale policy. Strings true/false map to always/never; none maps to auto; always, never, auto accepted. Python None remains None. |
 | `codebook` | `str` | `'mcg'` | EXL3 codebook selector normalized with strip/lower: mcg, mul1, or 3inst. |
 | `tensor_storage` | `Optional[Dict[str, Any]]` | `None` | Optional EXL3 tensor storage descriptor dictionary, built by the writer for saved models. |
 | `calibration` | `Optional[Dict[str, int]]` | `None` | Optional EXL3 calibration metadata dictionary; keys become strings and values ints. |
 
-EXL3 implements a separate post-init instead of calling the base hook. It validates fractional targets, family/format, fallback, dynamic bits, output scales, codebook, tensor/calibration metadata, adapter, offload, placement, GC and MoE. It forces whole-row/symmetric/no-desc-act settings. **It does not perform all base normalizations**, notably telemetry/MSE/activation/calibration_data_device; retain typed defaults and do not assume all base-field dictionaries behave identically for EXL3. `runtime_bits` is max(1, floor(bits)); the serialized target remains float.
+EXL3 implements a separate post-init instead of calling the base hook. It validates integer-valued targets, family/format, fallback, dynamic bits/head_bits, output scales, codebook, tensor/calibration metadata, adapter, offload, placement, GC and MoE. It forces whole-row/symmetric/no-desc-act settings. **It does not perform all base normalizations**, notably telemetry/MSE/activation/calibration_data_device; retain typed defaults and do not assume all base-field dictionaries behave identically for EXL3. `bits` and `head_bits` accept only finite integer values in [1, 8], stored/serialized as floats; `runtime_bits` is the corresponding integer. Fractional values and booleans raise rather than silently flooring the requested trellis depth.
 
 ## GGUFConfig and structured bits
 
@@ -583,7 +584,20 @@ Default aliases by integer width are 1→q1_0, 2→q2_0, 3→q3_k, 4→q4_0, 5�
 
 ### Generic bits and FP8 format strings
 
-The generic parser accepts integer widths, numeric strings and integral floats (nonintegral values require EXL3's override). EXL3 accepts float-convertible strings and finite targets in [1.0,8.0]. GPTQ 5/6/7 automatically changes the entire checkpoint family to `gptq_p`, including when only a positive dynamic rule uses one of those widths. Explicit `gptq_p` supports 2..8, but kernels require int32 words and planar alignment.
+Bit-width validation happens when constructing/loading configs and normalizing per-module `dynamic` overrides, before packing or kernel selection. Numeric strings and integral floats such as `"4.0"` and `4.0` are accepted; booleans, non-finite values, fractional floats/strings, and unsupported widths raise. EXL3 uses the same integer-valued requirement but stores the accepted target as float. A fractional model-wide average must be expressed with supported integer per-module widths, not `bits=3.5`.
+
+| Method | Supported config widths |
+| --- | --- |
+| GPTQ / RTN | 2, 3, 4, 5, 6, 7, 8 |
+| AWQ | 4, 8 |
+| QQQ / ParoQuant | 4 |
+| FP8 | 8 |
+| BitsAndBytes | 4, 8 |
+| EXL3 | 1 through 8, integer-valued |
+| GGUF | 1, 2, 3, 4, 5, 6, 8; subtype compatibility also applies |
+| VPTQ | Nominal label 1 through 8, derived from vector/codebook settings |
+
+This is the `METHOD_SUPPORTED_BITS` config contract, not a guarantee that every kernel supports each width. GPTQ 5/6/7 automatically changes the entire checkpoint family to `gptq_p`, including when only a positive dynamic rule uses one of those widths. Explicit `gptq_p` supports 2..8, but kernels require int32 words and planar alignment. `GGUFBits.bits` itself must be a positive Python integer (not bool or float); alias parsing also requires a registered encoding.
 
 | Accepted FP8 aliases | Canonical format |
 | --- | --- |
@@ -762,7 +776,7 @@ QuantizeEmbedConfig likewise belongs to embedding quantization/requantization AP
 
 | Field | Declared type | Declared default | Meaning and normalization |
 | --- | --- | --- | --- |
-| `batch_size` | `Optional[int]` | `None` | Optional number of expert modules per bypass batch to limit VRAM. None processes all together; no positivity check in this dataclass. |
+| `batch_size` | `Optional[int]` | `None` | Number of expert modules per bypass batch in qualifying subsets. None leaves execution unchunked. Requires a positive int; positive digit strings such as `"2"` are stripped/coerced. Zero, negatives, bools, floats, and invalid strings raise at construction and are revalidated by the staged consumer. |
 
 `BaseMoERouting` is an empty marker dataclass. `MoEConfig.to_dict()` writes `{"routing": {"class": "ExpertsRoutingOverride" or "ExpertsRoutingBypass", ...}}`; dictionary parsing requires that class tag. Override changes effective top-k; bypass forwards the full calibration data to each expert and can batch modules to reduce memory. These controls affect calibration, not the final model's intended inference routing policy.
 
@@ -906,7 +920,7 @@ MLX conversion has an additional consumer-specific restriction: every nonempty d
 | GGUF | bits and/or format normalize together; supply a compatible subtype when changing alias/width. Runtime bits are recomputed. |
 | FP8 | bits must stay 8; group_size must be -1/None. format/fmt, scale method, block size and inverse semantics normalize per module. |
 | BitsAndBytes | bits in 4/8; group_size -1/None; no desc_act; sym must be True. Per-layer format/block_size/compress_statistics and legacy aliases are recognized. Changing bits may also require a matching format override. |
-| EXL3 | Fractional bits/head_bits normalize; group_size must remain -1/None. |
+| EXL3 | Integer-valued bits/head_bits in 1..8 normalize to floats; fractional values and bools raise. group_size must remain -1/None. |
 | QQQ | Inherited GPTQ checks plus rejection of desc_act=True in any dictionary. |
 | VPTQ | No nonempty per-layer override dictionaries. |
 
@@ -933,7 +947,7 @@ assert isinstance(qcfg, QuantizeConfig)
 gguf = GGUFConfig(bits=4, format="q_k_m")
 fp8 = FP8Config(weight_scale_method="block", weight_block_size=[128, 128])
 bnb = BitsAndBytesConfig(bits=4, format="nf4", block_size=64)
-exl3 = EXL3Config(bits=3.5, head_bits=6.0)
+exl3 = EXL3Config(bits=3.0, head_bits=6.0)
 rtn = QuantizeConfig(weight_only="rtn", bits=4,
                      smoother=SmootherConfig(smooth=SmoothMAD(k=2.75)))
 ```
@@ -989,7 +1003,7 @@ print(json.dumps(payload, indent=2))
 | VPTQ | Adds codebook, vector, grouping, k-means, norm, permutation, block and damping settings at top level. |
 | FP8 | Adds subtype and scale method/block size/semantics, `gsq_calibration`, and `gsq` when set. |
 | BitsAndBytes | Adds subtype, block_size and compress_statistics. |
-| EXL3 | Adds fractional bits/head_bits, out_scales, codebook, tensor_storage and calibration when present. |
+| EXL3 | Adds integer-valued float bits/head_bits, out_scales, codebook, tensor_storage and calibration when present. |
 | GGUF | Omits group_size, desc_act, pack_dtype and GPTQ-specific offload/fallback/packing/placement metadata; retains subtype and bits. |
 | Dynamic adapter entries | Removed from dynamic during to_dict(); serialized separately as rank patterns by adapter saving. |
 

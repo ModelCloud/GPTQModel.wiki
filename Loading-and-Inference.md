@@ -28,7 +28,7 @@
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`3ebdc6e8`](https://github.com/ModelCloud/GPTQModel/tree/3ebdc6e8fdb01cef9951cf06a8c369ae06ca4ecd). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`2630bedf`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -322,7 +322,7 @@ The helper patches Transformers GGUF compatibility as needed. GGUF support, nati
 
 ## Tokenizers and generation
 
-For Ricursive Ripple (`model_type="ricursive"`, `trust_remote_code=True`), model loading also installs eligible fused RMSNorm and native SDPA grouped-query-attention patches automatically. These are independent of the Transformers 5 compatibility marker and require no new quantization setting. The patched attention does not return attention weights. See [Ricursive runtime behavior and installation gates](Model-Definitions-and-Module-Tree#ricursive-ripple).
+For Ricursive Ripple (`model_type="ricursive"`, `trust_remote_code=True`), model loading also installs eligible fused RMSNorm, native SDPA grouped-query-attention, `logits_to_keep`, and chunked-MLP patches automatically, independently of the Transformers 5 compatibility marker. Cached multi-token attention uses actual written/cache positions, including static and sliding caches; labeled calls compute full causal-LM loss before trimming returned logits. Unlabeled generation projects only the requested trailing logits. `RIPPLE_MLP_CHUNK` controls the MLP row budget (default 2048; set 0 before loading to disable installation); the old `FLINT_MLP_CHUNK` name has no effect. The patched attention does not return attention weights. See [Ricursive runtime behavior and installation gates](Model-Definitions-and-Module-Tree#ricursive-ripple).
 
 ### Tokenizer ownership
 

@@ -29,13 +29,13 @@ EXL3 is GPT-QModel's integration of the ExLlamaV3 trellis-quantized weight forma
 | `METHOD.EXL3` | `"exl3"` | Select the EXL3 quantization algorithm |
 | `FORMAT.EXL3` | `"exl3"` | Serialize EXL3 trellises and their accompanying tensors |
 | `EXL3Config` | Configuration class | EXL3-specific settings, plus inherited model/looper controls |
-| `BACKEND.EXL3_EXLLAMA_V3` | `"exl3_exllama_v3"` | Vendored CUDA/HIP extension runtime |
+| `BACKEND.EXL3_EXLLAMA_V3` | `"exl3_exllama_v3"` | NVIDIA CUDA inference runtime; quantization also uses the vendored HIP extension |
 | `BACKEND.EXL3_TORCH` | `"exl3_torch"` | Torch reconstruction and multiplication runtime |
 | `BACKEND.MLX` | `"mlx"` | Explicit Apple Silicon/Metal inference route |
 
 Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPT-QModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
 
-This page describes the implementation in [source revision 40948a6eb4992d29e93a7f775eacceb4b7d587a9](https://github.com/ModelCloud/GPTQModel/tree/40948a6eb4992d29e93a7f775eacceb4b7d587a9). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
+This page describes the implementation in [source revision 2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -74,30 +74,28 @@ The codebook names accepted by `EXL3Config` are `"mcg"`, `"mul1"`, and `"3inst"`
 
 The block-128 Hadamard layout requires compatible input and output dimensions. In particular, the Torch transform helpers and the native MLX pipeline require both feature dimensions to be divisible by 128. Module-shape discovery alone does not establish that a convolution or a small projection is quantizable with this layout; do not assume automatic padding.
 
-### Fractional configuration values versus integer runtime bitrate
+### Integer trellis widths and mixed model-wide bitrate
 
-The configuration accepts fractional bits per weight. The normalization signature is:
+Each module stores one integer trellis depth `K`. Configuration validation rejects fractional widths rather than silently quantizing at a floored depth. The normalization signature is:
 
 ```python
-def _normalize_exl3_bits(bits: Union[int, float, str]) -> float:
+def _normalize_exl3_bits(bits: Union[int, float, str], *, field: str = "bits") -> float:
 ```
 
 | Input | Normalization or error |
 | --- | --- |
 | Integer, such as `3` | Converted to `3.0` |
-| Float, such as `3.5` | Retained as a float |
-| String, such as `" 3.5 "` | Stripped and parsed with `float()` |
+| Integral float, such as `3.0` | Retained as a float |
+| String, such as `" 3.0 "` | Stripped and parsed with `float()`; must be integer-valued |
+| Fractional float/string, such as `3.5` or `"3.5"` | Rejected |
+| Boolean | Rejected |
 | Non-finite float | Rejected |
 | Value outside `[1.0, 8.0]` | Rejected |
 | Other object type | Rejected |
 
-The integer test uses Python's `isinstance(bits, int)`, so `True` also normalizes to `1.0`; `False` normalizes to zero and fails the range check. Use explicit numeric targets rather than booleans.
+The same checks apply to `bits`, optional `head_bits`, and both fields in dynamic rules, including when loading serialized configs. The accepted target remains float in the config; `runtime_bits` and each module's `tensor_storage.bits_per_weight` describe its integer depth. An old config advertising a fractional target must be corrected to the intended integer depths before loading; do not assume it represented a fractional trellis.
 
-Acceptance of a fractional value does **not** mean the current processor packs a single matrix at that fractional bitrate. `EXL3Config.runtime_bits` calls `quant_bits_width()`, whose float path is `max(1, int(math.floor(bits)))`. `EXL3Processor._target_bits()` uses that integer as quantizer argument `K`. A configured `bits=3.5` therefore produces `K=3` for ordinary modules in this implementation. A head-specific `head_bits` value is converted with `max(1, int(head_bits))`, also truncating these positive values.
-
-The original float is serialized in the config, while each module's `tensor_storage` describes its actual integer `bits_per_weight`. This matters when comparing configuration files, packed tensor sizes, and measured model-wide storage. Scale vectors, optional bias, metadata, skipped modules, and unquantized parameters also prevent total checkpoint size from being simply the parameter count multiplied by `bits`.
-
-There is no automatic mixed-integer allocation implied by a fractional `bits` value in this processor. Use explicit module overrides when different modules need different integer targets.
+For a mixed model-wide bitrate, set a supported integer default and explicit module overrides, for example `EXL3Config(bits=4, dynamic={r"^model\.layers\.0\.mlp\.down_proj$": {"bits": 3}})`. There is no automatic mixed-integer allocator triggered by a fractional `bits` value. Scale vectors, optional bias, metadata, skipped modules, and unquantized parameters also prevent total checkpoint size from being simply the parameter count multiplied by `bits`.
 
 ## Usage and configuration
 
@@ -136,13 +134,13 @@ The following are the fields declared by `EXL3Config` itself. Shared controls su
 
 | Field | Declared type | Default | Behavior |
 | --- | --- | --- | --- |
-| `bits` | `float` | `3.0` | Normalized to finite float in `[1.0, 8.0]`; runtime `K` is floored |
+| `bits` | `float` | `3.0` | Finite integer trellis depth 1..8, stored as float; fractional values/bools rejected |
 | `method` | `METHOD` | `METHOD.EXL3` | Only `exl3` accepted |
 | `format` | `FORMAT` | `FORMAT.EXL3` | Only `exl3` accepted |
 | `group_size` | `int` | `-1` | Forced to `-1`; not a GPTQ group-size setting |
 | `desc_act` | `Optional[bool]` | `False` | Forced to `False` |
 | `sym` | `bool` | `True` | Forced to `True` |
-| `head_bits` | `Optional[float]` | `None` | Optional target for a selected `lm_head`; otherwise uses the module's effective `bits` after dynamic overrides |
+| `head_bits` | `Optional[float]` | `None` | Optional integer-valued target 1..8 for a selected `lm_head`; otherwise uses the module's effective `bits` after dynamic overrides |
 | `out_scales` | `Optional[str]` | `"auto"` | Controls output-scale decision passed to the quantizer |
 | `codebook` | `str` | `"mcg"` | `mcg`, `mul1`, or `3inst`, case/whitespace normalized |
 | `tensor_storage` | `Optional[Dict[str, Any]]` | `None` | Per-module storage metadata; populated on save and required on load |
@@ -212,17 +210,23 @@ These are alternative loading examples, not instructions to keep three model cop
 | --- | --- | --- |
 | Public `model.quantize()` for EXL3 | CUDA/HIP available; quantization device type `cuda`; backend `AUTO` or `EXL3_EXLLAMA_V3` | Public validation currently rejects CPU/MPS EXL3 quantization |
 | `EXL3Processor` low-level MLX branch | Darwin arm64, importable `mlx.core`, target CPU or MPS | Implemented internally, but the public EXL3 quantization guard above runs first |
-| `ExllamaV3Linear` | Materialized CUDA/HIP packed tensors and EXL3 extension | Lazily constructs the vendored inner runtime; rejects meta/CPU tensors |
+| `ExllamaV3Linear` | NVIDIA CUDA, materialized packed tensors and EXL3 extension | Explicit native inference rejects ROCm/CPU; lazily constructs the vendored inner runtime |
 | `ExllamaV3TorchLinear` | Torch operations supported by the selected device | Reconstructs for the current operation without retaining a dense weight cache |
 | Native MLX inference | Apple Silicon/Metal, MLX and MLX-LM integration | Uses packed trellises and Metal kernels; explicit `BACKEND.MLX` |
 
-The loader accepts only `AUTO`, `EXL3_EXLLAMA_V3`, `EXL3_TORCH`, or `MLX` for `FORMAT.EXL3` after backend alias normalization. `AUTO` chooses the extension only when CUDA is available and the selected target family is CUDA; on ROCm — CDNA and RDNA4 alike — AUTO resolves to `EXL3_TORCH` because the extension's tensor-core GEMM dispatch table is `nullptr` for HIP. It otherwise chooses Torch. This selection does not probe extension availability: a subsequent extension build/import failure does not automatically retry with Torch. Select `BACKEND.EXL3_TORCH` explicitly to avoid the extension. The general Apple Silicon auto-selector deliberately does not auto-select MLX for EXL3 in this revision.
+The loader accepts only `AUTO`, `EXL3_EXLLAMA_V3`, `EXL3_TORCH`, or `MLX` for `FORMAT.EXL3` after backend alias normalization. `AUTO` chooses the extension only when CUDA is available and the selected target family is NVIDIA CUDA; on ROCm — CDNA and RDNA4 alike — AUTO resolves to `EXL3_TORCH`. Explicit `EXL3_EXLLAMA_V3` inference on ROCm is rejected with guidance to use Torch; HIP quantization support does not imply native HIP inference support. Other non-CUDA targets also default to Torch. This selection does not probe extension availability: a subsequent extension build/import failure does not automatically retry with Torch. Select `BACKEND.EXL3_TORCH` explicitly to avoid the extension. The general Apple Silicon auto-selector deliberately does not auto-select MLX for EXL3 in this revision.
 
 ### Quantization shared-memory limits
 
 The tile encoder queries the current GPU's per-block opt-in shared-memory limit before launching. For `K=2` on devices with at least 65,536 but fewer than 66,240 bytes, it automatically selects a compact layout using exactly **64 KiB**. This enables 2-bit quantization on RDNA4 GPUs with 64 KiB per block without a new configuration flag; `mcg`, `mul1`, and `3inst` use the same selection. GPUs with more shared memory keep the standard layout.
 
 Unsupported layouts fail before launch with the required/available byte counts and a suggestion to use `bits >= 3`. Configuration acceptance of `bits` in `[1, 8]` does not guarantee that every bitrate fits a GPU. This change concerns **quantization**, not the native HIP inference GEMM: ROCm AUTO still uses `EXL3_TORCH`.
+
+### Quantization tile workspace
+
+`GPTQMODEL_EXL3_TILE_BATCH` bounds tile slots per quantization launch. It defaults to `256`, clamps parsed integers to `1..256`, and falls back to `256` for an invalid integer string. Set it before quantization, for example `GPTQMODEL_EXL3_TILE_BATCH=32`, to reduce per-stream scratch at the cost of more launches. Every tile is still processed; this does not change the trellis depth or the tile computation.
+
+Scratch is keyed by device, `K`, CUDA/HIP stream, and tile-batch value. The largest buffer is `batch × 256 × (65536 >> K)` int16 entries: at `K=2`, batch 256 uses **2 GiB per stream** for that buffer alone. Multiple quantization worker streams multiply this cost. Lower tile batches reduce scratch, not packed model storage or all other quantization workspaces.
 
 ### Extension build and diagnostics
 
@@ -234,6 +238,7 @@ Unsupported layouts fail before launch with the required/available byte counts a
 | `GPTQMODEL_EXT_DEBUG` | Debug build controls |
 | `GPTQMODEL_EXLLAMAV3_BUILD_ROOT` | Override extension build/cache root |
 | `GPTQMODEL_EXLLAMAV3_FORCE_REBUILD` | Force rebuilding instead of reusing the build |
+| `GPTQMODEL_EXL3_TILE_BATCH` | Quantization tile slots per launch; default 256, clamped to 1..256 |
 | `TORCH_CUDA_ARCH_LIST` | CUDA architecture selection; the extension can derive this when unset |
 
 The extension checks for required operations including `had_paley`, `had_paley2`, `quantize_tiles`, `pack_trellis`, `unpack_trellis`, `pack_signs`, `reconstruct`, `had_r_128`, `hgemm`, and `bc_linear_exl3_run`. Build/import failures should be diagnosed through the runtime error helper rather than assuming a model-format error. See [Installation and Quickstart](Installation-and-Quickstart) and [Troubleshooting and FAQ](Troubleshooting-and-FAQ).
@@ -318,11 +323,13 @@ Per-thread quantization streams and per-stream temporary workspaces are used to 
 | --- | --- |
 | `gptqmodel/nn_modules/exllamav3.py` — `ExllamaV3Linear` | Torch module holding EXL3 buffers, a meta placeholder `weight`, and a lazy `LinearEXL3` runtime; `forward()` calls the inner implementation on `x.half()` and casts the result back to the input dtype |
 | `gptqmodel/exllamav3/modules/quant/exl3.py` — `LinearEXL3` | NVIDIA small-batch `BC_LinearEXL3` route, or reconstruct + Hadamard + GEMM route; default reconstruct threshold on NVIDIA is batch size greater than 32 |
-| Same vendored runtime on ROCm | Always uses reconstruction and `hgemm`/hipBLAS because the small-batch tensor-core binding is NVIDIA-only |
+| ROCm inference | Use `EXL3_TORCH`; the model loader rejects the native EXL3 inference backend on AMD |
 | `gptqmodel/nn_modules/exllamav3_torch.py` — `ExllamaV3TorchLinear` | Decodes the current trellis in bounded output chunks, applies block-128 Hadamard transforms, multiplies, adds bias, and casts to input dtype; no persistent dense weight cache |
 | `gptqmodel/nn_modules/qlinear/mlx_exl3.py` — `MlxEXL3Linear` | Native Metal row/matrix kernels over packed trellises, including codebook state decoding and optional output/bias fusion |
 
 The EXL3 wrapper files are under `nn_modules/`, **not** `nn_modules/qlinear/exllamav3.py` or `nn_modules/qlinear/exllamav3_torch.py` in this revision.
+
+The native wrapper restores unpacked Hadamard sign vectors `suh`/`svh` to FP16 after model-wide dtype/device moves, in `post_init()`, and before constructing its inner runtime. This prevents BF16 checkpoint loading from failing with `suh is wrong datatype`; packed `su`/`sv` remain int16. It does not change the native forward's FP16 arithmetic or its cast back to the activation dtype.
 
 The extension reconstruction path allocates an inner FP16 weight for the consuming multiplication; `get_inner_weight_tensor()` does not retain it on the module. The Torch fallback also reconstructs for the current operation rather than caching a dense model. Its CPU arithmetic uses FP32, with a conditional oneDNN BF16 path when the CPU and problem size qualify. That path requires AVX512 BF16 and MKLDNN support, is enabled by default through `GPTQMODEL_EXL3_CPU_BF16X3`, and uses a size threshold of either `1 << 19` weight elements or `1 << 23` multiply-accumulates. Output decoding is chunked in groups of 32 output tiles.
 
@@ -398,7 +405,7 @@ EXL3 and [VPTQ](VPTQ) both use calibration/Hessian information and nonuniform we
 
 ## MI350X quantization lifecycle measurements
 
-[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/40948a6eb4992d29e93a7f775eacceb4b7d587a9/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
+[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
 
 | Measured item | Recorded value |
 | --- | --- |
@@ -417,7 +424,7 @@ The record explains why a latency-bound trellis kernel can leave a large GPU und
 
 | Symptom or assumption | What to check |
 | --- | --- |
-| Fractional `bits` apparently produces an integer-sized trellis | Expected in this processor: runtime `K` is floored; inspect per-module metadata |
+| Fractional `bits`/`head_bits` raises | Use integer trellis depths 1..8; a fractional average requires per-module integer widths |
 | Setting `group_size`, `desc_act`, or `sym` changes nothing | EXL3 forces `-1`, `False`, and `True`; these are not GPTQ tuning knobs here |
 | `head_bits` has no effect | Ensure the head is actually selected (`lm_head` and model definition/module selection) |
 | Enabling `lm_head` raises an EXL3 `group_size` error | Add an explicit matching dynamic head entry with `group_size=-1`; the shared looper's injected GPTQ head defaults use 32 |
@@ -429,7 +436,7 @@ The record explains why a latency-bound trellis kernel can leave a large GPU und
 | EXL3 tensors are on `meta` | Materialize checkpoint tensors before forward/post-initialization |
 | Load fails before weights are read | Preserve nonempty `tensor_storage` metadata and valid EXL3 method/format |
 | Missing calibration capture | Supply a dataset and ensure selected modules execute during capture |
-| CUDA works but ROCm takes a different inference path | ROCm intentionally uses reconstruct + GEMM rather than NVIDIA's small-batch binding |
+| Native EXL3 inference is rejected on ROCm | Use `EXL3_TORCH`; quantization's HIP extension support is separate from native inference |
 | BF16 input is assumed to imply BF16 extension arithmetic | The extension wrapper converts input to FP16 and converts output back |
 | Adapter, GPTAQ, or FOEM requested during EXL3 quantization | Unsupported in the public EXL3 processor branch |
 | An upstream ExLlamaV3 artifact is assumed interchangeable solely by its name | Validate GPT-QModel's expected tensor layout and `tensor_storage`; format provenance alone is not a loader guarantee |

@@ -35,7 +35,7 @@
 
 Processors implement the algorithm-specific part of quantization: calibration hooks, statistics or activation capture, numerical conversion, reconstruction for sequential replay, packed-module installation, and adapter generation. The looper owns scheduling; the processor owns the work and state that scheduling invokes.
 
-This reference covers every direct `LoopProcessor` subclass in `gptqmodel/looper/` at source revision [`c1976918cfe3703fbcf6d1ce2440a82b26394375`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375), including the planning-only `ModulePreProcessor`. For the full call graph, stages, device pools, offload policy, and resume transactions, read [Quantization Lifecycle](Quantization-Lifecycle).
+This reference covers every direct `LoopProcessor` subclass in `gptqmodel/looper/` at source revision [`2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1), including the planning-only `ModulePreProcessor`. For the full call graph, stages, device pools, offload policy, and resume transactions, read [Quantization Lifecycle](Quantization-Lifecycle).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -229,7 +229,7 @@ There is no base `tmp_dir` API allocating one scratch directory per processor. D
 
 `GPTQMODEL_LOG_QUANT_STATS` enables an additional plain-text stats line when its value is not `""`, `"0"`, `"false"`, or `"False"`. Memory collection combines available accelerator and CPU diagnostics; unavailable vendor telemetry is not itself a numerical quantization failure. At the documented revision, accelerator memory reporting uses the active device.
 
-Base `finalize()` closes diagnostic handles and deletes the input cache/results references. Automatic temporary-log deletion is commented out: logs remain. `NativeProcessor.finalize()` is a specialized cache cleanup and does not call the base implementation. `release_calibration_dataset()` separately removes the retained prepared dataset after initial capture.
+Base `finalize()` closes diagnostic handles and deletes the input cache/results references. `quantize_config.keep_processor_logs=True` is the default and preserves the per-processor log files. Set `keep_processor_logs=False` to delete them during base finalization after a successful loop; missing/non-file paths or cleanup errors do not fail quantization. An interrupted/failed run keeps its partial log because successful finalization was not reached. This is a config field, not a `GPTQMODEL_KEEP_PROCESSOR_LOGS` environment switch. `NativeProcessor.finalize()` is a specialized cache cleanup and does not call the base implementation. `release_calibration_dataset()` separately removes the retained prepared dataset after initial capture.
 
 ## Processor input/output reference
 

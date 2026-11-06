@@ -31,7 +31,7 @@ A quantized checkpoint is a **tensor layout plus a configuration contract**, not
 
 Here, **checkpoint** means a saved model artifact for loading or distribution. `model.save()` does not create the interrupted-quantization resume state managed by `CheckpointConfig`; see [Quantization Lifecycle](Quantization-Lifecycle) for that separate contract.
 
-This page describes revision `2a82112d64ff2460ec4e0549b167387ad14601bf`. The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
+This page describes revision [`2630bedf`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -180,7 +180,7 @@ Workspace/reduction buffers are nonpersistent. There is no GPTQ g_idx: `desc_act
 
 The EXL3 module wrapper persists a subset of `trellis`, `suh`, `svh`, `su`, `sv`, `bias`, `mcg`, `mul1`, depending on the quantized layer. The configuration records `tensor_storage[module_name].stored_tensors`, including each qualified tensor name, shape and torch_dtype, plus quant_format, bits_per_weight and optional codebook multiplier values. The writer rebuilds this metadata from actual modules before saving.
 
-Targets may be fractional (1.0..8.0 BPW); they are not a simple integer qweight word width. Trellis buffers and transformation/scale side data must be preserved together. EXL3 bypasses the ordinary BaseQuantLinear support-map path; its special Torch/CUDA/MLX adapters and vendored implementation determine feasibility. Never attempt a GPTQ qzeros converter on EXL3. See [EXL3](EXL3).
+Each module has an integer trellis depth from 1 through 8, accepted and serialized as an integer-valued float. Fractional `bits`/`head_bits` and dynamic targets are rejected; use per-module integer widths for a fractional model-wide average. These depths are not GPTQ qweight word widths. Trellis buffers and transformation/scale side data must be preserved together. EXL3 bypasses the ordinary BaseQuantLinear support-map path; its special Torch/CUDA/MLX adapters and vendored implementation determine feasibility. Never attempt a GPTQ qzeros converter on EXL3. See [EXL3](EXL3).
 
 ### VPTQ
 
@@ -281,7 +281,7 @@ In the table, backend/method/format names are enum member names. `ALL` means `DE
 | PAROQUANT_CUDA | PARO | PAROQUANT | 4 | ALL | paroquant.py |
 | PAROQUANT_TRITON | PARO | PAROQUANT | 4 | CUDA | paroquant_triton.py |
 | FP8_TORCH | FP8 | FP8 | 8 | CPU, CUDA, ROCM, XPU, MPS | fp8.py |
-| BITSANDBYTES | BITSANDBYTES | BITSANDBYTES | 4,8 | CPU, CUDA | bitsandbytes.py |
+| BITSANDBYTES | BITSANDBYTES | BITSANDBYTES | 4,8 | CPU, CUDA, ROCM | bitsandbytes.py |
 | GGUF_TORCH | GGUF | GGUF | 1,2,3,4,5,6,8 | ALL | gguf.py |
 | GGUF_CPP_CPU | GGUF | GGUF | 1,2,3,4,5,6,8 | CPU | gguf_cpp.py |
 | GGUF_CPP_CUDA | GGUF | GGUF | 1,2,3,4,5,6,8 | CUDA | gguf_cpp.py |
