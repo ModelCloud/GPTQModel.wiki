@@ -14,7 +14,7 @@
 </details>
 <!-- navigation:end -->
 
-[Documentation home](Home) · [Model definitions reference](Model-Definitions-and-Module-Tree) · [Repository source](https://github.com/ModelCloud/GPTQModel/blob/docs/module-plan-wiki-guide/docs/module-plan-guide.md)
+[Documentation home](Home) · [Model definitions reference](Model-Definitions-and-Module-Tree) · [Repository source](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/docs/module-plan-guide.md)
 
 GPT-QModel uses a model definition to declare weight-owning module paths and
 their meaning. The declaration includes weights that stay in their source
@@ -22,10 +22,12 @@ representation, even when no quantization processor consumes them. A compiled
 `ModulePlan` gives loading, quantization, and debugging code the same answers
 about those paths.
 
-This guide describes the implementation merged in
-[PR #3565](https://github.com/ModelCloud/GPTQModel/pull/3565), source revision
-`7d03a349`. Use a checkout containing that commit for the APIs below; an older
-installed release may not include them. The Python package is `gptqmodel`; the
+This guide describes the implementation introduced in
+[PR #3565](https://github.com/ModelCloud/GPTQModel/pull/3565), verified at source
+revision `de7db05cc`, with the repository guide merged in
+[PR #3566](https://github.com/ModelCloud/GPTQModel/pull/3566). Use a checkout
+containing that implementation for the APIs below; an older installed release
+may not include them. The Python package is `gptqmodel`; the
 public loader class remains `GPTQModel`.
 
 - [Inspect a loaded model](#inspect-a-loaded-model)
@@ -37,7 +39,7 @@ public loader class remains `GPTQModel`.
 - [DeepSeek V4.1 Flash](DeepSeek-V4.1-Flash-Module-Inventory)
 
 For the implementation diagrams and subsystem contracts, see
-[model tree resolution](https://github.com/ModelCloud/GPTQModel/blob/docs/module-plan-wiki-guide/docs/model-tree-resolution.md).
+[model tree resolution](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/docs/model-tree-resolution.md).
 
 ## Inspect a loaded model
 
@@ -253,7 +255,7 @@ alternative somewhere; permissive lookup cannot hide a misspelled path.
 to a copy before compilation and must use the declaration's exact keys,
 including tags. Replacing a leaf tuple replaces that tuple; retain its required
 non-quantized entries and roles. See
-[Qwen3NextGPTQ](https://github.com/ModelCloud/GPTQModel/blob/docs/module-plan-wiki-guide/gptqmodel/models/definitions/qwen3_next.py) for an existing
+[Qwen3NextGPTQ](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/gptqmodel/models/definitions/qwen3_next.py) for an existing
 method-specific router policy. Test the effective plan for every override.
 
 ## Write a definition
@@ -391,9 +393,9 @@ Replace `test_your_model_module_plan.py` with the test you added. The always-run
 registry contract covers every registered type, including aliases; it is
 separate from real-model/checkpoint validation. The current Flash-family
 reference is
-[test_flash_model_tree_consumption.py](https://github.com/ModelCloud/GPTQModel/blob/docs/module-plan-wiki-guide/tests/module_tree/test_flash_model_tree_consumption.py).
+[test_flash_model_tree_consumption.py](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/tests/module_tree/test_flash_model_tree_consumption.py).
 See the exact contribution requirements in
-[the model-plan test skill](https://github.com/ModelCloud/GPTQModel/blob/docs/module-plan-wiki-guide/.agents/skills/gptqmodel-model-plan-tests/SKILL.md).
+[the model-plan test skill](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/.agents/skills/gptqmodel-model-plan-tests/SKILL.md).
 
 ## Debug a mismatch
 

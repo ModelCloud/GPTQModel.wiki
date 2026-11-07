@@ -30,7 +30,7 @@
 
 GPT-QModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
 
-This guide describes the source tree at revision [`ca52558053df6fd4cedf66b28b308fd0129b69fe`](https://github.com/ModelCloud/GPTQModel/tree/ca52558053df6fd4cedf66b28b308fd0129b69fe), whose `gptqmodel/version.py` declares `7.8.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
+This guide describes the source tree at revision [`de7db05cc`](https://github.com/ModelCloud/GPTQModel/tree/de7db05cc7219371b401d3205065ac63e41e9478), whose `gptqmodel/version.py` declares `7.10.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
 
 Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors](Looper-Processors), [QuantizeConfig Reference](QuantizeConfig-Reference), and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). This page explains how to extend those systems and what must be validated before a change is ready.
 
@@ -427,9 +427,9 @@ module_tree = [
     "#",
     {
         "input_layernorm": ("input_layernorm:!:norm",),
-        "self_attn": ("q_proj:0:in=x", "k_proj:0:in=x", "v_proj:0:in=x", "o_proj:1"),
+        "self_attn": ("q_proj:0:q:in=x", "k_proj:0:k:in=x", "v_proj:0:v:in=x", "o_proj:1:o"),
         "post_attention_layernorm": ("post_attention_layernorm:!:norm",),
-        "mlp": ("gate_proj:0:in=x", "up_proj:0:in=x", "down_proj:1"),
+        "mlp": ("gate_proj:0:gate:in=x", "up_proj:0:up:in=x", "down_proj:1:down"),
     }
 ]
 ```
@@ -448,7 +448,7 @@ The complete parser/annotation contract is documented in [Model Definitions and 
 6. Run a non-quantized baseline, quantization, save/reload, and generation/evaluation with identical prompt/tokenization settings.
 7. Update the model documentation and compatibility claims only for the combinations verified.
 
-Unknown model types can fall back to `BaseQModel` with auto-detected trees; this is a convenience path, not proof that a new architecture has a reviewed definition or method-specific correctness.
+Unknown model types select `BaseQModel`, but normal loading requires an explicit registered or injected `module_tree`; a missing tree raises `ValueError` instead of invoking name-based autodetection. Projection roles and MoE/expert membership come from that declaration. Inspect the compiled result with `model.module_plan()` and cover both quantized and explicitly non-quantized checkpoint-owned weights in the model-plan tests.
 
 ## Running tests
 
@@ -592,7 +592,7 @@ Before publishing, check Markdown links and anchors, SVG XML and text bounds, ex
 
 ## Source files
 
-- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/ca52558053df6fd4cedf66b28b308fd0129b69fe/AGENTS.md)
+- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/AGENTS.md)
 - `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`
 - `.agents/skills/gptqmodel-tokenizer-normalization/SKILL.md`
 - `gptqmodel/__init__.py`, `gptqmodel/version.py`, `gptqmodel/extension.py`

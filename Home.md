@@ -112,8 +112,8 @@ Config modifiers that attach to several quantization lifecycles rather than stan
 
 ## Documentation scope
 
-These pages describe [GPT-QModel 7.10.0 at source revision `0aaf40e95`](https://github.com/ModelCloud/GPTQModel/tree/0aaf40e95e8fd333a0cc89c085d65ef02272c4af). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
+These pages describe [GPT-QModel 7.10.0 at source revision `de7db05cc`](https://github.com/ModelCloud/GPTQModel/tree/de7db05cc7219371b401d3205065ac63e41e9478). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
 
-Release highlights are in the [repository README](https://github.com/ModelCloud/GPTQModel/blob/0aaf40e95e8fd333a0cc89c085d65ef02272c4af/README.md); notes for 7.5.0 and earlier are in the [changelog archive](https://github.com/ModelCloud/GPTQModel/blob/0aaf40e95e8fd333a0cc89c085d65ef02272c4af/docs/changelog/archive.md).
+Release highlights are in the [repository README](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/README.md); notes for 7.5.0 and earlier are in the [changelog archive](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/docs/changelog/archive.md).
 
 The workflow diagrams are SVGs with text alternatives. Each lane follows its arrows from left to right; the caption identifies alternatives, independent concerns, or nested loops. They complement the API references rather than replacing their validation rules.

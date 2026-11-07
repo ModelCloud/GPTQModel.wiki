@@ -14,12 +14,13 @@
 </details>
 <!-- navigation:end -->
 
-[Documentation home](Home) · [Model definitions reference](Model-Definitions-and-Module-Tree) · [Repository source](https://github.com/ModelCloud/GPTQModel/blob/docs/module-plan-wiki-guide/docs/deepseek-v41-module-inventory.md)
+[Documentation home](Home) · [Model definitions reference](Model-Definitions-and-Module-Tree) · [Repository source](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/docs/deepseek-v41-module-inventory.md)
 
 This is a verified **checkpoint inventory and integration guide**, not a claim
 that GPT-QModel can already load or quantize DeepSeek V4.1 Flash. The
-`deepseek_v41` type is absent from the registry at the module-plan implementation
-revision `7d03a349`; the installed Transformers 5.22.1 also lacks that config.
+`deepseek_v41` type is absent from the registry at GPT-QModel source
+revision `de7db05cc`; the Transformers 5.22.1 installation inspected on
+2026-11-07 also lacks that config.
 The upstream Transformers model directory checked on 2026-11-07 lists
 `deepseek_v4`, but not `deepseek_v41`.
 
