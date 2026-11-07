@@ -40,7 +40,7 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `2a82112d64ff2460ec4e0549b167387ad14601bf`](https://github.com/ModelCloud/GPTQModel/tree/2a82112d64ff2460ec4e0549b167387ad14601bf). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
+This page describes the implementation at [source revision `0aaf40e95e8fd333a0cc89c085d65ef02272c4af`](https://github.com/ModelCloud/GPTQModel/tree/0aaf40e95e8fd333a0cc89c085d65ef02272c4af). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -152,6 +152,30 @@ model.save("./llama-awq")
 
 The model ID is illustrative and requires access to that model. The 128 examples and character filter are example dataset choices, not AWQ API defaults or a guarantee of calibration quality. `GPTQModel.load()` defaults to `trust_remote_code=False`; enable remote code only when you have reviewed and trust it. See [Installation and quickstart](Installation-and-Quickstart) and [Quantization lifecycle](Quantization-Lifecycle) for dataset preparation and the general workflow.
 
+### Mixed-width modules
+
+AWQ config validation accepts **2, 3, 4, or 8 bits**, globally or through per-module `dynamic` rules. For mixed widths, use GEMM packing and the portable Torch backend:
+
+```python
+from gptqmodel import GPTQModel
+from gptqmodel.quantization import AWQConfig, FORMAT
+from gptqmodel.utils.backend import BACKEND
+
+qcfg = AWQConfig(
+    bits=4, group_size=128, format=FORMAT.GEMM,
+    dynamic={r"^model\.layers\.0\.mlp\.down_proj$": {"bits": 3}},
+)
+model = GPTQModel.load("/path/to/dense-model", quantize_config=qcfg)
+model.quantize(calibration, backend=BACKEND.AWQ_TORCH)
+model.save_quantized("/path/to/mixed-awq")
+# Reload with the same portable runtime, not an INT4-only GEMM/GEMV kernel.
+model = GPTQModel.load("/path/to/mixed-awq", backend=BACKEND.AWQ_TORCH)
+```
+
+Use representative `calibration` as in the preceding example. Scale search evaluates each member of a shared scaling group at its own width; clipping, pseudo-quantization, optional local refinement, and packing also resolve that module's effective `bits`. A rule without a width keeps the global width, and negative rules still exclude modules. This does not make `group_size` or `sym` arbitrary per-module AWQ search overrides.
+
+Non-4-bit GEMM modules route to `AwqTorchLinear` during packing. The native CUDA GEMM/GEMV kernels only unpack INT4; the portable class implements 2–8-bit layouts, but the public config contract is narrower (2/3/4/8). Local `gsq` and staged `gsq_training` retain their separate 4-bit validation constraints. For budget-selected widths, see [format-aware RCO allocation](GSQ#format-aware-allocation-for-awq-exl3-and-gguf).
+
 ### Load a checkpoint and generate
 
 ```python
@@ -220,8 +244,8 @@ The complete inherited public field surface is listed below. Defaults are constr
 
 | Field | Default | AWQ/shared behavior |
 | --- | --- | --- |
-| `bits` | `4` | Common integer choices are 2–8. Actual support depends on the packing and inference kernel; most native AWQ kernels are INT4-only. |
-| `dynamic` | `None` | Shared per-module override/exclusion map. AWQ preprocessing honors exclusions, and packing passes the dynamic map to module creation. Do not infer unrestricted mixed-bit search support from the common config type: AWQ's pseudo-quantizer reads the processor's `qcfg.bits`, `qcfg.group_size`, and `qcfg.sym`. |
+| `bits` | `4` | Config accepts 2, 3, 4, or 8. Native GEMM/GEMV kernels require INT4; non-4-bit GEMM uses portable Torch. Kernel/group/shape validation still applies. |
+| `dynamic` | `None` | Per-module override/exclusion map. Effective `bits` is used throughout scale/clip search, staging, refinement, and packing; missing width falls back to the global setting. Other inherited fields are not a promise of arbitrary per-module AWQ search overrides. |
 | `group_size` | `128` | Input-feature grouping; `-1` means row-wide grouping. Check the selected kernel and actual layer widths. |
 | `desc_act` | `None`, resolved to `False` for AWQ | AWQ does not perform GPTQ activation-order permutations. Some kernels accept `True` as compatibility metadata; this does not add GPTQ's `g_idx` ordering to AWQ. |
 | `sym` | `True` | Symmetric versus asymmetric quantization. Set `False` explicitly when asymmetric AWQ is desired. |
@@ -393,7 +417,7 @@ ExecutionConfig(
 | Pack | `submodule_finalize()` calls `pack_module()`, which resolves the selected kernel, creates the quantized module, packs its weights/scales/zeros, and removes temporary state. |
 | Finalize | `finalize()` marks the model quantized and sets the method to `METHOD.AWQ`. |
 
-`AWQProcessor` can use the model's already selected `qlinear_kernel`; otherwise its internal format selector maps GEMM to `AwqGEMMLinear` (or `AwqTorchLinear` on NPU), GEMV to `AwqGEMVLinear`, GEMV_FAST to `AwqGEMVFastLinear`, and LLM_AWQ to `LLMAwqLinear`. The normal public lifecycle chooses a compatible packing backend first, including portable GEMM packing on non-CUDA hosts. The processor's internal fallback selector alone is not the entire public backend-selection policy.
+`AWQProcessor` selects `AwqTorchLinear` for non-4-bit GEMM modules before consulting the model's selected `qlinear_kernel`. Otherwise it can reuse that kernel; its internal format selector maps GEMM to `AwqGEMMLinear` (or `AwqTorchLinear` on NPU), GEMV to `AwqGEMVLinear`, GEMV_FAST to `AwqGEMVFastLinear`, and LLM_AWQ to `LLMAwqLinear`. The normal public lifecycle chooses a compatible packing backend first, including portable GEMM packing on non-CUDA hosts. The processor's internal fallback selector alone is not the entire public backend-selection policy.
 
 Calibration is established at processor construction. `set_calibration_dataset()` deliberately raises `NotImplementedError`, and `verify_calibration_dataset()` rejects missing calibration. Continuation methods save/restore AWQ loss, sample-count, and batch-size state; this does not make an ordinary inference checkpoint equivalent to a complete resumable quantization checkpoint. See [Looper processors](Looper-Processors) and [Quantization lifecycle](Quantization-Lifecycle).
 
@@ -705,7 +729,7 @@ The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/2a82112d64ff2460ec4e0549b167387ad14601bf).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/0aaf40e95e8fd333a0cc89c085d65ef02272c4af).
 
 | Area | Key paths |
 | --- | --- |

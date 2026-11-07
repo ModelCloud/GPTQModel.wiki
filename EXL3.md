@@ -35,7 +35,7 @@ EXL3 is GPT-QModel's integration of the ExLlamaV3 trellis-quantized weight forma
 
 Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPT-QModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
 
-This page describes the implementation in [source revision 2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
+This page describes the implementation in [source revision 0aaf40e95e8fd333a0cc89c085d65ef02272c4af](https://github.com/ModelCloud/GPTQModel/tree/0aaf40e95e8fd333a0cc89c085d65ef02272c4af). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -96,6 +96,8 @@ def _normalize_exl3_bits(bits: Union[int, float, str], *, field: str = "bits") -
 The same checks apply to `bits`, optional `head_bits`, and both fields in dynamic rules, including when loading serialized configs. The accepted target remains float in the config; `runtime_bits` and each module's `tensor_storage.bits_per_weight` describe its integer depth. An old config advertising a fractional target must be corrected to the intended integer depths before loading; do not assume it represented a fractional trellis.
 
 For a mixed model-wide bitrate, set a supported integer default and explicit module overrides, for example `EXL3Config(bits=4, dynamic={r"^model\.layers\.0\.mlp\.down_proj$": {"bits": 3}})`. There is no automatic mixed-integer allocator triggered by a fractional `bits` value. Scale vectors, optional bias, metadata, skipped modules, and unquantized parameters also prevent total checkpoint size from being simply the parameter count multiplied by `bits`.
+
+For budget-driven selection, the separate [format-aware RCO runner](GSQ#format-aware-allocation-for-awq-exl3-and-gguf) measures reconstruction error for K2/K3/K4, allocates one integer depth per definition-declared projection, then runs ordinary EXL3 quantization with the resulting `dynamic` map. Its shape-aware budget includes trellis storage, FP16 input/output scale vectors, and applicable codebook markers, but excludes biases and unquantized model state. This is reconstruction allocation, not staged GSQ or differentiable teacher-KL search, and does not bypass EXL3's native quantization/device requirements.
 
 ## Usage and configuration
 
@@ -405,7 +407,7 @@ EXL3 and [VPTQ](VPTQ) both use calibration/Hessian information and nonuniform we
 
 ## MI350X quantization lifecycle measurements
 
-[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
+[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/0aaf40e95e8fd333a0cc89c085d65ef02272c4af/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
 
 | Measured item | Recorded value |
 | --- | --- |

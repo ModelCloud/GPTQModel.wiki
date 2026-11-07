@@ -43,7 +43,7 @@
 
 `QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, or `ParoConfig` directly.
 
-This reference describes the source API at revision [`2630bedf`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
+This reference describes the source API at revision [`0aaf40e9`](https://github.com/ModelCloud/GPTQModel/tree/0aaf40e95e8fd333a0cc89c085d65ef02272c4af). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
 
 Most public classes are exported from `gptqmodel.quantization`. Import MoE routing classes and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
 
@@ -383,6 +383,8 @@ Opt-in staged dense-Llama block training, accepted on `GPTQConfig` (initializer 
 
 AWQ defaults to `desc_act=False`. Valid config exports are GEMM, GEMV, GEMV_FAST, MARLIN, BITBLAS and LLM_AWQ; unsupported recognized formats are repaired to GEMM. Export writes `zero_point = not sym` and `version = format`. GEMV_FAST and LLM_AWQ packing are forced to int16 by the model quantization entry point. New MARLIN-format quantization is rejected there even though the config accepts the legacy layout.
 
+Global and dynamic AWQ widths may be 2, 3, 4, or 8. Per-module widths now drive scale/clip search, pseudo-quantization, refinement, and packing consistently. Non-4-bit GEMM modules use `AwqTorchLinear`; explicitly select `FORMAT.GEMM` and `BACKEND.AWQ_TORCH` for mixed-width quantization and reload, since the native GEMM/GEMV kernels require INT4. This does not relax the 4-bit `gsq`/`gsq_training` config constraints. See [AWQ](AWQ#mixed-width-modules) and [format-aware RCO](GSQ#format-aware-allocation-for-awq-exl3-and-gguf).
+
 ## QQQConfig
 
 | Field | Declared type | Declared default | Meaning and normalization |
@@ -589,7 +591,7 @@ Bit-width validation happens when constructing/loading configs and normalizing p
 | Method | Supported config widths |
 | --- | --- |
 | GPTQ / RTN | 2, 3, 4, 5, 6, 7, 8 |
-| AWQ | 4, 8 |
+| AWQ | 2, 3, 4, 8 |
 | QQQ / ParoQuant | 4 |
 | FP8 | 8 |
 | BitsAndBytes | 4, 8 |
@@ -917,7 +919,8 @@ MLX conversion has an additional consumer-specific restriction: every nonempty d
 | --- | --- |
 | GPTQ | bits/group_size normalized; processor cloning additionally applies sym, desc_act, damping, static_groups, group awareness, MSE, Hessian, GPTAQ/FOEM and related controls where supported. MSE dictionaries merge field-wise with the base, numbers replace norm and preserve budgets. Arbitrary keys are not a universal override API. |
 | RTN | Clone can change bits, sym, group_size, desc_act and smoother/smooth. |
-| GGUF | bits and/or format normalize together; supply a compatible subtype when changing alias/width. Runtime bits are recomputed. |
+| AWQ | Effective per-module bits drives scale/clip search, staging, refinement, and packing; absent width uses the global value. Non-4-bit GEMM requires portable AWQ_TORCH. Other fields are not arbitrary AWQ search overrides. |
+| GGUF | bits and/or format normalize together during quantization and module reconstruction/reload. Width-only rules inherit the base subtype; format-only rules inherit the width. Explicit compatible subtype overrides preserve non-default types such as Q4_K instead of falling back to Q4_0. |
 | FP8 | bits must stay 8; group_size must be -1/None. format/fmt, scale method, block size and inverse semantics normalize per module. |
 | BitsAndBytes | bits in 4/8; group_size -1/None; no desc_act; sym must be True. Per-layer format/block_size/compress_statistics and legacy aliases are recognized. Changing bits may also require a matching format override. |
 | EXL3 | Integer-valued bits/head_bits in 1..8 normalize to floats; fractional values and bools raise. group_size must remain -1/None. |
