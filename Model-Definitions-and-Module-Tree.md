@@ -6,6 +6,7 @@
 <details>
 <summary>On this page</summary>
 
+- [Current module-plan guide](#current-module-plan-guide)
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Concepts](#concepts)
@@ -22,6 +23,12 @@
 
 </details>
 <!-- navigation:end -->
+
+## Current module-plan guide
+
+[Module Plans: API, Tags, and New Models](Module-Plan-Guide) documents the explicit module-plan implementation merged in [PR #3565](https://github.com/ModelCloud/GPTQModel/pull/3565), including `model.module_plan()`, terminal/JSON output, all tags, checkpoint-owned weight coverage, and the required registry plus real-model tests. [DeepSeek V4.1 Flash](DeepSeek-V4.1-Flash-Module-Inventory) provides a verified checkpoint inventory and its support limits.
+
+The reference below is pinned to the older revision named in its overview. In the merged module-plan implementation, runtime tree autodetection is diagnostic-only: normal loading requires an explicit definition or injected tree. Declarations include non-quantized checkpoint-owned decoder weights, while runtime-created caches are outside that obligation.
 
 ## Overview
 
@@ -339,7 +346,9 @@ The quantized path restores the checkpoint quantization config, validates backen
 
 External runtimes and specialized formats branch within this loader; the tree does not guarantee a particular inference kernel. See [Loading and Inference](Loading-and-Inference), [Inference Backends](Inference-Backends), and [Kernel Backends Reference](Kernel-Backends-Reference).
 
-### Autodetection is a compatibility fallback
+### Historical autodetection fallback
+
+This section describes the older pinned revision only. For current behavior, see [explicit module-plan resolution](Module-Plan-Guide#what-the-plan-represents); normal loading no longer uses this fallback.
 
 `BaseQModel._auto_detect_module_tree()` allows `METHOD.GPTQ`, `GGUF`, `FP8`, `BITSANDBYTES`, `EXL3`, `PARO`, and `VPTQ`. It does not provide a general fallback for every quantization method.
 

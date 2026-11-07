@@ -43,4 +43,6 @@
 **Internals**
 - [Looper Processors](Looper-Processors)
 - [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree)
+- [Module Plans: API, Tags, and New Models](Module-Plan-Guide)
+- [DeepSeek V4.1 Flash Inventory](DeepSeek-V4.1-Flash-Module-Inventory)
 - [Developer Guide](Developer-Guide)

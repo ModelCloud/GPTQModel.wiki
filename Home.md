@@ -104,6 +104,8 @@ Config modifiers that attach to several quantization lifecycles rather than stan
 - [Quantization Lifecycle](Quantization-Lifecycle) — the `quantize()` pipeline: input capture, layer/subset stages, checkpoints, and resume.
 - [Looper Processors](Looper-Processors) — reference for every `LoopProcessor` implementation.
 - [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree) — `BaseQModel`, `MODEL_MAP`, loader/writer, and adding a new architecture.
+- [Module Plans: API, Tags, and New Models](Module-Plan-Guide) — `model.module_plan()`, TUI/JSON inspection, checkpoint ownership, and required model-plan tests.
+- [DeepSeek V4.1 Flash Inventory](DeepSeek-V4.1-Flash-Module-Inventory) — pinned checkpoint paths, optional branches, and remaining integration requirements.
 - [Developer Guide](Developer-Guide) — repo layout, tests, CI, and how to add a method, backend, or model.
 
 ---

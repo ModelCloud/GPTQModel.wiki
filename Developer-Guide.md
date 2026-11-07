@@ -414,6 +414,8 @@ Do not publish a broad `SUPPORTS_*` declaration based on a single GPU or one ali
 
 ## Add a model definition
 
+For the implementation merged in [PR #3565](https://github.com/ModelCloud/GPTQModel/pull/3565), follow [Add and validate a new model](Module-Plan-Guide#add-and-validate-a-new-model). Every new `MODEL_MAP` entry or alias requires an explicit registry plan case **and** a real-model module-plan unit test. Include non-quantized checkpoint-owned decoder weights, layout variants, method overrides, and consumer behavior. Use `model.module_plan()` to inspect a loaded wrapper; distinguish runtime-created tensors from saved weights.
+
 ### Describe the actual module graph
 
 Create a definition in `gptqmodel/models/definitions/` extending `BaseQModel` or the closest structurally compatible definition. The current Llama definition includes this real module tree:
