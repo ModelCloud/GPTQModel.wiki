@@ -31,7 +31,7 @@ A quantized checkpoint is a **tensor layout plus a configuration contract**, not
 
 Here, **checkpoint** means a saved model artifact for loading or distribution. `model.save()` does not create the interrupted-quantization resume state managed by `CheckpointConfig`; see [Quantization Lifecycle](Quantization-Lifecycle) for that separate contract.
 
-This page describes revision [`eb433e86`](https://github.com/ModelCloud/GPTQModel/tree/eb433e86f84654e0e87761b2db016020f4d868b6). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
+This page describes revision [`eccc116a`](https://github.com/ModelCloud/GPTQModel/tree/eccc116ab4189e25d65a8e5619a7e4b5bf8a614b). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -74,6 +74,7 @@ The following names and values are the complete enum in `gptqmodel/quantization/
 | `GPTQ_P` / `gptq_p` | GPTQ; RTN; automatic for GPTQ 5/6/7-bit | Word-aligned split bit planes; true-zero semantics | Planar-aware Torch/MLX consumers in this revision; not legacy GPTQ interchange. |
 | `GGUF` / `gguf` | GGUF weight-only config | GGUF subtype-specific block bytes in uint8 qweight, or native GGUF input | GGUF Torch/C++/CUDA/Triton/MLX paths with different subtype coverage; native GGUF architecture profiles are separately gated. |
 | `FP8` / `fp8` | FP8 weight-only config | float8 weight + FP32 weight_scale_inv | FP8 Torch/MLX; subtype and inverse-scale semantics must match. |
+| `NF12_AD` / `nf12` | NF12ADConfig, calibration-free | `nf12_packed` uint8 matrix, int16 escape groups, uint8 exponent base | NF12ADLinear: optional NVIDIA CUDA or RDNA4 HIP acceleration, otherwise Torch decode/matmul; BF16-lossless AlpinDale tiled layout. |
 | `BITSANDBYTES` / `bitsandbytes` | BitsAndBytes weight-only config | Packed 4-bit codebook + quant state, or int8 row-scaled weight | BitsAndBytes runtime and MLX reader; not automatically the standard HF BitsAndBytes saved schema. |
 | `MARLIN` / `marlin` | Historical GPTQ/AWQ layout token | Family-sensitive Marlin loading contract; runtime tile repack | Matching GPTQ/AWQ Marlin backend, or MLX. New quantization to this token is rejected. |
 | `BITBLAS` / `bitblas` | Config accepts GPTQ/AWQ export; runtime conversion utilities | BitBLAS-transformed/compressed weights, output-major scales, compressed optional zeros | Matching BitBLAS backend or MLX path. Preserve original method and actual buffer layout. |
@@ -204,6 +205,10 @@ Bits is a **derived nominal index budget per weight**, not the full checkpoint s
 The name is important: **inverse scale is the multiplier used when quantizing** (`q = cast_fp8(weight * scale_inv)`); reconstruction divides q by scale_inv. It is not an external checkpoint's arbitrary scale tensor with a renamed key. Only `weight_scale_semantics="inverse"` is accepted. Family is FP8 but format is a subtype such as float8_e4m3fn.
 
 Config recognizes E4M3FN, E5M2, FNUZ variants and E8M0FNU when the installed Torch exposes the dtype. The Torch quantizer explicitly rejects producing dense E8M0 weights; that subtype is for dequantization of existing checkpoints. Storing an FP8 tensor on a GPU does not imply native FP8 matmul/cast support; the Torch implementation has fallback handling, and NPU is not declared for this backend. W4A FP8/NVFP4 activation streams are **not** FP8 weight checkpoints: their weights remain GPTQ INT4.
+
+### NF12
+
+For lossless 12-bit BF16 storage rather than a 4-bit codebook, see [NF12](NF12). Its checkpoint keys are `nf12_packed`, `nf12_escapes`, and `nf12_exp_base`, not GPTQ/AWQ tensors or the old development key `nf12_ad_packed`. CUDA and HIP use identical packed bytes; escape-table size is variable and adds to the nominal 12-bit payload.
 
 ### BitsAndBytes
 
@@ -528,7 +533,19 @@ def save_quantized(
 | EoRA | Dedicated PEFT-style adapter files; not embedded as dense weight updates. |
 | Tokenizer/processor/remote code | Saved/copied when available/allowed; processor follows tokenizer so multimodal templates are not overwritten. |
 
-The streaming safetensors writer recognizes `torch.float8_e8m0fnu` as the one-byte header dtype **`F8_E8M0`** when the installed Torch exposes it. Existing E8M0 scale tensors can therefore be written without an unsupported-dtype error, preserving their raw bytes. Reader support is still required; this does not enable quantizing dense FP8 weights into E8M0, which the FP8 quantizer continues to reject. Safetensors identifiers are not guessed from Torch names (`float8_e4m3fn` maps to `F8_E4M3`, for example). The mapping lives in `gptqmodel/utils/model.py::_DTYPE_SAFE_MAP`.
+The streaming safetensors writer recognizes `torch.float8_e8m0fnu` as the one-byte header dtype **`F8_E8M0`** when the installed Torch exposes it. Existing E8M0 scale tensors can therefore be written without an unsupported-dtype error, preserving their raw bytes. The streaming and reference-offload dtype maps also support `float8_e4m3fnuz` → `F8_E4M3FNUZ` and `float8_e5m2fnuz` → `F8_E5M2FNUZ` when available in Torch, with exact payload-byte preservation. Reader support is still required; this does not enable quantizing dense FP8 weights into E8M0, which the FP8 quantizer continues to reject. Safetensors identifiers are not guessed from Torch names (`float8_e4m3fn` maps to `F8_E4M3`, for example). The mapping lives in `gptqmodel/utils/model.py::_DTYPE_SAFE_MAP`.
+
+### Safe repeated export and authenticated shard reuse
+
+The writer saves model/generation configs without invoking Transformers' empty-state weight cleanup, so metadata preparation does not delete existing shards. Missing source-only `config.json` fields, including nested extension fields, are merged into the serialized config when the source config is available; live values win. Old `quantization_config`/`quantize_config` and attention-implementation fields are excluded from that merge rather than reviving stale quantization or runtime settings.
+
+The streaming writer reuses an existing regular, non-symlink shard only when its size, exact planned header/metadata, and every tensor's SHA-256 match the current tensor sources. Matching names, dtype, and shape alone are insufficient. Current sources can be live tensors or authenticated offload references; legacy references without stored digests are checked against their current source bytes. A successful reuse logs `Reusing authenticated safetensors shard`. This avoids rewriting verified bytes; it is not a generic skip-existing-files flag.
+
+Changed or invalid shards are staged beside the destination and published with `os.replace` only after serialization succeeds. A failed write leaves that destination shard intact and removes its temporary. Existing file modes are preserved; new shards honor the process umask without changing the process-wide umask. This is **per-shard atomicity**, not an all-or-nothing checkpoint transaction: earlier completed shards can remain published if a later write fails.
+
+`save_quantized_embeddings()` uses the same per-shard protection for module replacement. Repeated saves remove prior tensor keys under the replaced runtime prefixes, not only `weight`/`bias`, and update the index to the current `module.state_dict()` layout. Stale auxiliary keys from an earlier quantization layout must not survive as extra checkpoint tensors.
+
+Referenced offload payloads must be outside the export root, including its subdirectories. The writer rejects an overlapping source before writing shards so replacement/cleanup cannot destroy it. Save to a separate directory and keep source files available until export completes. See [safetensors reference offload](Memory-Offload-and-Multi-GPU#safetensors-reference-offload) for ownership, hashing, and restore limitations.
 
 `utils.safetensor.inspect_safetensors(directory)` prints tensor keys/shapes/dtypes for inspection. `untie_weights(model)` clones tied tensors because SafeTensors cannot represent arbitrary shared weight storage. Neither changes a quantization format. The writer also contains a module-replacement/embedding checkpoint path, which updates only affected tensor prefixes while retaining the rest of the source checkpoint and updating its index/config.
 

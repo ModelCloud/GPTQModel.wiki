@@ -21,6 +21,7 @@
 - [ParoConfig](#paroconfig)
 - [FP8Config](#fp8config)
 - [BitsAndBytesConfig](#bitsandbytesconfig)
+- [NF12ADConfig](#nf12adconfig)
 - [EXL3Config](#exl3config)
 - [GGUFConfig and structured bits](#ggufconfig-and-structured-bits)
 - [Fallback and smoothing](#fallback-and-smoothing)
@@ -43,7 +44,7 @@
 
 `QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, or `ParoConfig` directly.
 
-This reference describes the source API at revision [`0aaf40e9`](https://github.com/ModelCloud/GPTQModel/tree/0aaf40e95e8fd333a0cc89c085d65ef02272c4af). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
+This reference describes the source API at revision [`eccc116a`](https://github.com/ModelCloud/GPTQModel/tree/eccc116ab4189e25d65a8e5619a7e4b5bf8a614b). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
 
 Most public classes are exported from `gptqmodel.quantization`. Import MoE routing classes and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
 
@@ -80,7 +81,7 @@ Most public classes are exported from `gptqmodel.quantization`. Import MoE routi
 
 `QuantizeConfigMeta.__call__(cls, *args, **kwargs)` first normalizes deprecated constructor keywords `quant_method -> method` and `checkpoint_format -> format`; canonical names take precedence. `is_marlin_format` fails immediately. Direct `QuantizeConfig(...)` then resolves a concrete class, prepares method-specific kwargs, and filters out fields that are not initializer fields of that class. Use explicit concrete classes when you want Python to reject misspelled or inappropriate keywords rather than silently filtering them. Class selection uses keyword payloads; do not rely on positional arguments to select an algorithm.
 
-Resolution order is significant: GGUF hints (`method="gguf"`, `format="gguf"`, registered GGUF bits, a public GGUF subtype, or the legacy weight-only method) take priority; legacy weight-only FP8/BitsAndBytes/RTN follow; then FP8, BitsAndBytes, EXL3, ParoQuant, VPTQ, QQQ, AWQ, and finally GPTQ. AWQ layout hints GEMM/GEMV/GEMV_FAST/LLM_AWQ select AWQ. MARLIN retains the explicit method family. Concrete-class preparation can repair incompatible method/format hints; an unknown value is not a promise of automatic recovery. Config loading without an explicit format preserves the natural GGUF/FP8/BitsAndBytes subtype defaults instead of forcing `FORMAT.GPTQ` onto these methods.
+Resolution order is significant: GGUF hints (`method="gguf"`, `format="gguf"`, registered GGUF bits, a public GGUF subtype, or the legacy weight-only method) take priority; legacy weight-only FP8/BitsAndBytes/RTN follow; then FP8, BitsAndBytes, EXL3, ParoQuant, VPTQ, NF12, QQQ, AWQ, and finally GPTQ. AWQ layout hints GEMM/GEMV/GEMV_FAST/LLM_AWQ select AWQ. MARLIN retains the explicit method family. Concrete-class preparation can repair incompatible method/format hints; an unknown value is not a promise of automatic recovery. Config loading without an explicit format preserves the natural GGUF/FP8/BitsAndBytes subtype defaults instead of forcing `FORMAT.GPTQ` onto these methods.
 
 `isinstance(any_base_config, QuantizeConfig)` and `issubclass(ConcreteConfig, QuantizeConfig)` intentionally recognize `BaseQuantizeConfig` descendants through the metaclass. `QuantizeConfig` adds **no dataclass fields** to the base.
 
@@ -128,7 +129,7 @@ All concrete classes inherit these fields unless overridden below. Default facto
 
 The base `__post_init__` normalizes method, format family, pack dtype, and bits; verifies the class's allowed method/export formats; normalizes fallback; checks bit choices; auto-routes GPTQ with any 5/6/7-bit global or positive dynamic layer to `GPTQ_P`; moves negative dynamic rules first; normalizes layer bits/group sizes; resolves `desc_act`; validates activation-stream constraints and `meta`; normalizes adapters, telemetry and MSE; disables offload for rotation; creates the offload directory; then normalizes placement strategies, GC, MoE and calibration storage devices.
 
-The declared base bit choices are `[2, 3, 4, 5, 6, 7, 8]`. The generic bit parser recognizes 1..8, but base/concrete metadata may reject 1. Group-size validation is **not** a whitelist of the sizes shown in its error text: it rejects only values other than -1 that are <=0. A kernel may impose an actual whitelist or divisibility requirement. General `sym`, `pack_impl`, and `rotation` constraints are not all enforced in the base hook.
+The declared base bit choices are `[2, 3, 4, 5, 6, 7, 8]`. Without a method-specific table, the generic bit parser recognizes 1..8 and NF12's 12; base/concrete metadata still restricts the chosen method (for example, base GPTQ rejects 1 and 12). Group-size validation is **not** a whitelist of the sizes shown in its error text: it rejects only values other than -1 that are <=0. A kernel may impose an actual whitelist or divisibility requirement. General `sym`, `pack_impl`, and `rotation` constraints are not all enforced in the base hook.
 
 ### Concrete defaults and lifecycle
 
@@ -143,6 +144,7 @@ The declared base bit choices are `[2, 3, 4, 5, 6, 7, 8]`. The generic bit parse
 | `ParoConfig` | PARO | PAROQUANT | 4 | 128 | True (base default) | Yes |
 | `EXL3Config` | EXL3 | EXL3 | 3.0 | forced -1 | forced False | Yes |
 | `FP8Config` | FP8 | float8_e4m3fn | 8 | forced -1 | forced False | No |
+| `NF12ADConfig` | NF12_AD (`nf12`) | NF12_AD (`nf12`) | 12 | forced -1 | forced False | No |
 | `BitsAndBytesConfig` | BITSANDBYTES | fp4 for 4-bit; int8 for 8-bit | 4 | forced -1 | forced False | No |
 | `GGUFConfig` | GGUF | q_0 for default 4-bit | 4 | fixed -1 | fixed False | No |
 
@@ -205,7 +207,7 @@ config = GPTQConfig(activation={
 
 ## PreProcessorConfig and preprocessing descriptors
 
-`PreProcessorConfig` extends the base and is inherited by GPTQ, AWQ, RTN, QQQ, VPTQ, ParoQuant, FP8, BitsAndBytes and GGUF. EXL3 inherits the base directly.
+`PreProcessorConfig` extends the base and is inherited by GPTQ, AWQ, RTN, QQQ, VPTQ, ParoQuant, FP8, NF12, BitsAndBytes and GGUF. EXL3 inherits the base directly.
 
 | Field | Declared type | Declared default | Meaning and normalization |
 | --- | --- | --- | --- |
@@ -495,6 +497,19 @@ FP8 forces `group_size=-1`, `desc_act=False`, `sym=True` and requires bits=8. Co
 
 BitsAndBytes forces `group_size=-1`, `desc_act=False`, `sym=True`. Four-bit formats are `fp4` (default) and `nf4`; eight-bit format is `int8`. Block sizes are exactly 32, 64, 128, 256, 512, 1024, 2048 or 4096. `bnb_quant_type`, `bnb_block_size` and `bnb_compress_statistics` are compatibility properties/JSON aliases; they are not additional dataclass fields. Execution/packing needs the bitsandbytes implementation except for portable consumers such as the MLX packed-checkpoint path.
 
+## NF12ADConfig
+
+NF12 is a calibration-free, lossless encoding of BF16 weights using the AlpinDale tiled layout. Casting non-BF16 source weights to BF16 can be lossy; this is not a promise of identical backend arithmetic. See [NF12](NF12) for usage, storage overhead, geometry, native dependencies, and validation.
+
+| Field | Default | Contract |
+| --- | --- | --- |
+| `bits` | `12` | Only supported width |
+| `method` / `format` | `METHOD.NF12_AD` / `FORMAT.NF12_AD` | Both serialize as `"nf12"`, not `"nf12_ad"` |
+| `group_size` / `desc_act` / `sym` | `-1` / `False` / `True` | Forced during normalization |
+| `exp_base` | `None` | Per-matrix minimum-escape search, or a global integer in `[0, 120]` |
+
+`uses_weight_only_lifecycle()` returns `True`. Dynamic `exp_base` overrides are rejected; dynamic bits/group size must remain compatible with 12/-1. Direct packing rejects smoothing. `QuantizeConfig(method="nf12", bits=12)` selects this class; `NF12ADConfig()` supplies its own 12-bit default. `BACKEND.NF12_AD` is the execution selector and retains the backend string `"nf12_ad"`.
+
 ## EXL3Config
 
 | Field | Declared type | Declared default | Meaning and normalization |
@@ -594,6 +609,7 @@ Bit-width validation happens when constructing/loading configs and normalizing p
 | AWQ | 2, 3, 4, 8 |
 | QQQ / ParoQuant | 4 |
 | FP8 | 8 |
+| NF12 | 12 |
 | BitsAndBytes | 4, 8 |
 | EXL3 | 1 through 8, integer-valued |
 | GGUF | 1, 2, 3, 4, 5, 6, 8; subtype compatibility also applies |
@@ -812,6 +828,7 @@ adapter = Lora(rank=16, path="./eora")
 | `METHOD.GPTQ` | `gptq` |
 | `METHOD.GGUF` | `gguf` |
 | `METHOD.FP8` | `fp8` |
+| `METHOD.NF12_AD` | `nf12` |
 | `METHOD.BITSANDBYTES` | `bitsandbytes` |
 | `METHOD.QQQ` | `qqq` |
 | `METHOD.AWQ` | `awq` |
@@ -828,6 +845,7 @@ adapter = Lora(rank=16, path="./eora")
 | `FORMAT.GPTQ_P` | `gptq_p` |
 | `FORMAT.GGUF` | `gguf` |
 | `FORMAT.FP8` | `fp8` |
+| `FORMAT.NF12_AD` | `nf12` |
 | `FORMAT.BITSANDBYTES` | `bitsandbytes` |
 | `FORMAT.MARLIN` | `marlin` |
 | `FORMAT.BITBLAS` | `bitblas` |
@@ -1028,7 +1046,7 @@ This is a checkpoint/inference descriptor, **not a lossless dump of every constr
 
 ## Implementation internals
 
-`QuantizeConfigMeta` owns factory compatibility and dispatch. `_resolve_quantize_config_class`, `_prepare_target_quantize_config_kwargs`, and `_filter_quantize_config_payload_for_target_cls` prepare concrete objects. `resolve_quant_format` separates public subtypes from family identifiers. `clone_weight_only_config_for_module` deep-copies RTN/GGUF/FP8/BitsAndBytes configs and applies that module's rule; GPTQ processor cloning handles calibration-specific overrides. `calculate_bits_per_weight()` logs an estimate rather than returning measured model size; GGUF/EXL3 override its estimate.
+`QuantizeConfigMeta` owns factory compatibility and dispatch. `_resolve_quantize_config_class`, `_prepare_target_quantize_config_kwargs`, and `_filter_quantize_config_payload_for_target_cls` prepare concrete objects. `resolve_quant_format` separates public subtypes from family identifiers. `clone_weight_only_config_for_module` deep-copies RTN/GGUF/FP8/BitsAndBytes/NF12 configs and applies that module's rule; GPTQ processor cloning handles calibration-specific overrides. `calculate_bits_per_weight()` logs an estimate rather than returning measured model size; GGUF/EXL3 override its estimate. NF12 escape-table overhead must also be counted when measuring actual storage.
 
 ## Pitfalls and edge cases
 

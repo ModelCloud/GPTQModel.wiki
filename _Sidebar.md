@@ -15,6 +15,7 @@
 - [ParoQuant](ParoQuant)
 - [EXL3](EXL3)
 - [FP8 and NVFP4](FP8-and-NVFP4)
+- [NF12](NF12)
 - [GGUF](GGUF)
 - [BitsAndBytes](BitsAndBytes)
 - [GSQ](GSQ)
