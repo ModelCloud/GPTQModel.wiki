@@ -31,7 +31,7 @@ A quantized checkpoint is a **tensor layout plus a configuration contract**, not
 
 Here, **checkpoint** means a saved model artifact for loading or distribution. `model.save()` does not create the interrupted-quantization resume state managed by `CheckpointConfig`; see [Quantization Lifecycle](Quantization-Lifecycle) for that separate contract.
 
-This page describes revision [`2630bedf`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
+This page describes revision [`eb433e86`](https://github.com/ModelCloud/GPTQModel/tree/eb433e86f84654e0e87761b2db016020f4d868b6). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -527,6 +527,8 @@ def save_quantized(
 | EXL3 | Rebuilds tensor_storage from actual quantized modules. |
 | EoRA | Dedicated PEFT-style adapter files; not embedded as dense weight updates. |
 | Tokenizer/processor/remote code | Saved/copied when available/allowed; processor follows tokenizer so multimodal templates are not overwritten. |
+
+The streaming safetensors writer recognizes `torch.float8_e8m0fnu` as the one-byte header dtype **`F8_E8M0`** when the installed Torch exposes it. Existing E8M0 scale tensors can therefore be written without an unsupported-dtype error, preserving their raw bytes. Reader support is still required; this does not enable quantizing dense FP8 weights into E8M0, which the FP8 quantizer continues to reject. Safetensors identifiers are not guessed from Torch names (`float8_e4m3fn` maps to `F8_E4M3`, for example). The mapping lives in `gptqmodel/utils/model.py::_DTYPE_SAFE_MAP`.
 
 `utils.safetensor.inspect_safetensors(directory)` prints tensor keys/shapes/dtypes for inspection. `untie_weights(model)` clones tied tensors because SafeTensors cannot represent arbitrary shared weight storage. Neither changes a quantization format. The writer also contains a module-replacement/embedding checkpoint path, which updates only affected tensor prefixes while retaining the rest of the source checkpoint and updating its index/config.
 

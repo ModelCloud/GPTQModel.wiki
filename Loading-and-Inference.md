@@ -14,6 +14,7 @@
 - [How quantized-checkpoint detection works](#how-quantized-checkpoint-detection-works)
 - [Explicit loader entry points](#explicit-loader-entry-points)
 - [GGUF identifier normalization](#gguf-identifier-normalization)
+- [RoPE configuration compatibility](#rope-configuration-compatibility)
 - [Tokenizers and generation](#tokenizers-and-generation)
 - [Loading adapters safely](#loading-adapters-safely)
 - [Environment variables and inference controls](#environment-variables-and-inference-controls)
@@ -29,7 +30,7 @@
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`70579a77`](https://github.com/ModelCloud/GPTQModel/tree/70579a771423767da2af57b67d2d3adf014eebb6). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`eb433e86`](https://github.com/ModelCloud/GPTQModel/tree/eb433e86f84654e0e87761b2db016020f4d868b6). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -93,7 +94,7 @@ def load(
 | `model_id_or_path` | Required; annotated `Optional[str]` | Local model directory, Hub repository ID, or supported GGUF artifact path. Strings are stripped. The annotation does not make `None` a usable model identifier. |
 | `quantize_config` | `None` | `QuantizeConfig` or a dictionary converted with `QuantizeConfig(**quantize_config)`. Used for source-model loading/re-quantization, not as an override for the saved quantization configuration on the normal quantized path. |
 | `device_map` | `None` | Forwarded to the selected loading path. A dictionary provides module-to-device placements; string policies enter device normalization/automatic placement logic. Source-model and quantized loading implement different placement policies. |
-| `device` | `None` | Requested device, forwarded to either loading path. Source-model quantization also accepts a list/tuple of at least two distinct indexed accelerators for explicit layer-wise placement; automatic compute filtering requires `quantize_config.device` and `compute_device_filter` to be unset. See [specific GPU selection](Memory-Offload-and-Multi-GPU#selecting-specific-gpus-at-load-time). |
+| `device` | `None` | Requested device, forwarded to either loading path. Lists/tuples of one or more concrete accelerator ordinals constrain source quantization and default quantized layer-wise placement; singleton/duplicate sequences stay constrained, and integer ordinals use the active accelerator namespace. Concrete/abstract mixed sequences raise `ValueError`. Automatic quantization compute filtering requires `quantize_config.device` and `compute_device_filter` to be unset. See [specific GPU selection](Memory-Offload-and-Multi-GPU#selecting-specific-gpus-at-load-time). |
 | `backend` | `BACKEND.AUTO` | Normalized through `normalize_backend()`, then passed to the selected path. Explicit incompatible kernels/formats fail validation; selecting an engine does not convert a checkpoint into an arbitrary supported format. |
 | `profile` | `PROFILE.AUTO` | Normalized through `normalize_profile()`, passed to source loading. It is not passed to the normal `from_quantized()` dispatch. |
 | `trust_remote_code` | `False` | Model custom-code permission, resolved through `resolve_trust_remote_code()`. Native Transformers support can cause a caller's `True` to be safely reduced to `False`. This is separate from remote adapter download permission. |
@@ -336,6 +337,10 @@ For native GGUF Q1_0 source loading, `_resolve_native_gguf_profile()` resolves `
 | Public non-`None` `gguf_file=...` kwarg | Rejected with `TypeError`; provide the artifact/model identifier through the supported input path instead. |
 
 The helper patches Transformers GGUF compatibility as needed. GGUF support, native execution, and HF GGUF import are separate paths; see [Packing Formats and Compatibility](Packing-Formats-and-Compatibility). The private internal filename kwarg is an implementation detail, not a user API.
+
+## RoPE configuration compatibility
+
+HF configuration normalization preserves existing `rope_parameters` dictionaries keyed by layer/rope type rather than appending flat legacy `rope_type` or `rope_theta` scalars beside them. Type labels follow Transformers' resolution order: `_rope_type_labels` first, then `layer_types`. This covers hybrid layouts such as Dots3's sliding/full attention dictionaries and DeepSeek V4's `main`/`compress` dictionaries; a no-RoPE entry can remain `None`. Flat or missing legacy parameters still receive the applicable compatibility defaults. Do not flatten a valid per-type dictionary as a loading workaround. The implementation is `gptqmodel/utils/hf.py::_normalize_rope_parameters_config_compat()`.
 
 ## Tokenizers and generation
 

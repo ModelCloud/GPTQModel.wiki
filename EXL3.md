@@ -35,7 +35,7 @@ EXL3 is GPT-QModel's integration of the ExLlamaV3 trellis-quantized weight forma
 
 Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPT-QModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
 
-This page describes the implementation in [source revision 0aaf40e95e8fd333a0cc89c085d65ef02272c4af](https://github.com/ModelCloud/GPTQModel/tree/0aaf40e95e8fd333a0cc89c085d65ef02272c4af). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
+This page describes the implementation in [source revision eb433e86f84654e0e87761b2db016020f4d868b6](https://github.com/ModelCloud/GPTQModel/tree/eb433e86f84654e0e87761b2db016020f4d868b6). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -335,6 +335,8 @@ The native wrapper restores unpacked Hadamard sign vectors `suh`/`svh` to FP16 a
 
 The extension reconstruction path allocates an inner FP16 weight for the consuming multiplication; `get_inner_weight_tensor()` does not retain it on the module. The Torch fallback also reconstructs for the current operation rather than caching a dense model. Its CPU arithmetic uses FP32, with a conditional oneDNN BF16 path when the CPU and problem size qualify. That path requires AVX512 BF16 and MKLDNN support, is enabled by default through `GPTQMODEL_EXL3_CPU_BF16X3`, and uses a size threshold of either `1 << 19` weight elements or `1 << 23` multiply-accumulates. Output decoding is chunked in groups of 32 output tiles.
 
+FP32 reconstruction does not mean that codebook rounding can be skipped. The Torch lookup table reproduces the native half-precision decoder law before widening to FP32: `3inst`/`mcg` round the half-value sum like `__hadd`, and `mul1` rounds once after the multiply-add like `__hfma`. This corrects Torch/native decoded-value discrepancies without changing packed trellises or requiring checkpoint conversion. `tests/test_exl3_native_half_rounding.py` checks all 65,536 states for each codebook against an independent scalar law, including signed-zero bits; it is a decoder-value contract, not a promise of bit-identical complete backend matmuls.
+
 `ExllamaV3TorchLinear.optimize(backend="inductor", mode=None, fullgraph=False)` is an explicit CPU compilation opt-in. A compiled-forward error falls back to eager execution. It should not be confused with a different checkpoint format or an unconditional compilation step during loading.
 
 ### MLX quantization and inference components
@@ -407,7 +409,7 @@ EXL3 and [VPTQ](VPTQ) both use calibration/Hessian information and nonuniform we
 
 ## MI350X quantization lifecycle measurements
 
-[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/0aaf40e95e8fd333a0cc89c085d65ef02272c4af/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
+[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/eb433e86f84654e0e87761b2db016020f4d868b6/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
 
 | Measured item | Recorded value |
 | --- | --- |
