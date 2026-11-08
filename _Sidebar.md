@@ -27,6 +27,7 @@
 
 **Using a model**
 - [Loading and Inference](Loading-and-Inference)
+- [Projection Fusion](Projection-Fusion)
 - [Inference Backends](Inference-Backends)
 - [Kernel Backends Reference](Kernel-Backends-Reference)
 - [Serving](Serving)

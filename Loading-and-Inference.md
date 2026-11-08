@@ -10,6 +10,7 @@
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Concepts](#concepts)
 - [`GPTQModel.load`](#gptqmodelload)
+- [Post-quantization projection fusion](#post-quantization-projection-fusion)
 - [How quantized-checkpoint detection works](#how-quantized-checkpoint-detection-works)
 - [Explicit loader entry points](#explicit-loader-entry-points)
 - [GGUF identifier normalization](#gguf-identifier-normalization)
@@ -28,7 +29,7 @@
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`2630bedf`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`70579a77`](https://github.com/ModelCloud/GPTQModel/tree/70579a771423767da2af57b67d2d3adf014eebb6). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -79,6 +80,7 @@ def load(
         allow_remote_adapter: bool = False,
         adapter_revision: Optional[str] = None,
         adapter_sha256: Optional[str] = None,
+        fuse: bool = False,
         **kwargs,
 ):
     ...
@@ -98,6 +100,7 @@ def load(
 | `allow_remote_adapter` | `False` | Explicit opt-in for a caller-selected remote adapter on a quantized model. Requires an adapter path, pinned commit, and weights digest; it is not a global permission for checkpoint metadata to fetch adapters. |
 | `adapter_revision` | `None` | Immutable 40-hex-character Hub commit for an explicitly selected remote adapter. Branches and tags are not accepted as pins. |
 | `adapter_sha256` | `None` | 64-hex-character SHA-256 digest of the remote `adapter_model.safetensors`. |
+| `fuse` | `False` | Explicit boolean opt-in for post-quantization projection fusion. A quantized wrapper applies it during initialization; a source wrapper records it for quantization finalization. Requires a qualified model definition; does not change backend selection. See [Projection Fusion](Projection-Fusion). |
 | `**kwargs` | Empty | Passed to the selected loader after the public dispatcher's normalization. Examples include `dtype`, `adapter` on the quantized path, or engine initialization kwargs for an external backend. Not every kwarg is valid for every path. Use the explicit loader methods for a separate `tokenizer_trust_remote_code` override; `load()` already supplies that keyword internally. |
 
 The initial `AutoConfig` probe is not a generic passthrough of all `**kwargs`: it receives the model identifier, resolved model trust, and internal GGUF load kwargs. Do not assume that a loader kwarg such as `revision` changes every earlier probing step.
@@ -150,6 +153,20 @@ baseline = GPTQModel.load(
 ```
 
 Use `device_map` to control this HF dense-loading branch: its HF call does not turn the separate `device` argument into a single-device map. An already-quantized checkpoint still follows quantized detection; `None` does not force dequantized loading.
+
+## Post-quantization projection fusion
+
+Fusion is disabled by default. Use `GPTQModel.load(..., fuse=True)` or call
+`plan = model.fuse()` on a quantized wrapper. Inspect `plan.print()` or
+`plan.to_dict()` for eligibility and skip reasons; `model.fuse(False)` restores
+separate execution and returns `None`. The explicit public loaders also forward
+`fuse` through their keyword arguments to model-definition loaders.
+
+This requires a definition-owned `FusableConfig` and compatible effective
+quantization settings, native packed layout, and parent forward. Support for
+ordinary inference does not imply fusion support. AUTO's selected native
+backend is preserved. See [Projection Fusion](Projection-Fusion) for qualified
+models, overrides, runtime fallback, storage, and backend-specific limits.
 
 ## How quantized-checkpoint detection works
 

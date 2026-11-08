@@ -14,7 +14,7 @@
 </details>
 <!-- navigation:end -->
 
-[Documentation home](Home) · [Model definitions reference](Model-Definitions-and-Module-Tree) · [Repository source](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/docs/module-plan-guide.md)
+[Documentation home](Home) · [Model definitions reference](Model-Definitions-and-Module-Tree) · [Repository source](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/docs/module-plan-guide.md)
 
 GPT-QModel uses a model definition to declare weight-owning module paths and
 their meaning. The declaration includes weights that stay in their source
@@ -24,7 +24,7 @@ about those paths.
 
 This guide describes the implementation introduced in
 [PR #3565](https://github.com/ModelCloud/GPTQModel/pull/3565), verified at source
-revision `de7db05cc`, with the repository guide merged in
+revision `70579a771`, with the repository guide merged in
 [PR #3566](https://github.com/ModelCloud/GPTQModel/pull/3566). Use a checkout
 containing that implementation for the APIs below; an older installed release
 may not include them. The Python package is `gptqmodel`; the
@@ -39,7 +39,7 @@ public loader class remains `GPTQModel`.
 - [DeepSeek V4.1 Flash](DeepSeek-V4.1-Flash-Module-Inventory)
 
 For the implementation diagrams and subsystem contracts, see
-[model tree resolution](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/docs/model-tree-resolution.md).
+[model tree resolution](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/docs/model-tree-resolution.md).
 
 ## Inspect a loaded model
 
@@ -107,6 +107,14 @@ live layer. Parent-role enumeration uses the stored parent template; use
 `find()` for concrete expert leaves.
 
 ## What the plan represents
+
+The same compiled plan also supplies exact sibling roles and live parent paths
+to [post-quantization projection fusion](Projection-Fusion). `model.module_plan()`
+is the architecture inventory; `model.fuse()` applies optional execution and
+returns a separate `FusionPlanner`. Fusion is disabled by default and requires
+a validated definition-owned `FusableConfig`; matching names or inherited
+architecture alone do not qualify a model. Quantization settings, native kernel
+layout, and the actual parent forward still gate each group.
 
 | Term | Meaning |
 | --- | --- |
@@ -255,7 +263,7 @@ alternative somewhere; permissive lookup cannot hide a misspelled path.
 to a copy before compilation and must use the declaration's exact keys,
 including tags. Replacing a leaf tuple replaces that tuple; retain its required
 non-quantized entries and roles. See
-[Qwen3NextGPTQ](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/gptqmodel/models/definitions/qwen3_next.py) for an existing
+[Qwen3NextGPTQ](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/gptqmodel/models/definitions/qwen3_next.py) for an existing
 method-specific router policy. Test the effective plan for every override.
 
 ## Write a definition
@@ -368,6 +376,15 @@ recognizes the shared branch from its declared projection family; the word
    results, precise skips, ownership limits, and a flow diagram when logic
    changes. Follow the repository's model-plan skill and PR template.
 
+For fusion admission, also update
+`tests/module_tree/fixtures/fusable_models.json` with a qualified profile or an
+explicit qualification reason. A new or changed `fusable` contract requires
+real-model parent/role checks in `test_fusable_models.py` and native GPTQ/AWQ
+FP16/BF16 numerical validation for every declared parent/profile pair. Do not
+infer fusion eligibility from a registry entry or a mocked forward. See
+[Projection Fusion](Projection-Fusion#extending-a-definition) for composition
+and the pinned qualification evidence.
+
 ```mermaid
 flowchart LR
     E["Pinned config + weights + real model code"] --> D["Definition and MODEL_MAP entry"]
@@ -393,9 +410,9 @@ Replace `test_your_model_module_plan.py` with the test you added. The always-run
 registry contract covers every registered type, including aliases; it is
 separate from real-model/checkpoint validation. The current Flash-family
 reference is
-[test_flash_model_tree_consumption.py](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/tests/module_tree/test_flash_model_tree_consumption.py).
+[test_flash_model_tree_consumption.py](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/tests/module_tree/test_flash_model_tree_consumption.py).
 See the exact contribution requirements in
-[the model-plan test skill](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/.agents/skills/gptqmodel-model-plan-tests/SKILL.md).
+[the model-plan test skill](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/.agents/skills/gptqmodel-model-plan-tests/SKILL.md).
 
 ## Debug a mismatch
 

@@ -40,7 +40,7 @@ There are two distinct execution paths:
 | Calibration-based | `quantize_config.uses_weight_only_lifecycle()` returns `False` | `ModuleLooper` | Input capture, subset statistics, and post-process replay as required by the processors |
 | Weight-only | That method returns `True` | `WeightOnlyLooper` with `WeightOnlyProcessor` | None; conversion uses the source weights directly |
 
-This page follows the implementation at source revision [`2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+This page follows the implementation at source revision [`70579a771423767da2af57b67d2d3adf014eebb6`](https://github.com/ModelCloud/GPTQModel/tree/70579a771423767da2af57b67d2d3adf014eebb6). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -99,6 +99,7 @@ def quantize(
     embed_quant_config: Optional[Union[QuantizeEmbedConfig, QuantizeEmbed]] = None,
     embed_quant_mode: Optional[QuantizeEmbed] = None,
     checkpoint: Optional["CheckpointConfig"] = None,
+    fuse: Optional[bool] = None,
 ) -> Dict[str, List[Dict[str, str]]]:
 ```
 
@@ -117,8 +118,15 @@ def quantize(
 | `embed_quant_config` | `None` | Normalized embedding conversion request; can also accept a `QuantizeEmbed` value |
 | `embed_quant_mode` | `None` | Compatibility alternative; cannot be supplied together with `embed_quant_config` |
 | `checkpoint` | `None` | Must be a `CheckpointConfig`; activates additional support validation, store lease, signal handling, and boundary persistence |
+| `fuse` | `None` | Inherit the wrapper's fusion opt-in. `True` requests qualified post-quantization QKV/gate-up fusion; `False` disables it. A requested definition contract is validated before calibration. Not a `QuantizeConfig` field; see [Projection Fusion](Projection-Fusion). |
 
 The return value is the looper's mapping from processor labels to log-row lists. The annotation describes string-valued rows, but actual rows can contain additional numeric/structured diagnostic values. Treat the return as quantization diagnostics, not as the packed model; the model is mutated in place.
+
+Fusion remains disabled unless explicitly requested through loading,
+`quantize(..., fuse=True)`, or `model.fuse()`. Finalization applies a requested
+plan after successful quantization. To obtain an inspectable plan afterward,
+use `plan = model.fuse()`; `quantize()` does not return it. An unqualified
+definition raises, while a qualified plan can contain only skipped groups.
 
 ### Minimal calibration-based use
 
