@@ -39,7 +39,7 @@
 
 This page describes the quantized linear implementations, packing boundaries, support declarations, and native extension sources in GPT-QModel. Use [Inference Backends](Inference-Backends) to choose a backend; use this reference to understand exactly which class executes a layer, what it stores, and why validation can reject a seemingly compatible checkpoint.
 
-The implementation baseline is commit [`01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43`](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43). Optional dependencies, installed Torch operators, target architecture, tensor qtype, and per-layer dimensions remain part of the executable contract. Declaration tables are not a promise that every declared combination works without runtime validation.
+The implementation baseline is commit [`2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325`](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325). Optional dependencies, installed Torch operators, target architecture, tensor qtype, and per-layer dimensions remain part of the executable contract. Declaration tables are not a promise that every declared combination works without runtime validation.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -401,6 +401,8 @@ Triton helpers are also used by selected portable/ROCm paths. A helper's device 
 
 `dequant.py::quant_matmul()` routes both normal and transposed multiplication through `matmul_fp32_reduce()`. CUDA FP16/BF16 operands request FP32 reduction output before casting back; HIP uses its ordinary matmul path. This preserves activation output dtype without retaining an expanded weight cache or changing global cuBLAS settings.
 
+`dequant.py::dequant()` makes `qweight`, `scales`, `qzeros`, and `g_idx` contiguous before launching its dense-offset decoder. Strided packed buffers therefore decode by logical values rather than storage gaps; the copy does not change the packed representation or retain decoded weights. Other helpers have their own contracts; see the [strided operand inventory](Inference-Backends#strided-tensor-operands).
+
 On ROCm the fused GPTQ GEMV/GEMM/dequant kernels take their launch constants from a per-architecture table in `gptqmodel/utils/arch.py` rather than one module-level constant set: `is_rocm_fused_arch()` registers gfx950 (CDNA4) and the gfx120*/gfx125* RDNA4 family, `gate_limits()` returns `(small_m_max, max_in_features)` — (16, 5120) on CDNA4, (16, 17408) measured on gfx1201 — and `gemm_fused_dtypes()` gates the fused small-M GEMM to FP16 on RDNA4 while CDNA4 keeps FP16 and BF16. Ada (SM 8.9) now shares these Torch-backend fused paths: GEMV for a single flattened row and GEMM for 2–16 rows with K <= 2048 and N <= 2048, in FP16/BF16. `max_out_features()` supplies Ada's output-width cap. Both require the common INT32 2/4/8-bit, GPTQ-v2-zero, alignment, device, and no-gradient checks. The existing `GPTQ_TORCH_ROCM_GEMV`/`GPTQ_TORCH_ROCM_GEMM` controls also apply to Ada; other CUDA families and unregistered ROCm architectures keep the dequantize + matmul fallback.
 
 GPTQ dequant/GEMV/GEMM, AWQ GEMV, and ParoQuant GEMM have separate Ada/RDNA4 launch tables. AWQ GEMM uses exact device/shape/dtype scheduler rules; GGUF uses capability-specific choices on NVIDIA and generic/autotuned choices on HIP. This is measured dispatch coverage, not a guarantee of equal speed on every GPU. See [Inference Backends](Inference-Backends#ada-and-rdna4-inference-dispatch).
@@ -532,6 +534,8 @@ Use [QQQ](QQQ), [VPTQ](VPTQ), [ParoQuant](ParoQuant), and [BitsAndBytes](BitsAnd
 ## NF12 lossless BF16 encoding
 
 `qlinear/nf12_ad.py` declares `bits=[12]`, K divisible by 64, N divisible by 16, no automatic padding, sharding enabled, training disabled, and FP16/BF16/FP32 activations. Only BF16 activations enter the optional native paths. The CUDA loader uses an installed operator set or builds vendored sources with CUDA 13.0+, CMake 3.26+, Ninja, and SM80+ visible GPUs. RDNA4 uses a separate HIP build for gfx1200/gfx1201/gfx1250; other device declarations do not imply native support. Torch fallback decodes for the current multiplication and retains no dense weights. See [NF12](NF12) for full configuration, checkpoint geometry, dispatch, and validation flags.
+
+The HIP wrapper flattens a contiguous copy of strided/higher-rank activations and restores the caller's leading dimensions. Its small-M route handles up to 15 rows; WMMA handles eligible 16–256-row calls on gfx1200/gfx1201, not gfx1250. Split-K adds bias once after FP32 partial reduction. The documented validated stack is ROCm SDK 10.1.0 with HIP 7.16.26385, not a minimum-version declaration. Native geometry/workspace/routing checks and expanded WMMA launch bounds do not change checkpoint bytes or expose the compiled MoE helpers through the registered Torch API.
 
 ## MLX checkpoint holders and executable modules
 
@@ -678,29 +682,29 @@ Architecture-specific source compilation requires an appropriate Torch build, co
 
 ## Source files
 
-- [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/pyproject.toml)
-- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/models/loader.py)
-- [`gptqmodel/nn_modules/qlinear`](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/nn_modules/qlinear)
-- [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/nn_modules/qlinear/__init__.py)
-- [`gptqmodel/nn_modules/qlinear/_runtime_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
-- [`gptqmodel/nn_modules/triton_utils`](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/nn_modules/triton_utils)
-- [`gptqmodel/nn_modules/exllamav3.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/nn_modules/exllamav3.py)
-- [`gptqmodel/nn_modules/exllamav3_torch.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/nn_modules/exllamav3_torch.py)
-- [`gptqmodel/nn_modules/hooked_linear.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/nn_modules/hooked_linear.py)
-- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/utils/importer.py)
-- [`gptqmodel/utils/packing.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/utils/packing.py)
-- [`gptqmodel/utils/planar_packing.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/utils/planar_packing.py)
-- [`gptqmodel/utils/marlin.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/utils/marlin.py)
-- [`gptqmodel/utils/marlin_scratch.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/utils/marlin_scratch.py)
-- [`gptqmodel/utils/machete.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/utils/machete.py)
-- [`gptqmodel/utils/swordfish.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/utils/swordfish.py)
-- [`gptqmodel/utils/bitblas.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/utils/bitblas.py)
-- [`gptqmodel/utils/rocm.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/utils/rocm.py)
-- [`gptqmodel/nn_modules/qlinear/bitblas_target_detector.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/nn_modules/qlinear/bitblas_target_detector.py)
-- [`gptqmodel_ext`](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel_ext)
-- [`docs/marlin_scratch.md`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/docs/marlin_scratch.md)
-- [`docs/torch_fused_int4_transformations.md`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/docs/torch_fused_int4_transformations.md)
-- [`docs/rocm-quant-blas-backend.md`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/docs/rocm-quant-blas-backend.md)
+- [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/pyproject.toml)
+- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/models/loader.py)
+- [`gptqmodel/nn_modules/qlinear`](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/qlinear)
+- [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/qlinear/__init__.py)
+- [`gptqmodel/nn_modules/qlinear/_runtime_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
+- [`gptqmodel/nn_modules/triton_utils`](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/triton_utils)
+- [`gptqmodel/nn_modules/exllamav3.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/exllamav3.py)
+- [`gptqmodel/nn_modules/exllamav3_torch.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/exllamav3_torch.py)
+- [`gptqmodel/nn_modules/hooked_linear.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/hooked_linear.py)
+- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/importer.py)
+- [`gptqmodel/utils/packing.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/packing.py)
+- [`gptqmodel/utils/planar_packing.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/planar_packing.py)
+- [`gptqmodel/utils/marlin.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/marlin.py)
+- [`gptqmodel/utils/marlin_scratch.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/marlin_scratch.py)
+- [`gptqmodel/utils/machete.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/machete.py)
+- [`gptqmodel/utils/swordfish.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/swordfish.py)
+- [`gptqmodel/utils/bitblas.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/bitblas.py)
+- [`gptqmodel/utils/rocm.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/rocm.py)
+- [`gptqmodel/nn_modules/qlinear/bitblas_target_detector.py`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/qlinear/bitblas_target_detector.py)
+- [`gptqmodel_ext`](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel_ext)
+- [`docs/marlin_scratch.md`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/docs/marlin_scratch.md)
+- [`docs/torch_fused_int4_transformations.md`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/docs/torch_fused_int4_transformations.md)
+- [`docs/rocm-quant-blas-backend.md`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/docs/rocm-quant-blas-backend.md)
 
 ## See also
 

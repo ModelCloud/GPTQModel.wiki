@@ -93,6 +93,8 @@ This is runtime activation quantization. There is no static activation-scale cal
 
 `QQQLinear.dynamic_quant()` computes the maximum and division by 127 in FP32, so tiny nonzero scales are not narrowed to FP16 before activation quantization. A zero row uses scale `1.0` and produces zero INT8 codes. Eligible contiguous CUDA inputs use an operation-local Triton quantizer; other inputs use the FP32 Torch implementation. Native inference still first casts activations to FP16; the Torch backend does not make that cast. The MLX runtime likewise keeps its activation scale in FP32 and guards zero rows, while retaining its FP16 activation/output-rounding semantics. Wider scale arithmetic does not make the native/MLX paths fully BF16 internally.
 
+Direct callers of `gptqmodel/nn_modules/qlinear/qqq_triton.py::dynamic_quant()` may pass strided activation views: the helper makes a contiguous copy before row-wise quantization. The higher-level `QQQLinear.dynamic_quant()` dispatch still requires contiguous input for its Triton branch and otherwise uses Torch; the helper fix does not change that selection rule.
+
 ## Usage and configuration
 
 ### Quantize and save a model
@@ -406,7 +408,7 @@ See [MLX on Apple Silicon](MLX-Apple-Silicon) for installation, model conversion
 
 ## Source files
 
-The behavior above follows the implementation at [11cedb69](https://github.com/ModelCloud/GPTQModel/commit/11cedb69f07416a226f2ccbe918c29d2e06bcedb). Relevant paths in the repository:
+The behavior above follows the implementation at [2b5e28eb](https://github.com/ModelCloud/GPTQModel/commit/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325). Relevant paths in the repository:
 
 | Path | Responsibility |
 | --- | --- |

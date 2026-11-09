@@ -36,7 +36,7 @@ GPT-QModel has several distinct floating-point quantization paths. They differ i
 
 The W4A paths do **not** save FP8 or FP4 weight checkpoints. They execute native GPTQ INT4 weights through floating tensor-core operands at runtime. Conversely, `FP8Config` is not a switch for the GPTQ W4A activation stream.
 
-This page describes [source revision 01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
+This page describes [source revision 2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -581,6 +581,8 @@ For each last-axis input row it computes `amax`, uses direct scale `amax / 448` 
 
 `w4a_triton.py` supplies `fp8_pack()`, `fp8_linear()`, and `fp8_linear_prepacked()`. Packing produces E4M3 codes and one FP32 direct scale per token. The grouped MMA kernel multiplies E4M3 input codes by centered INT4 weight codes represented exactly in E4M3, accumulates each 128-input group in FP32, applies GPTQ group scales, then token scales and bias.
 
+`fp8_linear_prepacked()` normalizes strided activation codes, row scales, E4M3 weight operands, GPTQ group scales, and optional bias before its dense-offset GEMM. `unpack_int4_to_e4m3(packed, out)` instead passes both tensors' row/column strides into the unpack kernel, so it can read strided packed words and write a non-contiguous destination without overwriting its surrounding storage. Neither correction changes INT4 code values or checkpoint packing.
+
 `_to_e4m3_rn()` emits direct nearest-even `cvt.rn.satfinite.e4m3x2.f32` conversion. The source explains that a plain Triton cast on SM8.9 can double-round through truncated FP16; the explicit conversion avoids architecture-dependent code/scale bytes. The launch-device guard selects the operands' CUDA device rather than assuming the process's current device matches a sharded layer.
 
 ### NVFP4 values and two-level scaling
@@ -661,6 +663,8 @@ During quantization replay, an empty NVFP4 operand uses a scalar FP32 global sca
 For an input `(rows, K)`, the NVFP4 packer returns FP4 storage shaped `(rows, K // 2)` and scales shaped `(K // 128, padded_rows * 8)`, where `padded_rows` rounds rows up to a multiple of 128. Eight block-16 scales belong to each 128-input group. Scale padding/swizzling is a kernel operand layout, not padding of the logical model width.
 
 For `rows=0`, it returns shapes `(0, K // 2)` and `(K // 128, 0)` without a kernel launch. The low-level packer validates rank, CUDA placement, K divisibility, and recipe; unlike the Torch QDQ reference, it does not itself scan the input/global scale for non-finite values. Do not treat successful packing as a finite-value validation step.
+
+For nonempty inputs, all NVFP4 packing recipes normalize strided activation views before reading dense rows. `nvfp4_decode()` likewise normalizes packed codes and swizzled block scales before decoding. Transposed or padded-row storage therefore follows the same logical values as a contiguous operand; scale layout, global-scale semantics, and NVIDIA-only hardware gates are unchanged.
 
 An encoded operand is not just a low-precision tensor: losing its token/block/global scales changes the computation. W4A linears validate mode, width, device, and rotation state. Where the installed stream requires encoded input, a plain tensor raises `TypeError`. Rotated operands cannot be reused across incompatible linear contracts; the runtime may decode, rotate, and repack when needed. Mixed W4A-NVFP4 linears can consume FP8 carriers for the attention lane without changing the checkpoint weights.
 

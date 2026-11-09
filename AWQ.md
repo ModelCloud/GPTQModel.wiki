@@ -40,7 +40,7 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43`](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
+This page describes the implementation at [source revision `2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325`](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -568,6 +568,8 @@ The file list is not the entire registry: `exllamav2_awq.py` also supplies `AwqE
 
 For up to 1024 flattened input rows it calls the native GEMM wrapper with `split_k_iters=8`. For **more than** 1024 rows it temporarily dequantizes the weight and uses `torch.matmul`, then releases the operation-local dense tensor. The threshold is based on all leading input dimensions flattened into rows, not on one sequence-length field alone. Input-gradient backward also temporarily dequantizes; packed integer weights themselves do not become trainable floating-point parameters.
 
+Evaluation mode does not disable autograd: native GEMM keeps the graph when input or bias gradients are required and returns bias gradients from an FP32 reduction, including zero gradients for empty rows. Native and Triton GEMM also avoid creating inference tensors when an adapter is attached. Built-in LoRA composition returns a new sum rather than modifying the kernel output; see [adapter runtime loading](EoRA#runtime-loading).
+
 `GPTQMODEL_FP32_ACCUM` defaults to enabled and controls the native GEMM accumulation choice. Disabling it is a numerical/performance choice, not a different checkpoint format.
 
 ### Triton GEMM and dispatch policy
@@ -575,6 +577,8 @@ For up to 1024 flattened input rows it calls the native GEMM wrapper with `split
 Triton requires version >= 2.0.0; when Python's GIL is disabled, validation requires >= 3.4.0. The qlinear's declared dtype is FP16, although its forward wrapper can cast other input tensors to FP16 and restore output dtype. Low-level Triton GEMM requires contiguous rank-2 FP16 input/scales, INT32 weights/zeros, matching devices, and consistent packed shapes. Group 16 is not supported.
 
 Biased fused GEMM requests FP32 output, adds bias before a single FP16 conversion, and keeps this wide epilogue even with `fp32_accum=False`. The dense path uses the shared wide matmul helper. Backward preserves input and bias gradients, including empty-row bias gradients. See [numeric epilogues and input gradients](Inference-Backends#numeric-epilogues-and-input-gradients).
+
+The Triton qlinear preserves those input/bias gradients in `.eval()` too; only ordinary no-gradient, adapter-free evaluation uses its internal inference-mode context.
 
 `AwqTritonPlan` records `path`, tile sizes, split-K, and optional warps/stages. Defaults are tiles `(32,32,32)`, split-K 8, and implicit launch warps/stages. Historical dispatch uses fused execution for `M <= 128` and temporary dequantization plus dense matmul for `M > 128`.
 
@@ -612,6 +616,8 @@ Its validator resolves `group_size=-1` to `K` and then accepts only normalized g
 GEMV_FAST uses the decode kernel only for rank-3 input with `batch_size < 8` and `n_tokens == 1`. Other shapes, including flattened rank-2 input, use the prefill entry point. Its fast packer requires `K % 64 == 0` and `N % 4 == 0` for its reshapes; these constraints are additional to the generic class metadata. Runtime preparation makes weights, scales, offsets, and bias contiguous and resident on the execution device. `LLMAwqLinear` uses that same execution logic with the `scaled_zeros` buffer.
 
 **Portable GEMV:** `BACKEND.AWQ_GEMV_TRITON` (string `"awq_gemv_triton"`; legacy `GEMV_TRITON` / `"gemv_triton"`) reads the same INT32 GEMV checkpoint without the native CUDA extension. It is an explicit-only Linux backend for CUDA/ROCm with FP16 work inputs/scales, output width divisible by 8, no automatic padding, and normalized group size 64 or 128 (`-1` is accepted only when `K` resolves to one of those). It checks packed-buffer co-location, requests FP32 output when biased, adds bias before casting to the input dtype, then applies an optional LoRA adapter. When input or bias gradients are needed, it selects temporary differentiable dequantization/matmul rather than the inference-only fused kernel. Ada/RDNA4 launch tables target decode (`M == 1`); wider batches are not promised a speedup. It does not read GEMV_FAST or LLM_AWQ layouts.
+
+The low-level `awq_gemv_triton()` helper also accepts non-power-of-two groups that are positive multiples of eight and divide K: its power-of-two K tile uses the group's largest power-of-two factor, keeping every tile within a scale/zero boundary (for example, group 96 uses tile 32). This helper-level correction does **not** expand the qlinear's declared group-size choices above.
 
 ```python
 from gptqmodel import BACKEND, GPTQModel
@@ -731,7 +737,7 @@ The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325).
 
 | Area | Key paths |
 | --- | --- |
