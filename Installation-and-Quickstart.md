@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.10.0**, verified against source revision [`24d1b77009ab8b70ec73da6dc563c800d2f4305c`](https://github.com/ModelCloud/GPTQModel/tree/24d1b77009ab8b70ec73da6dc563c800d2f4305c). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.10.0**, verified against source revision [`01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43`](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -85,10 +85,13 @@ Runtime dependencies come from `requirements.txt`. The exact declarations in thi
 | `dill` | `>=0.4.1` |
 | `torchao` | `>=0.18.0` |
 | `defuser` | `>=0.0.29` |
+| `xxhash` | `>=4.0.2` |
 
 The package build uses `setuptools.build_meta` with `setuptools>=84.2.1,<85`. `setup.py` reads the version from `gptqmodel/version.py`, discovers packages, and includes extension sources. It does not compile every inference kernel during `pip install`; many native extensions are built on first use.
 
 The Defuser 0.0.29 floor supplies the expert-defusion registrations needed by `afmoe` and `bailing_hybrid`. Older wheels can leave expert layouts incompatible with the model definitions; upgrade rather than treating missing routed projections as intentionally dense modules.
+
+`xxhash` supplies XXH3-128 shard integrity checks for the low-level [disk-backed layer-output store](Memory-Offload-and-Multi-GPU#disk-backed-layer-output-sequences). It is a base requirement, not a separate extra or a switch enabling activation offload in the normal looper.
 
 ### Hardware and operating systems
 
@@ -163,7 +166,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 24d1b77009ab8b70ec73da6dc563c800d2f4305c
+git checkout --detach 01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43
 python -m pip install -v .
 ```
 
@@ -678,7 +681,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/24d1b77009ab8b70ec73da6dc563c800d2f4305c):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.

@@ -40,7 +40,7 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `0aaf40e95e8fd333a0cc89c085d65ef02272c4af`](https://github.com/ModelCloud/GPTQModel/tree/0aaf40e95e8fd333a0cc89c085d65ef02272c4af). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
+This page describes the implementation at [source revision `01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43`](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -574,6 +574,8 @@ For up to 1024 flattened input rows it calls the native GEMM wrapper with `split
 
 Triton requires version >= 2.0.0; when Python's GIL is disabled, validation requires >= 3.4.0. The qlinear's declared dtype is FP16, although its forward wrapper can cast other input tensors to FP16 and restore output dtype. Low-level Triton GEMM requires contiguous rank-2 FP16 input/scales, INT32 weights/zeros, matching devices, and consistent packed shapes. Group 16 is not supported.
 
+Biased fused GEMM requests FP32 output, adds bias before a single FP16 conversion, and keeps this wide epilogue even with `fp32_accum=False`. The dense path uses the shared wide matmul helper. Backward preserves input and bias gradients, including empty-row bias gradients. See [numeric epilogues and input gradients](Inference-Backends#numeric-epilogues-and-input-gradients).
+
 `AwqTritonPlan` records `path`, tile sizes, split-K, and optional warps/stages. Defaults are tiles `(32,32,32)`, split-K 8, and implicit launch warps/stages. Historical dispatch uses fused execution for `M <= 128` and temporary dequantization plus dense matmul for `M > 128`.
 
 `GPTQMODEL_AWQ_TRITON_SCHEDULE` selects `"auto"` (default) or `"legacy"`. Auto can use exact measured device/shape/dtype rules; separate built-in tables are gated on the source's precise RTX 4090 and Radeon AI PRO R9700 (gfx1201) profiles and FP16 input/compute/output with FP32 accumulation. The HIP profile includes board name, gfx architecture, compute-unit count, and memory size; a different board or dtype does not inherit its rules. Unlisted cases retain legacy behavior; there is no general promise that one GPU family's threshold applies to another. Runtime measured rules can be registered with `register_awq_triton_rule()`, and explicit plans are validated before launch. Training deliberately keeps legacy scheduling.
@@ -609,7 +611,7 @@ Its validator resolves `group_size=-1` to `K` and then accepts only normalized g
 
 GEMV_FAST uses the decode kernel only for rank-3 input with `batch_size < 8` and `n_tokens == 1`. Other shapes, including flattened rank-2 input, use the prefill entry point. Its fast packer requires `K % 64 == 0` and `N % 4 == 0` for its reshapes; these constraints are additional to the generic class metadata. Runtime preparation makes weights, scales, offsets, and bias contiguous and resident on the execution device. `LLMAwqLinear` uses that same execution logic with the `scaled_zeros` buffer.
 
-**Portable GEMV:** `BACKEND.AWQ_GEMV_TRITON` (string `"awq_gemv_triton"`; legacy `GEMV_TRITON` / `"gemv_triton"`) reads the same INT32 GEMV checkpoint without the native CUDA extension. It is an explicit-only Linux backend for CUDA/ROCm with FP16 compute/scales, output width divisible by 8, no automatic padding, and normalized group size 64 or 128 (`-1` is accepted only when `K` resolves to one of those). It checks packed-buffer co-location and casts the kernel result back to the input dtype before bias and optional LoRA adapter processing. Ada/RDNA4 launch tables target decode (`M == 1`); wider batches still read packed weights through this kernel, but are not promised a speedup. It does not read GEMV_FAST or LLM_AWQ layouts.
+**Portable GEMV:** `BACKEND.AWQ_GEMV_TRITON` (string `"awq_gemv_triton"`; legacy `GEMV_TRITON` / `"gemv_triton"`) reads the same INT32 GEMV checkpoint without the native CUDA extension. It is an explicit-only Linux backend for CUDA/ROCm with FP16 work inputs/scales, output width divisible by 8, no automatic padding, and normalized group size 64 or 128 (`-1` is accepted only when `K` resolves to one of those). It checks packed-buffer co-location, requests FP32 output when biased, adds bias before casting to the input dtype, then applies an optional LoRA adapter. When input or bias gradients are needed, it selects temporary differentiable dequantization/matmul rather than the inference-only fused kernel. Ada/RDNA4 launch tables target decode (`M == 1`); wider batches are not promised a speedup. It does not read GEMV_FAST or LLM_AWQ layouts.
 
 ```python
 from gptqmodel import BACKEND, GPTQModel
@@ -729,7 +731,7 @@ The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/0aaf40e95e8fd333a0cc89c085d65ef02272c4af).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43).
 
 | Area | Key paths |
 | --- | --- |

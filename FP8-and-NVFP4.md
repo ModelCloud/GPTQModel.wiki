@@ -36,7 +36,7 @@ GPT-QModel has several distinct floating-point quantization paths. They differ i
 
 The W4A paths do **not** save FP8 or FP4 weight checkpoints. They execute native GPTQ INT4 weights through floating tensor-core operands at runtime. Conversely, `FP8Config` is not a switch for the GPTQ W4A activation stream.
 
-This page describes [source revision 2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
+This page describes [source revision 01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -324,7 +324,7 @@ Persistent buffers are FP8 `weight`, FP32 `weight_scale_inv`, and optional `bias
 
 | Forward route | Eligibility and behavior |
 | --- | --- |
-| `torch._scaled_mm` | CUDA device; tensorwise scales only; `_scaled_mm` present; FP16/BF16 input; matching width; input/output dimensions divisible by 16; not E8M0; not previously disabled |
+| `torch._scaled_mm` | CUDA-facing device; nonempty input; tensorwise scales only; `_scaled_mm` present; FP16/BF16 input; matching width; input/output dimensions divisible by 16; not E8M0; not previously disabled; no active input/weight/scale gradient requirement |
 | Dequantize + matmul | General fallback; reconstructs for the current multiplication rather than retaining a dense weight cache |
 | Compiled CPU fallback | Explicit `optimize(backend="inductor", mode=None, fullgraph=False)` on CPU when Torch compilation is available |
 
@@ -332,7 +332,7 @@ The `_scaled_mm` implementation dynamically quantizes the input using the weight
 
 On ROCm, `_scaled_mm` accepts the OCP `float8_e4m3fn`/`float8_e5m2` encodings and rejects the AMD-native `fnuz` encodings — measured on gfx1201, it is the opposite of what NVIDIA support implies, so support is probed at runtime rather than inferred from a compute-capability table. A rejected dtype logs once and takes the dequantize + matmul fallback; that cast-failure fallback is a ROCm-only sticky probe, so NVIDIA-side OOM or kernel errors still propagate. ROCm advertises FP16/BF16/FP32 plus the float8 dtypes to the dtype gate, but not FP4.
 
-If `_scaled_mm` raises, the module disables that route for subsequent forwards and uses dequantize + matmul. Packing resets that disable flag. Compiled CPU errors log a warning, invalidate compilation, and fall back to eager execution. Device/dtype application and state loading invalidate compiled state. After the product, bias and any adapter are applied and the original leading input dimensions are restored.
+If `_scaled_mm` raises, the module disables that route for subsequent forwards and uses dequantize + matmul. Packing resets that disable flag. An empty activation deliberately bypasses `_scaled_mm` without disabling it, so a later eligible nonempty forward can still use it. Compiled CPU errors log a warning, invalidate compilation, and fall back to eager execution. Device/dtype application and state loading invalidate compiled state. On NVIDIA CUDA, biased scaled-mm output stays FP32 through bias addition; eager dequantize/matmul also keeps bias in the wide epilogue. The wrapper then applies any adapter and restores the original leading input dimensions. See [numeric epilogues and input gradients](Inference-Backends#numeric-epilogues-and-input-gradients).
 
 For older CUDA devices without native FP8 support, dequantization happens on CPU before transferring the target FP16/BF16/FP32 weight for the operation. E8M0 also forces the validated CPU lookup-table path because the source documents problematic CUDA casting for that format. Being able to store FP8 bytes on a GPU does not prove that its FP8 arithmetic is supported or faster.
 
@@ -643,6 +643,8 @@ Here `persistent=False` only excludes operands from `state_dict()`; it does not 
 `activation_global_scale_bits` stores the FP32 calibration scalar as exact INT32 bits so generic model-dtype casting cannot change it. The property `activation_global_scale` views those bits as FP32. Post-initialization requires it to be positive and finite. Device/dtype application preserves staged hardware operand bytes rather than casting FP8/FP4 codes into the model precision; packing/loading invalidate staging and require appropriate `post_init()` rebuilding.
 
 For each 128-input GPTQ group, NVFP4 forward calls `F.scaled_mm()` with `ScalingType.BlockWise1x16` and `SwizzleType.SWIZZLE_32_4_4`. The accumulation kernel recombines low/high products, multiplies the GPTQ group scale, accumulates in FP32, and applies the activation global scale, optional token rescaling, and bias before output conversion.
+
+During quantization replay, an empty NVFP4 operand uses a scalar FP32 global scale of `1.0` on the operand's device rather than reducing a nonexistent maximum. This applies to both activation rounding and the wide replay operand; it does not change the nonempty scaling recipe or permit an empty calibration corpus.
 
 ### Triton packing and encoded transport
 

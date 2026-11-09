@@ -35,7 +35,7 @@ EXL3 is GPT-QModel's integration of the ExLlamaV3 trellis-quantized weight forma
 
 Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPT-QModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
 
-This page describes the implementation in [source revision eccc116ab4189e25d65a8e5619a7e4b5bf8a614b](https://github.com/ModelCloud/GPTQModel/tree/eccc116ab4189e25d65a8e5619a7e4b5bf8a614b). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
+This page describes the implementation in [source revision 01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -289,6 +289,16 @@ The captured Hessian payload passed to the CUDA/HIP quantizer is marked `single_
 
 The public EXL3 branch rejects adapter/EoRA generation, GPTAQ/native activation capture, and FOEM/native activation capture with `NotImplementedError`.
 
+### Hessian conditioning and projection diagnostics
+
+The CUDA/HIP quantizer applies the existing diagonal regularizer (`sigma_reg=0.025` in `EXL3Processor`) **before** the signed-Hadamard congruence, computes that transform in FP64, restores symmetry by averaging with its transpose, then stores the result in FP32 for factorization. This preserves the intended conditioning of highly correlated activations without increasing damping or introducing adaptive damping. It requires temporary FP64 matrix storage; it does not turn the whole quantization pipeline into FP64.
+
+The low-level `quantize_exl3()` call writes a versioned `quant_args["error_metrics"]` dictionary. Its `schema` is `"gptqmodel.exl3-trellis-error"` and `schema_version` is `1`. It records the selected quantizer path, Hessian sample count, regularization/transform/symmetry metadata, selected global scale, scale-search MSE, and reconstruction metrics. Reconstruction includes MSE, NMSE, relative Frobenius error, finite-value checks, 16×16 tile-SSE percentiles, and up to 16 worst tiles by default.
+
+These metrics describe the **regularized EXL3 search space**, not source-weight reconstruction or activation-output error. The Hessian path reports Hessian-weighted relative error; the fallback reports unweighted reconstruction MSE. Do not compare those scalar proxy values as if they were the same loss. If Hessian metric evaluation runs out of memory, `hessian_metric_status` is `"out_of_memory"`, the structured relative-error value is `None`, and the legacy returned proxy is `-1.0`, not a successful accuracy measurement. `EXL3Processor` currently uses the returned proxy for its log; it does not automatically export this diagnostics dictionary as checkpoint metadata.
+
+`gptqmodel/utils/exl3_hessian.py` also supplies the standalone `BoundedHessianAccumulator(width, *, device="cuda:0", max_rows=128)`. `add()` (alias `update`) flattens native FP16/BF16/FP32 observations into rows, computes FP32 `X.T @ X` products using at most 128 rows each, and adds those products to an FP64 running matrix. `snapshot()` returns owned FP32 **raw covariance**, without dividing by `count`. Width must be positive and `max_rows` must be in `1..128`; empty/nonfinite inputs and enabled TF32 on a CUDA-facing device are rejected. A failed partial update permanently invalidates the accumulator. This helper is not wired into the ordinary `EXL3Processor` capture path in this revision; its FP64 matrix is not a calibration-memory reduction flag.
+
 ### Vendored quantization pipeline
 
 The main lower-level entry point is:
@@ -413,7 +423,7 @@ EXL3 and [VPTQ](VPTQ) both use calibration/Hessian information and nonuniform we
 
 ## MI350X quantization lifecycle measurements
 
-[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/eccc116ab4189e25d65a8e5619a7e4b5bf8a614b/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
+[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
 
 | Measured item | Recorded value |
 | --- | --- |
@@ -451,6 +461,8 @@ The record explains why a latency-bound trellis kernel can leave a large GPU und
 
 ## Source files
 
+- [`gptqmodel/utils/exl3_hessian.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/utils/exl3_hessian.py) — standalone bounded FP32-product / FP64-sum covariance helper.
+- [`docs/exl3-numerical-diagnostics.md`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/docs/exl3-numerical-diagnostics.md) — conditioning and diagnostics flow; low-level helpers are not implicitly connected to capture/storage policies.
 - `gptqmodel/quantization/config.py` — EXL3 enums, normalization, config, serialization, integer runtime width.
 - `gptqmodel/looper/exllamav3_processor.py` — capture, per-module config, quantizer dispatch, replay and replacement.
 - `gptqmodel/looper/module_looper.py` — shared head selection, injected dynamic defaults, and tied-head validation.
