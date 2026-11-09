@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`2630bedf`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1), which declares GPT-QModel `7.9.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`c97823c1`](https://github.com/ModelCloud/GPTQModel/tree/c97823c1a84f2416efedef69705f4a8f50dbbc09), which declares GPT-QModel `7.10.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -484,7 +484,7 @@ The selector accepts device information through normalization helpers, including
 | Several GPU families in one map | Importer validation rejects maps spanning different accelerator families. CPU offload plus one accelerator family is not equivalent to combining CUDA/XPU/MPS/NPU families. |
 | Different GPU compute capabilities in one map | The selector rejects heterogeneous probed capability tuples, including NVIDIA SM versions. HIP's synthetic SM tuple is excluded; AMD-specific kernels must validate each target's supported architecture instead. For AllSpark, every selected GPU must be gfx1200/gfx1201; on a mixed AMD host, explicitly select eligible indexed devices. |
 | ROCm shown as CUDA in Torch | Expected API convention. `normalize_device()` maps HIP `cuda` strings/Torch devices/ordinals and `DEVICE.CUDA` to `DEVICE.ROCM`; AMD stays explicit in config/kernel support, then resolves back to Torch `cuda` at runtime boundaries. Do not select `GPTQ_TRITON`, native EXL3 inference, or W4A FP8/NVFP4 from CUDA availability or HIP's synthetic SM version; use the matching portable backend. |
-| ROCm exit 139 inside `hipMemcpyPeerAsync` | Peer access can be asymmetric. Current covered quantization moves check each direction and host-stage unsupported, degraded, or forced-but-unverified links. `GPTQMODEL_P2P=1` cannot make a denied direction safe; `NCCL_P2P_DISABLE=1` does not disable plain Torch peer copies. Accelerate's sharded inference hooks remain outside this routing: use single-device inference on affected topologies. See [P2P safety and probe controls](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p). |
+| ROCm exit 139 inside `hipMemcpyPeerAsync` | Peer access can be asymmetric. Covered moves validate each direction and host-stage unsupported, degraded, or forced-but-unverified links. Configure `P2PConfig` through `QuantizeConfig(p2p=...)` or `GPTQModel.load(..., p2p=...)`; the old environment policy switches are no longer read. `P2PConfig(mode="on")` cannot make a denied direction safe; `NCCL_P2P_DISABLE=1` does not disable ordinary Torch copies. Free-threaded cloning skips unsafe Torch replication; the small-leaf nested ROCm fast path is disabled by default. Accelerate's sharded inference hooks remain outside this routing: use single-device inference on affected topologies. See [P2P safety and probe controls](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p). |
 | CPU fallback unexpectedly used | Inspect requested versus AUTO backend, optional import failures, actual tensor placement and device validation. |
 | Wrong ordinal after masking | Report original visibility variables and in-process enumerated names/capabilities. |
 | Explicit GPU list still uses excluded devices | For source quantization, use a list/tuple such as `device=("cuda:1", "cuda:2")` and leave `quantize_config.device` and `compute_device_filter` unset for automatic filtering. Existing filters are preserved. Older revisions expanded the list to all visible GPUs; see [specific GPU selection](Memory-Offload-and-Multi-GPU#selecting-specific-gpus-at-load-time). |
@@ -711,7 +711,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `bitsandbytes_triton.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`

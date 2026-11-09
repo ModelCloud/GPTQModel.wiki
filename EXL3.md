@@ -35,7 +35,7 @@ EXL3 is GPT-QModel's integration of the ExLlamaV3 trellis-quantized weight forma
 
 Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPT-QModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
 
-This page describes the implementation in [source revision 01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
+This page describes the implementation in [source revision c97823c1a84f2416efedef69705f4a8f50dbbc09](https://github.com/ModelCloud/GPTQModel/tree/c97823c1a84f2416efedef69705f4a8f50dbbc09). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -132,7 +132,7 @@ On ROCm, PyTorch uses the `cuda` device type for HIP tensors too. A ROCm device 
 
 ### EXL3Config reference
 
-The following are the fields declared by `EXL3Config` itself. Shared controls such as `device`, `dynamic`, `lm_head`, offload, and metadata are inherited from `BaseQuantizeConfig`; see [QuantizeConfig Reference](QuantizeConfig-Reference). Unlike `FP8Config`, `GGUFConfig`, and `BitsAndBytesConfig`, EXL3 does not inherit the `PreProcessorConfig` constructor fields (`preprocessors`, `smoother`, `smooth`). Keep the inherited `rotation` field unset: the loader accepts shared model-rotation metadata only for GPTQ/GPTQ_V2 checkpoints. EXL3's internal sign/Hadamard transforms are part of its own format, not that shared rotation workflow.
+The following are the fields declared by `EXL3Config` itself. EXL3 now inherits `PreProcessorConfig`, including `preprocessors`, `smoother`, and `smooth`; shared controls such as `device`, `dynamic`, `lm_head`, offload, and metadata ultimately come from `BaseQuantizeConfig`. See [QuantizeConfig Reference](QuantizeConfig-Reference). Keep the inherited `rotation` field unset: the loader accepts shared model-rotation metadata only for GPTQ/GPTQ_V2 checkpoints. EXL3's internal sign/Hadamard transforms are part of its own format, not that shared rotation workflow.
 
 | Field | Declared type | Default | Behavior |
 | --- | --- | --- | --- |
@@ -147,6 +147,9 @@ The following are the fields declared by `EXL3Config` itself. Shared controls su
 | `codebook` | `str` | `"mcg"` | `mcg`, `mul1`, or `3inst`, case/whitespace normalized |
 | `tensor_storage` | `Optional[Dict[str, Any]]` | `None` | Per-module storage metadata; populated on save and required on load |
 | `calibration` | `Optional[Dict[str, int]]` | `None` | Dictionary normalized to string keys and integer values; not the calibration dataset argument |
+| `module_include` | `Optional[List[str]]` | `None` | Positive module-name regex allowlist; when supplied it must contain at least one nonempty valid pattern |
+
+`module_include` uses compiled pattern **match** semantics, not substring search. Names outside the allowlist are not quantized; matching names still honor dynamic exclusion and overrides. Use fully qualified module paths. The standard saved `bits` and non-null `head_bits` fields are integers even though the in-memory config stores integer-valued floats. EXL3 export removes execution-only offload paths, placement/worker settings, and related lifecycle metadata; calibration/method provenance remains. This does not turn an inference export into a resume checkpoint.
 
 `EXL3Config.allowed_quant_methods()` returns `(METHOD.EXL3,)`; supported export formats are the EXL3 export-format tuple. Changing `method` or `format` does not convert the config into another method.
 
@@ -285,7 +288,7 @@ The calibration dataset is fixed at construction. `set_calibration_dataset()` ra
 | Submodule finalization | Collect EXL3 buffers and replace the dense module with `create_exllamav3_module()` |
 | Model finalization | Set `quantized=True`, method/format to EXL3, and `qlinear_kernel=ExllamaV3Linear` |
 
-The captured Hessian payload passed to the CUDA/HIP quantizer is marked `single_use=True`. It is not retained for cross-module factor caching by this processor. The sequential replay lets later subsets observe already-quantized earlier projections; it is not an inference-time dense-weight cache.
+The captured Hessian payload passed to the CUDA/HIP quantizer is marked `single_use=True`. Durable frontier and mixed-tier paths can separately retain authenticated capture state for reuse; this is not an inference weight cache. Sequential replay lets later subsets observe already-quantized earlier projections.
 
 The public EXL3 branch rejects adapter/EoRA generation, GPTAQ/native activation capture, and FOEM/native activation capture with `NotImplementedError`.
 
@@ -295,7 +298,38 @@ The CUDA/HIP quantizer applies the existing diagonal regularizer (`sigma_reg=0.0
 
 The low-level `quantize_exl3()` call writes a versioned `quant_args["error_metrics"]` dictionary. Its `schema` is `"gptqmodel.exl3-trellis-error"` and `schema_version` is `1`. It records the selected quantizer path, Hessian sample count, regularization/transform/symmetry metadata, selected global scale, scale-search MSE, and reconstruction metrics. Reconstruction includes MSE, NMSE, relative Frobenius error, finite-value checks, 16×16 tile-SSE percentiles, and up to 16 worst tiles by default.
 
-These metrics describe the **regularized EXL3 search space**, not source-weight reconstruction or activation-output error. The Hessian path reports Hessian-weighted relative error; the fallback reports unweighted reconstruction MSE. Do not compare those scalar proxy values as if they were the same loss. If Hessian metric evaluation runs out of memory, `hessian_metric_status` is `"out_of_memory"`, the structured relative-error value is `None`, and the legacy returned proxy is `-1.0`, not a successful accuracy measurement. `EXL3Processor` currently uses the returned proxy for its log; it does not automatically export this diagnostics dictionary as checkpoint metadata.
+These metrics describe the **regularized EXL3 search space**, not source-weight reconstruction or activation-output error. The Hessian path reports Hessian-weighted relative error; the fallback reports unweighted reconstruction MSE. Do not compare those scalar proxy values as if they were the same loss. If Hessian metric evaluation runs out of memory, `hessian_metric_status` is `"out_of_memory"`, the structured relative-error value is `None`, and the legacy returned proxy is `-1.0`, not a successful accuracy measurement. `EXL3Processor` now carries structured metrics into projection/error-ledger records and, when enabled, completed projection checkpoints.
+
+### Durable capture, recovery, and projection checkpoints
+
+These are distinct completion boundaries, not a single generic resume file. The processor and looper now connect the stores to capture, replay, and final export. Advanced recovery requires matching run/model/calibration provenance; merely setting a directory does not establish a valid reusable run.
+
+| Artifact | Selection and behavior |
+| --- | --- |
+| Error journal | `GPTQMODEL_EXL3_ERROR_JOURNAL` overrides the processor's default temporary-log-derived `.exl3-error-ledger.jsonl` path. Content-bound projection and natural-route records are restart-idempotent; conflicting records fail rather than being silently replaced. |
+| Completed projections | `meta["ds4rt_error_ledger"]["run"]["projection_checkpoint"]` selects the `ds4rt.exl3-projection-checkpoint-v1` contract and a persistent `root`. Requests bind source/capture/quantizer identity; atomic safetensors publication and validation permit reuse of completed work. |
+| Capture frontiers | `GPTQMODEL_EXL3_CAPTURE_FRONTIER` selects persistent raw Hessian/sample-count/route-evidence storage. Capture identity, tensor specs and payload hashes must agree on restore. |
+| Calibration-batch progress | `GPTQMODEL_EXL3_CAPTURE_BATCH_SPOOL` selects the `EXL3CaptureBatchSpool` root; `GPTQMODEL_EXL3_CAPTURE_BATCH_CHECKPOINT_INTERVAL` is a positive integer, default `1`. It commits cumulative capture state at batch boundaries. Verified committed indices can be skipped after restart rather than replayed into the same Hessian twice. |
+| Final inference export | `model.save()` publishes packed tensors, tensor-storage metadata, and available durable ledger artifacts. It is separate from the capture/projection stores used to continue unfinished quantization. |
+
+Namespace-scoped frontier cleanup distinguishes `base` from `mtp`: committing a base output must not delete MTP work. Cleanup prunes incomplete publications and validates committed manifests on restart; corrupt scoped state fails closed. Keep durable working stores and native source files until quantization and export have finished.
+
+Natural MoE routing is recorded separately from recovery. An explicitly authorized under-coverage policy (`meta["ds4rt_zero_route_recovery"]`, or the bound family contract) can top up captures below 1,024 rows from ranked router candidates in the same fixed calibration selection, then use the declared normalized identity residual where needed. Recovery evidence does not pretend these were natural top-k routes and does not change the model's inference router. Model-specific family contracts govern the exact recipe.
+
+### Adjacent mixed tiers and remote workers
+
+Public `bits` remains an integer per matrix. Advanced inline mixed precision is configured separately through `meta["ds4rt_inline_mixed"]`, or `meta["ds4rt_inline_mixed_by_namespace"]` for separate `base`/`mtp` policies. The validated policy uses adjacent integer `base_bits`/`upgrade_bits`, exact-rational `extra_bits`, per-projection ratios, a namespace, and a durable `tier_plan_root`. Do not pass a fractional `EXL3Config.bits` to request an artifact-average bitrate.
+
+The planner requires complete gate/up/down (`w1`/`w3`/`w2`) candidate coverage. It scores base-tier Hessian-weighted relative error times natural gate-squared mass, breaks score ties by expert ID, computes deterministic quotas, and publishes a reusable layer plan before selected upgrades. The versioned legacy K2 score contract is also recognized. The processor retains bounded state needed for selected requantization/replay; changing the policy is not a compatible resume.
+
+Remote execution is an explicit run-provenance contract at `meta["ds4rt_error_ledger"]["run"]["remote_workers"]`, **not** automatic distribution over all visible GPUs. It requires the `ds4rt.exl3-remote-worker-v1` contract, `dynamic-pipelined-slot-projection-v2` scheduler, endpoint/preflight/image identities, coordinator-slot declarations, an assignment store, and a `token_env` naming the authentication secret. The secret value is not checkpoint metadata. The transport authenticates tensor envelopes with HMAC and content hashes; it is not transport encryption, and the current endpoint validator accepts HTTP URLs. Use a trusted, protected network.
+
+Each remote endpoint has pipeline depth 2 plus one postprocess orchestration allowance; required orchestration width is `len(coordinator_slots) + 3 * len(endpoints)`. Defaults are `timeout_seconds=7200` and `max_attempts=2` (allowed 1..10). Assignment publication is exclusive across processes and physical-slot leases use file locks when coordinators share the assignment store. Coordinator slots use explicit `cuda:N` runtime names; that spelling alone is not a hardware qualification. Worker preflight/image identities remain part of the execution contract.
+
+Exact advanced schemas and rejection paths live in the source, rather than being stable general-purpose CLI flags:
+
+- [`exl3_projection_checkpoint.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/exl3_projection_checkpoint.py), [`exl3_capture_frontier.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/exl3_capture_frontier.py), and [`exl3_capture_batch_spool.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/exl3_capture_batch_spool.py).
+- [`exl3_error_ledger.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/exl3_error_ledger.py), [`exl3_inline_mixed.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/exl3_inline_mixed.py), and [`exl3_remote.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/exl3_remote.py).
 
 `gptqmodel/utils/exl3_hessian.py` also supplies the standalone `BoundedHessianAccumulator(width, *, device="cuda:0", max_rows=128)`. `add()` (alias `update`) flattens native FP16/BF16/FP32 observations into rows, computes FP32 `X.T @ X` products using at most 128 rows each, and adds those products to an FP64 running matrix. `snapshot()` returns owned FP32 **raw covariance**, without dividing by `count`. Width must be positive and `max_rows` must be in `1..128`; empty/nonfinite inputs and enabled TF32 on a CUDA-facing device are rejected. A failed partial update permanently invalidates the accumulator. This helper is not wired into the ordinary `EXL3Processor` capture path in this revision; its FP64 matrix is not a calibration-memory reduction flag.
 
@@ -423,7 +457,7 @@ EXL3 and [VPTQ](VPTQ) both use calibration/Hessian information and nonuniform we
 
 ## MI350X quantization lifecycle measurements
 
-[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
+[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
 
 | Measured item | Recorded value |
 | --- | --- |
@@ -455,14 +489,14 @@ The record explains why a latency-bound trellis kernel can leave a large GPU und
 | Load fails before weights are read | Preserve nonempty `tensor_storage` metadata and valid EXL3 method/format |
 | Missing calibration capture | Supply a dataset and ensure selected modules execute during capture |
 | Native EXL3 inference is rejected on ROCm | Use `EXL3_TORCH`; quantization's HIP extension support is separate from native inference |
-| BF16 input is assumed to imply BF16 extension arithmetic | The extension wrapper converts input to FP16 and converts output back |
+| BF16 input is assumed to imply BF16 extension arithmetic | Native FP16 kernels stage BF16/FP32 inputs through FP32 to preserve range, then restore the activation dtype; this is not native BF16 compute |
 | Adapter, GPTAQ, or FOEM requested during EXL3 quantization | Unsupported in the public EXL3 processor branch |
 | An upstream ExLlamaV3 artifact is assumed interchangeable solely by its name | Validate GPT-QModel's expected tensor layout and `tensor_storage`; format provenance alone is not a loader guarantee |
 
 ## Source files
 
-- [`gptqmodel/utils/exl3_hessian.py`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/gptqmodel/utils/exl3_hessian.py) — standalone bounded FP32-product / FP64-sum covariance helper.
-- [`docs/exl3-numerical-diagnostics.md`](https://github.com/ModelCloud/GPTQModel/blob/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43/docs/exl3-numerical-diagnostics.md) — conditioning and diagnostics flow; low-level helpers are not implicitly connected to capture/storage policies.
+- [`gptqmodel/utils/exl3_hessian.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/exl3_hessian.py) — standalone bounded FP32-product / FP64-sum covariance helper.
+- [`docs/exl3-numerical-diagnostics.md`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/docs/exl3-numerical-diagnostics.md) — conditioning and diagnostics flow; low-level helpers are not implicitly connected to capture/storage policies.
 - `gptqmodel/quantization/config.py` — EXL3 enums, normalization, config, serialization, integer runtime width.
 - `gptqmodel/looper/exllamav3_processor.py` — capture, per-module config, quantizer dispatch, replay and replacement.
 - `gptqmodel/looper/module_looper.py` — shared head selection, injected dynamic defaults, and tied-head validation.

@@ -30,7 +30,7 @@
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`eb433e86`](https://github.com/ModelCloud/GPTQModel/tree/eb433e86f84654e0e87761b2db016020f4d868b6). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`c97823c1`](https://github.com/ModelCloud/GPTQModel/tree/c97823c1a84f2416efedef69705f4a8f50dbbc09). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -82,6 +82,7 @@ def load(
         adapter_revision: Optional[str] = None,
         adapter_sha256: Optional[str] = None,
         fuse: bool = False,
+        p2p: Optional[Union[P2PConfig, Dict]] = None,
         **kwargs,
 ):
     ...
@@ -102,6 +103,7 @@ def load(
 | `adapter_revision` | `None` | Immutable 40-hex-character Hub commit for an explicitly selected remote adapter. Branches and tags are not accepted as pins. |
 | `adapter_sha256` | `None` | 64-hex-character SHA-256 digest of the remote `adapter_model.safetensors`. |
 | `fuse` | `False` | Explicit boolean opt-in for post-quantization projection fusion. A quantized wrapper applies it during initialization; a source wrapper records it for quantization finalization. Requires a qualified model definition; does not change backend selection. See [Projection Fusion](Projection-Fusion). |
+| `p2p` | `None` | `P2PConfig` or equivalent dictionary for multi-GPU peer-copy policy. With a target config it overrides `quantize_config.p2p`; otherwise that field supplies the policy. Quantized loads install the policy before peer setup. Also accepted by `from_pretrained()` and `from_quantized()`. See [P2P configuration](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p). |
 | `**kwargs` | Empty | Passed to the selected loader after the public dispatcher's normalization. Examples include `dtype`, `adapter` on the quantized path, or engine initialization kwargs for an external backend. Not every kwarg is valid for every path. Use the explicit loader methods for a separate `tokenizer_trust_remote_code` override; `load()` already supplies that keyword internally. |
 
 The initial `AutoConfig` probe is not a generic passthrough of all `**kwargs`: it receives the model identifier, resolved model trust, and internal GGUF load kwargs. Do not assume that a loader kwarg such as `revision` changes every earlier probing step.
@@ -139,7 +141,7 @@ model = GPTQModel.load(
 # model.quantize(calibration_dataset, ...)
 ```
 
-If the checkpoint is detected as already quantized, `load()` takes the quantized path even when `quantize_config` was supplied, except for the specific native float-format source/re-quantization handling.
+If the checkpoint is detected as already quantized, `load()` takes the quantized path even when `quantize_config` was supplied, except for the specific native float-format source/re-quantization handling. The presence of `AutoModuleDecoderConfig` does not bypass detection for an ordinary packed GPTQ/AWQ checkpoint; the exception is gated to a recognized native float-format source. Lazy source access now preserves checkpoint-native names/conversion relationships through replay and export; this is not a request to eagerly dequantize and cache the whole model. See [native EXL3 export](Model-Definitions-and-Module-Tree#native-exl3-passthrough-and-save-overlays).
 
 ### Dense inference and evaluation without quantization
 
@@ -344,7 +346,7 @@ HF configuration normalization preserves existing `rope_parameters` dictionaries
 
 ## Tokenizers and generation
 
-For Ricursive Ripple (`model_type="ricursive"`, `trust_remote_code=True`), model loading also installs eligible fused RMSNorm, native SDPA grouped-query-attention, `logits_to_keep`, and chunked-MLP patches automatically, independently of the Transformers 5 compatibility marker. Cached multi-token attention uses actual written/cache positions, including static and sliding caches; labeled calls compute full causal-LM loss before trimming returned logits. Unlabeled generation projects only the requested trailing logits. `RIPPLE_MLP_CHUNK` controls the MLP row budget (default 2048; set 0 before loading to disable installation); the old `FLINT_MLP_CHUNK` name has no effect. The patched attention does not return attention weights. See [Ricursive runtime behavior and installation gates](Model-Definitions-and-Module-Tree#ricursive-ripple).
+For Ricursive Ripple (`model_type="ricursive"`, `trust_remote_code=True`), model loading installs eligible fused RMSNorm, native SDPA grouped-query-attention, `logits_to_keep`, and chunked-MLP patches automatically. The current native compatibility contract is `2026-11-09.1`; an older marker does not suppress fixes. Cached multi-token attention uses actual written/cache positions, including static and sliding caches; labeled calls compute full FP32 causal-LM loss before trimming returned logits, preserving tuple/dict outputs and per-call state. Unlabeled generation projects only the requested trailing logits. `RIPPLE_MLP_CHUNK` controls the MLP row budget (default 2048; set 0 before loading to disable installation); the old `FLINT_MLP_CHUNK` name has no effect. `output_attentions=True` now computes attention probabilities explicitly, at additional memory/computation cost. See [Ricursive runtime behavior and installation gates](Model-Definitions-and-Module-Tree#ricursive-ripple).
 
 ### Tokenizer ownership
 

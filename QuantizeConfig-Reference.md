@@ -44,7 +44,7 @@
 
 `QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, or `ParoConfig` directly.
 
-This reference describes the source API at revision [`eccc116a`](https://github.com/ModelCloud/GPTQModel/tree/eccc116ab4189e25d65a8e5619a7e4b5bf8a614b). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
+This reference describes the source API at revision [`c97823c1`](https://github.com/ModelCloud/GPTQModel/tree/c97823c1a84f2416efedef69705f4a8f50dbbc09). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
 
 Most public classes are exported from `gptqmodel.quantization`. Import MoE routing classes and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
 
@@ -117,6 +117,7 @@ All concrete classes inherit these fields unless overridden below. Default facto
 | `compute_device_filter` | `Optional[callable]` | `None` | Optional callback fn(devices: List) -> List filtering devices for compute-heavy forwarding/quantization stages. It is not serialized. |
 | `calibration_data_device` | `Optional[Union[str, torch.device]]` | `None` | Storage placement for captured calibration data. A specific string/torch.device is canonicalized; balanced (case-insensitive) distributes captures across accelerators. |
 | `auto_forward_data_parallel` | `bool` | `True` | Allow multi-device forwarding clones; can increase startup cost and memory, particularly for MoE. |
+| `p2p` | `Optional[Union[P2PConfig, Dict[str, Any]]]` | `None` | Peer-copy policy for multi-GPU quantization. A dictionary is normalized to `P2PConfig`; `None` uses defaults. Serialized under `meta.p2p`. For inference use `GPTQModel.load(..., p2p=...)`. See [P2P fields and defaults](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p). |
 | `dense_vram_strategy` | `VramStrategy` | `VramStrategy.EXCLUSIVE` | Dense-pool strategy: exclusive or balanced. Dense calculation groups, including Q/K/V, remain co-located under balanced placement. |
 | `dense_vram_strategy_devices` | `Optional[List[Union[str, torch.device]]]` | `None` | Optional nonempty explicit dense-device list. Device-like values are canonicalized and duplicate device strings removed, preserving first occurrence. Ordinals are relative to visible devices. |
 | `moe_vram_strategy` | `VramStrategy` | `VramStrategy.EXCLUSIVE` | Expert-pool strategy: exclusive or balanced. Gate/up/down belonging to one expert stay together. |
@@ -207,7 +208,7 @@ config = GPTQConfig(activation={
 
 ## PreProcessorConfig and preprocessing descriptors
 
-`PreProcessorConfig` extends the base and is inherited by GPTQ, AWQ, RTN, QQQ, VPTQ, ParoQuant, FP8, NF12, BitsAndBytes and GGUF. EXL3 inherits the base directly.
+`PreProcessorConfig` extends the base and is inherited by GPTQ, AWQ, RTN, QQQ, VPTQ, ParoQuant, FP8, NF12, BitsAndBytes, GGUF and EXL3. EXL3 normalizes preprocessing in its own post-init rather than calling the full base hook.
 
 | Field | Declared type | Declared default | Meaning and normalization |
 | --- | --- | --- | --- |
@@ -525,8 +526,11 @@ NF12 is a calibration-free, lossless encoding of BF16 weights using the AlpinDal
 | `codebook` | `str` | `'mcg'` | EXL3 codebook selector normalized with strip/lower: mcg, mul1, or 3inst. |
 | `tensor_storage` | `Optional[Dict[str, Any]]` | `None` | Optional EXL3 tensor storage descriptor dictionary, built by the writer for saved models. |
 | `calibration` | `Optional[Dict[str, int]]` | `None` | Optional EXL3 calibration metadata dictionary; keys become strings and values ints. |
+| `module_include` | `Optional[List[str]]` | `None` | Positive module-name regex allowlist, using match semantics. A supplied list/tuple must be nonempty; entries must be nonempty valid patterns. Dynamic exclusions still apply. |
 
-EXL3 implements a separate post-init instead of calling the base hook. It validates integer-valued targets, family/format, fallback, dynamic bits/head_bits, output scales, codebook, tensor/calibration metadata, adapter, offload, placement, GC and MoE. It forces whole-row/symmetric/no-desc-act settings. **It does not perform all base normalizations**, notably telemetry/MSE/activation/calibration_data_device; retain typed defaults and do not assume all base-field dictionaries behave identically for EXL3. `bits` and `head_bits` accept only finite integer values in [1, 8], stored/serialized as floats; `runtime_bits` is the corresponding integer. Fractional values and booleans raise rather than silently flooring the requested trellis depth.
+EXL3 inherits `PreProcessorConfig` and normalizes its preprocessor/smoothing state, but implements a separate post-init instead of calling the base hook. It validates integer-valued targets, family/format, fallback, dynamic bits/head_bits, output scales, codebook, tensor/calibration metadata, adapter, offload, placement, GC, MoE and P2P. It forces whole-row/symmetric/no-desc-act settings. **It does not perform all base normalizations**, notably telemetry/MSE/activation/calibration_data_device; retain typed defaults and do not assume all base-field dictionaries behave identically for EXL3. `bits` and `head_bits` accept only finite integer values in [1, 8], stored in memory as floats but exported as integers; `runtime_bits` is the corresponding integer. Fractional values and booleans raise rather than silently flooring the requested trellis depth.
+
+EXL3 export strips execution-only offload paths, placement/worker policies and lifecycle metadata while preserving method/calibration provenance. Advanced durable capture, projection checkpoints, authenticated remote execution and exact-rational adjacent-tier plans are separate opt-in contracts described in [EXL3](EXL3#durable-capture-recovery-and-projection-checkpoints); they do not change the integer-per-matrix `bits` contract.
 
 ## GGUFConfig and structured bits
 
