@@ -268,7 +268,7 @@ When factorization fails, the quantizer checks the configured coverage threshold
 | Submodule finalization | Creates the actual QQQ quantized module, packs replay weights and scales, replaces the original layer and releases its full-precision weight |
 | Finalization | Marks the model quantized and sets `METHOD.QQQ`; `FORMAT.QQQ` comes from the config. Then performs shared cleanup |
 
-The processor configures its `Quantizer` using the processor-wide bits, symmetry, MSE norm, and group size even though a task config is cloned for inherited dynamic handling. Do not assume arbitrary mixed per-layer quantization recipes are equivalent to a globally configured QQQ run. In particular, unsupported bit widths or group sizes are not made valid by placing them inside `dynamic`.
+The processor configures its `Quantizer` from the module's cloned, dynamically resolved config: bits, symmetry, MSE norm, and group size agree with the task's solve and packing layout. A per-module `group_size=-1` therefore uses whole-row quantization instead of retaining the global grouped quantizer. This does not relax QQQ's 4-bit, symmetric, `-1`/`128` group-size contract or make unsupported values valid inside `dynamic`.
 
 See [Looper Processors](Looper-Processors) for processor ordering, replay, and adapter interactions.
 
@@ -408,7 +408,7 @@ See [MLX on Apple Silicon](MLX-Apple-Silicon) for installation, model conversion
 
 ## Source files
 
-The behavior above follows the implementation at [2b5e28eb](https://github.com/ModelCloud/GPTQModel/commit/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325). Relevant paths in the repository:
+The behavior above follows the implementation at [c9704b72](https://github.com/ModelCloud/GPTQModel/commit/c9704b72c86be13ad1a8a7fd124110bc38074128). Relevant paths in the repository:
 
 | Path | Responsibility |
 | --- | --- |

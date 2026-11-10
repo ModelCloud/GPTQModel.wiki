@@ -31,7 +31,7 @@ A quantized checkpoint is a **tensor layout plus a configuration contract**, not
 
 Here, **checkpoint** means a saved model artifact for loading or distribution. `model.save()` does not create the interrupted-quantization resume state managed by `CheckpointConfig`; see [Quantization Lifecycle](Quantization-Lifecycle) for that separate contract.
 
-This page describes revision [`eccc116a`](https://github.com/ModelCloud/GPTQModel/tree/eccc116ab4189e25d65a8e5619a7e4b5bf8a614b). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
+This page describes revision [`c9704b72`](https://github.com/ModelCloud/GPTQModel/tree/c9704b72c86be13ad1a8a7fd124110bc38074128). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -221,7 +221,7 @@ For lossless 12-bit BF16 storage rather than a 4-bit codebook, see [NF12](NF12).
 
 ### GGUF-family SafeTensors and native GGUF
 
-GPT-QModel's GGUF linear stores subtype-specific block bytes as **uint8 qweight `[N, bytes_per_row]`**, padding K to the encoding's block size. Each block embeds its own scales, signs/high bits/codebook information according to the GGUF subtype; this is not a separate GPTQ qzeros/scales representation. Bits and public format reconstruct the combined GGUFBits alias. Optional bias is dense FP16.
+GPT-QModel's GGUF linear stores subtype-specific block bytes as **uint8 qweight `[N, bytes_per_row]`**, padding K to the encoding's block size. Each block embeds its own scales, signs/high bits/codebook information according to the GGUF subtype; this is not a separate GPTQ qzeros/scales representation. Bits and public format reconstruct the combined GGUFBits alias. Optional dense bias retains its source dtype during packing; load slots start in FP32, and the shared loader preserves FP32 bias for FP16/BF16 model loads. See [GGUF arithmetic](GGUF#torch-execution).
 
 Native `.gguf` input has GGUF architecture/tensor metadata instead. The loader detects a direct file or a directory/repository containing exactly one GGUF and no dense weight files, then dispatches an architecture/subtype-appropriate path. The utility `normalize_model_id_or_path_for_hf_gguf()` forwards an **internal** gguf_file kwarg to Transformers; GPT-QModel's public APIs reject caller-supplied `gguf_file` and ask for the artifact as model_id_or_path. Multiple GGUF variants in one directory are not auto-selected.
 

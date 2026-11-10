@@ -30,7 +30,7 @@ GPT-QModel supports GGUF in two related but distinct forms:
 
 These are not interchangeable file formats. `FORMAT.GGUF` identifies the quantization family; it does not mean that `model.save(...)` writes a standalone llama.cpp model file. GGUF block compatibility, model-file compatibility, architecture support, and execution-kernel support are separate checks.
 
-This page describes the implementation at [source revision 2b5e28eb](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325). Package requirements and format coverage can change; use the source for your installed revision when diagnosing differences.
+This page describes the implementation at [source revision c9704b72](https://github.com/ModelCloud/GPTQModel/tree/c9704b72c86be13ad1a8a7fd124110bc38074128). Package requirements and format coverage can change; use the source for your installed revision when diagnosing differences.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -298,7 +298,7 @@ These are model-file loader restrictions, separate from a class's generic bit-wi
 
 ### Prism/Bonsai
 
-The repository's [Prism/Bonsai guide](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/docs/prism-bonsai-gguf.md) documents inference-only support:
+The repository's [Prism/Bonsai guide](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/docs/prism-bonsai-gguf.md) documents inference-only support:
 
 ```python
 from gptqmodel import GPTQModel
@@ -413,7 +413,9 @@ These declarations describe kernel validation contracts, not a general promise t
 
 Fused Torch GGUF accumulation and its bias epilogue use FP32 before the final activation-dtype cast. CPU fused paths reconstruct chunks in FP32. Both chunked execution and the dense fallback reconstruct weights in FP32 for **all BF16 qtypes**, not only K-quants, to avoid premature weight rounding before cancellation.
 
-For FP16 activations, `Q2_0`, `Q4_0`, `Q8_0`, `Q8_K`, `Q4_K`, `Q5_K`, and `Q6_K` use packed scale/code bounds to decide when reconstruction must widen; other non-sign-only formats reconstruct in FP32 conservatively. Sign-only formats retain their ordinary FP16 route. Wide fallback keeps activation conversion, matmul, and bias inside the FP32 computation before restoring the input dtype. Q6_K combines integer code/scale factors before floating scaling to preserve zero codes and avoid intermediate range loss. These changes protect intermediate arithmetic, not outputs whose true values exceed the requested dtype's range. See the [dense fallback precision guide](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/docs/gguf-dense-fallback-precision.md).
+Bias retains its source dtype at packing; empty load slots start in FP32. The shared model loader keeps GGUF bias in FP32 for FP16/BF16 checkpoint loads, including restoration after Accelerate's BF16 conversion. CPU dense fallback with FP16/BF16 input and bias reconstructs and multiplies in FP32, disabling CPU autocast for the dot product so BF16 rounding cannot happen before a cancelling bias. Bias is added before the single output cast.
+
+For FP16 activations, `Q2_0`, `Q4_0`, `Q8_0`, `Q8_K`, `Q4_K`, `Q5_K`, and `Q6_K` use packed scale/code bounds to decide when reconstruction must widen; other non-sign-only formats reconstruct in FP32 conservatively. Sign-only formats retain their ordinary FP16 route. Wide fallback keeps activation conversion, matmul, and bias inside the FP32 computation before restoring the input dtype. Q6_K combines integer code/scale factors before floating scaling to preserve zero codes and avoid intermediate range loss. These changes protect intermediate arithmetic, not outputs whose true values exceed the requested dtype's range. See the [dense fallback precision guide](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/docs/gguf-dense-fallback-precision.md).
 
 The K-scale overflow cache follows the packed `qweight` identity/version rather than a temporary blocks view and supports inference-created tensors without a version counter. Ordinary in-place updates or replacement invalidate its answers. After manually mutating an inference-mode tensor in place, call `clear_weight_cache()`. Fused inference is bypassed when gradients are enabled and the activation requires a gradient, even in evaluation mode; the differentiable dequantize/matmul path remains operation-local.
 
@@ -433,6 +435,8 @@ The CUDA ggml backend rejects **`Q8_1`, `Q8_K`, `TQ1_0`, and `TQ2_0`** at layer 
 
 Bridge initialization is locked; CPU execution also locks shared mutable ggml graph scratch. CUDA plans retain packed weights and execution buffers, are keyed by device/rows/dtype/weight pointer, and are closed by `clear_weight_cache()`. CUDA BF16 input is converted to FP16 for the ggml operand. These graph mechanics do not remove the need to validate arithmetic on the target build.
 
+Both C++ wrappers finish bias before rounding to the caller dtype. FP32 ggml output receives bias directly; if ggml already returned FP16/BF16 and bias is present, the wrapper recomputes that biased case using temporary FP32-decoded weights and a wide matmul with autocast disabled, then casts once. That corrective branch is no longer the native activation-Q8 dot arithmetic described above and can cost an extra computation. CPU benchmarking compares the complete bias epilogue against Torch with bias included; the Torch fallback receives bias inside its own epilogue. Unbiased native execution remains unchanged. See the [C++ bias epilogue](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/docs/gguf-cpp-bias-epilogue.md).
+
 ### Triton
 
 Triton fuses packed code decoding with matmul for the explicitly supported types and uses FP32 accumulators. Activation handling depends on the input dtype and whether bias is present:
@@ -443,7 +447,7 @@ Triton fuses packed code decoding with matmul for the explicitly supported types
 | BF16 or FP32, no bias | Normalize each activation row before FP16 staging, using a power-of-two scale for oversized rows and lifting tiny nonzero rows out of the FP16 underflow range. Store the dot output in FP32, restore the row scale in FP32, then cast to the original input dtype. |
 | BF16 or FP32, with bias | Keep activations in FP32 and use IEEE FP32 dots; K-quant scale/minimum metadata also stays FP32 through weight reconstruction. Add bias before restoring the input dtype, avoiding a narrow weight reconstruction before a cancelling bias. |
 
-Row scaling protects against converting a whole finite row to infinities or zeros; it does not make the unbiased FP16-staged route an exact FP32 GEMM. No route can represent a final result outside the requested output dtype. Empty activation batches and direct zero-row/zero-output-width launch helpers return correctly shaped empty outputs without launching a kernel. See the [activation-range guide](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/docs/gguf-triton-activation-range.md) for the two wide-input paths and recorded device checks.
+Row scaling protects against converting a whole finite row to infinities or zeros; it does not make the unbiased FP16-staged route an exact FP32 GEMM. No route can represent a final result outside the requested output dtype. Empty activation batches and direct zero-row/zero-output-width launch helpers return correctly shaped empty outputs without launching a kernel. See the [activation-range guide](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/docs/gguf-triton-activation-range.md) for the two wide-input paths and recorded device checks.
 
 Caches hold packed planes and scale/minimum metadata, not a dense floating matrix. They refresh on ordinary `qweight` mutation, replacement, checkpoint load, or device/dtype application; call `clear_weight_cache()` after unversioned inference-tensor mutation. `Q1_0` has shape/capability-specific launch choices for CUDA capabilities `(8, 0)` and `(8, 9)`, including packed-word and K=2048 decode specializations. `Q4_K`/`Q5_K`/`Q6_K` also have fixed SM 8.9 launches for selected decode and mid/prefill row bands; nonmatching shapes retain the autotuned path. On ROCm, CUDA capability probing returns `None`, so none of the SM80/SM89 choices apply. The ROCm class is eligible for AUTO at priority 45 (Torch is 15), subject to normal qtype/dtype/availability checks; `BACKEND.GGUF_TORCH` remains an explicit alternative. These specializations are not a claim that every GPU or shape has the same performance.
 
@@ -502,22 +506,22 @@ Paths below are relative to the repository and link to the documented revision.
 
 | Source | Responsibility |
 |---|---|
-| [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/quantization/config.py) | Enums, aliases, `GGUFBits`, config normalization and serialization |
-| [gptqmodel/utils/backend.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/backend.py) | Backend and profile enums |
-| [gptqmodel/utils/internal_gguf.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/internal_gguf.py) | Internal reader, types, dequantization, native checkpoint inspection |
-| [gptqmodel/utils/mlx_gguf_packing.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/mlx_gguf_packing.py) | Exact MLX packed transcodes |
-| [gptqmodel/quantization/mlx_gguf.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/quantization/mlx_gguf.py) | Metal GGUF packers |
-| [gptqmodel/nn_modules/qlinear/gguf.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/qlinear/gguf.py) | Layout registry, pack/dequantize logic, Torch linear |
-| [gptqmodel/nn_modules/qlinear/gguf_cpp.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/qlinear/gguf_cpp.py) | Native ggml SIMD/dequantization and CPU/CUDA graph execution |
-| [gptqmodel/nn_modules/qlinear/gguf_triton.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/qlinear/gguf_triton.py) | Fused Triton inference |
-| [gptqmodel/nn_modules/qlinear/mlx_gguf.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/qlinear/mlx_gguf.py) | MLX runtime wrappers and packed Q6_K kernel |
-| [gptqmodel/nn_modules/qlinear/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/qlinear/mlx.py) | MLX source-layout capability validation |
-| [gptqmodel/utils/hf.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/utils/hf.py) | Artifact discovery, public argument handling, Transformers compatibility |
-| [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/models/loader.py) | Native packed import, profiles, tensor mapping |
-| [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/models/auto.py) | Public load/export entry points |
-| [gptqmodel/nn_modules/qlinear/torch.py](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/gptqmodel/nn_modules/qlinear/torch.py) | Generic HF export dequantizer's TorchLinear restriction |
-| [docs/prism-bonsai-gguf.md](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/docs/prism-bonsai-gguf.md) | Prism inference and Q1_0 compatibility |
-| [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/pyproject.toml), [requirements.txt](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/requirements.txt) | Optional extras and dependency floors |
+| [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/quantization/config.py) | Enums, aliases, `GGUFBits`, config normalization and serialization |
+| [gptqmodel/utils/backend.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/utils/backend.py) | Backend and profile enums |
+| [gptqmodel/utils/internal_gguf.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/utils/internal_gguf.py) | Internal reader, types, dequantization, native checkpoint inspection |
+| [gptqmodel/utils/mlx_gguf_packing.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/utils/mlx_gguf_packing.py) | Exact MLX packed transcodes |
+| [gptqmodel/quantization/mlx_gguf.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/quantization/mlx_gguf.py) | Metal GGUF packers |
+| [gptqmodel/nn_modules/qlinear/gguf.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/nn_modules/qlinear/gguf.py) | Layout registry, pack/dequantize logic, Torch linear |
+| [gptqmodel/nn_modules/qlinear/gguf_cpp.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/nn_modules/qlinear/gguf_cpp.py) | Native ggml SIMD/dequantization and CPU/CUDA graph execution |
+| [gptqmodel/nn_modules/qlinear/gguf_triton.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/nn_modules/qlinear/gguf_triton.py) | Fused Triton inference |
+| [gptqmodel/nn_modules/qlinear/mlx_gguf.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/nn_modules/qlinear/mlx_gguf.py) | MLX runtime wrappers and packed Q6_K kernel |
+| [gptqmodel/nn_modules/qlinear/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/nn_modules/qlinear/mlx.py) | MLX source-layout capability validation |
+| [gptqmodel/utils/hf.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/utils/hf.py) | Artifact discovery, public argument handling, Transformers compatibility |
+| [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/models/loader.py) | Native packed import, profiles, tensor mapping |
+| [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/models/auto.py) | Public load/export entry points |
+| [gptqmodel/nn_modules/qlinear/torch.py](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/gptqmodel/nn_modules/qlinear/torch.py) | Generic HF export dequantizer's TorchLinear restriction |
+| [docs/prism-bonsai-gguf.md](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/docs/prism-bonsai-gguf.md) | Prism inference and Q1_0 compatibility |
+| [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/pyproject.toml), [requirements.txt](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/requirements.txt) | Optional extras and dependency floors |
 
 ## See also
 

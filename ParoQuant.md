@@ -28,7 +28,7 @@ ParoQuant quantizes linear weights in a learned, pairwise-rotated coordinate sys
 
 The method is `METHOD.PARO` (`"paroquant"`); its checkpoint format is `FORMAT.PAROQUANT` (`"paroquant"`). It is not an ordinary AWQ checkpoint, even though its integer weights use AWQ packing: the rotations and channel scales are part of the model and must be loaded with the weights.
 
-This reference describes the implementation at source revision [`2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325`](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325). Backend support and optimization controls below refer to that revision.
+This reference describes the implementation at source revision [`c9704b72c86be13ad1a8a7fd124110bc38074128`](https://github.com/ModelCloud/GPTQModel/tree/c9704b72c86be13ad1a8a7fd124110bc38074128). Backend support and optimization controls below refer to that revision.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -329,9 +329,11 @@ Identity state has zero angles and unit channel scales. A loader that only knows
 | `BACKEND.PAROQUANT_TRITON` / `ParoQuantTritonLinear` | CUDA and ROCm device types; Linux/Windows; Triton `>=2.0.0`, or `>=3.4.0` with GIL disabled; inherits four-bit/symmetry/dtype/adapter declarations | Autotunes decode-fused, prefill-fused, and temporary-dequantize-plus-matmul plans. Low-level GEMM helpers accept groups `32, 64, 128` or full width; group `16` is inherited at class level but not supported by those helpers. The kernels use only portable Triton ops, which is what the ROCm declaration is based on; AUTO still never picks it (`SUPPORTS_FORMATS[FORMAT.PAROQUANT] = 0`), so select it explicitly. |
 | `BACKEND.MLX` / `MlxParoLinear` | MLX/Metal implementation for Apple Silicon | MLX quantized matmul after staged or fused Metal rotation; returns the activation dtype. See [MLX on Apple Silicon](MLX-Apple-Silicon) for loader requirements. |
 
-The Triton GEMM has separate measured Ada (RTX 4090 / SM 8.9) and RDNA4 launch tables, with decode/medium/prefill row bands. Unregistered families keep the existing fallback launch policy. This changes inference scheduling, not the saved rotation/weight layout or AUTO priority; select `BACKEND.PAROQUANT_TRITON` explicitly. See the source-pinned [hardware tuning contract](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/docs/hw-tuning-parity.md).
+The Triton GEMM has separate measured Ada (RTX 4090 / SM 8.9) and RDNA4 launch tables, with decode/medium/prefill row bands. Unregistered families keep the existing fallback launch policy. This changes inference scheduling, not the saved rotation/weight layout or AUTO priority; select `BACKEND.PAROQUANT_TRITON` explicitly. See the source-pinned [hardware tuning contract](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/docs/hw-tuning-parity.md).
 
 `ParoLinear.forward` flattens leading activation dimensions, rotates inputs, evaluates the quantized projection, applies an optional adapter to the **original unrotated input**, and restores the output shape. Dense dequantization is temporary; it is not a persistent dense-weight cache.
+
+`ParoLinear.clear_weight_cache()` clears packed-weight and rotation-derived state and recomputes whether `theta`/`channel_scales` describe an identity rotation. After manually editing unversioned inference-mode rotation tensors, call it before forwarding so an old identity shortcut cannot skip the new rotation. Meta/offloaded rotation buffers disable the shortcut until a materialized load or move clears the cache again. State loading and device/dtype moves use the same invalidation path.
 
 Triton decode/prefill kernels add bias in their FP32 accumulator before the final output conversion; dense execution uses the shared wide matmul/bias helper. If rotated inputs or bias require gradients, plan selection and execution force the differentiable dense route, preserving input/rotation and bias gradients rather than choosing an inference-only fused kernel. See [numeric epilogues and input gradients](Inference-Backends#numeric-epilogues-and-input-gradients).
 
@@ -400,6 +402,8 @@ The MLX optimizer is available only on Darwin/arm64 with `mlx.core` importable. 
 
 The MLX runtime uses fused rotations for BF16 or multiple stages when the group is at most `128`; eligible single-stage FP16 execution may use the staged kernel.
 
+The MLX export packer forms `8 * scale` and the affine code expression in FP32 before ties-to-even rounding, matching the Torch AWQ packer. This avoids both FP16 zero-offset overflow and low-precision division moving threshold-neighbor values onto the wrong integer code. Stored scale dtypes and the packed four-bit layout are unchanged; finite positive stored scales and legal code ranges are still required. See [MLX packing contracts](MLX-Apple-Silicon#native-paroquant-path).
+
 ## Benchmark and development utilities
 
 `gptqmodel/utils/paroquant_benchmark.py` provides dense baselines, prefix-layer/single-module/selected-module dynamic masks, quantize-save-reload evaluation, module/region timing tables, and CUDA-versus-Triton-versus-dense kernel comparisons. Kernel measurements capture real module inputs and report maximum/mean absolute differences as well as latency. Evaluation helpers are imported from `tests/eval.py`, so this is checkout tooling, not a self-contained installed-package benchmark.
@@ -425,7 +429,7 @@ Its default model/calibration locations are local `/monster/data/model/...` path
 
 ## Source files
 
-Paths below are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325):
+Paths below are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/c9704b72c86be13ad1a8a7fd124110bc38074128):
 
 - `gptqmodel/quantization/config.py` — configuration, method/format values, metadata.
 - `gptqmodel/quantization/paroquant/optimization.py` — optimization, STE, pairing, result contract.

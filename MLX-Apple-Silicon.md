@@ -28,7 +28,7 @@
 
 ## Overview
 
-The contracts below describe [source revision 08efb7c7](https://github.com/ModelCloud/GPTQModel/tree/08efb7c772bef28bb06482076cb1141ab1089881); installed MLX-LM behavior and supported architectures can also vary by dependency version.
+The contracts below describe [source revision c9704b72](https://github.com/ModelCloud/GPTQModel/tree/c9704b72c86be13ad1a8a7fd124110bc38074128); installed MLX-LM behavior and supported architectures can also vary by dependency version.
 
 GPT-QModel's MLX support has three separate entry points:
 
@@ -335,7 +335,7 @@ def paroquant_pack_weight_mlx(weight, scales, *, group_size: int):
 | --- | --- |
 | `mlx_paroquant_rotation.py` | Weight rank >=2, FP16/BF16/FP32; grouped Givens rotations; group `16,32,64,128` dividing input width. Integer `pairs` is `[rotations,input_features]`, each group a complete permutation of local channel indices; `theta` is `[rotations,input_features/2]`. Optional positive finite channel scales multiply before forward rotation and divide after inverse rotation. Output always FP32. |
 | `mlx_paroquant_quant.py` | Rank-2 weight; bits `2..8`; positive even group dividing width, or `-1` for full row. FP32 scales/optional asymmetric zero parameters shaped `[out,groups]` or `[out*groups,1]`. Symmetric mode forbids zero parameters; asymmetric requires them. Scales clamp to `[1e-5,1e5]`; ties-to-even; output preserves input weight dtype. |
-| `mlx_paroquant.py` | Packs **symmetric four-bit exported transformed weights** into ParoQuant's AWQ-compatible qweight/qzeros/scales. Output width divisible by 32. Groups `16,32,64,128` or full input width, even and dividing width. Weight/scales share FP16/BF16/FP32 dtype. FP32 scales are stored as FP16, matching the Torch AWQ pack contract. Finite positive stored scales and codes in `[0,15]` are required. |
+| `mlx_paroquant.py` | Packs **symmetric four-bit exported transformed weights** into ParoQuant's AWQ-compatible qweight/qzeros/scales. Output width divisible by 32. Groups `16,32,64,128` or full input width, even and dividing width. Weight/scales share FP16/BF16/FP32 dtype. Forms the scaled zero offset and affine code expression in FP32 before ties-to-even rounding, matching Torch AWQ even near rounding thresholds or FP16 offset overflow. FP32 scales are still stored as FP16. Finite positive stored scales and codes in `[0,15]` are required. |
 | `mlx_paroquant_optimize.py` | MLX-autodiff module reconstruction with rotation stage, then weight/quantizer fine-tuning, smooth-L1 loss, STE round/clamp, validation-best snapshots and cosine learning-rate decay to 1/20 of base LR. Supports `adamw`, `adam`, `sgd`; snapshot dtypes `fp16`,`bf16`,`fp32`. |
 
 The optimizer has no defaults for its optimization controls. `bias` is a required positional argument but may be `None`:

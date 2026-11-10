@@ -40,7 +40,7 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325`](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
+This page describes the implementation at [source revision `c9704b72c86be13ad1a8a7fd124110bc38074128`](https://github.com/ModelCloud/GPTQModel/tree/c9704b72c86be13ad1a8a7fd124110bc38074128). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -172,9 +172,9 @@ model.save_quantized("/path/to/mixed-awq")
 model = GPTQModel.load("/path/to/mixed-awq", backend=BACKEND.AWQ_TORCH)
 ```
 
-Use representative `calibration` as in the preceding example. Scale search evaluates each member of a shared scaling group at its own width; clipping, pseudo-quantization, optional local refinement, and packing also resolve that module's effective `bits`. A rule without a width keeps the global width, and negative rules still exclude modules. This does not make `group_size` or `sym` arbitrary per-module AWQ search overrides.
+Use representative `calibration` as in the preceding example. Scale search evaluates each member of a shared scaling group at its own width and `group_size`; normalized weight statistics, clipping, pseudo-quantization, optional local refinement, padding metadata trimming, and packing resolve the same module-specific group size. A rule without either setting keeps that global default, and negative rules still exclude modules. This does not make `sym` an arbitrary per-module AWQ search override or remove divisibility/backend restrictions.
 
-Non-4-bit GEMM modules route to `AwqTorchLinear` during packing. The native CUDA GEMM/GEMV kernels only unpack INT4; the portable class implements 2–8-bit layouts, but the public config contract is narrower (2/3/4/8). Local `gsq` and staged `gsq_training` retain their separate 4-bit validation constraints. For budget-selected widths, see [format-aware RCO allocation](GSQ#format-aware-allocation-for-awq-exl3-and-gguf).
+GEMM modules with non-4-bit widths or group sizes outside `AwqGEMMLinear.SUPPORTS_GROUP_SIZE` route to `AwqTorchLinear` during packing. The native CUDA GEMM/GEMV kernels only unpack INT4; the portable class implements 2–8-bit layouts, but the public config contract is narrower (2/3/4/8). Local `gsq` and staged `gsq_training` retain their separate 4-bit validation constraints. For budget-selected widths, see [format-aware RCO allocation](GSQ#format-aware-allocation-for-awq-exl3-and-gguf).
 
 ### Load a checkpoint and generate
 
@@ -417,7 +417,7 @@ ExecutionConfig(
 | Pack | `submodule_finalize()` calls `pack_module()`, which resolves the selected kernel, creates the quantized module, packs its weights/scales/zeros, and removes temporary state. |
 | Finalize | `finalize()` marks the model quantized and sets the method to `METHOD.AWQ`. |
 
-`AWQProcessor` selects `AwqTorchLinear` for non-4-bit GEMM modules before consulting the model's selected `qlinear_kernel`. Otherwise it can reuse that kernel; its internal format selector maps GEMM to `AwqGEMMLinear` (or `AwqTorchLinear` on NPU), GEMV to `AwqGEMVLinear`, GEMV_FAST to `AwqGEMVFastLinear`, and LLM_AWQ to `LLMAwqLinear`. The normal public lifecycle chooses a compatible packing backend first, including portable GEMM packing on non-CUDA hosts. The processor's internal fallback selector alone is not the entire public backend-selection policy.
+`AWQProcessor` selects `AwqTorchLinear` for GEMM modules with non-4-bit widths or group sizes outside the native GEMM declaration before consulting the model's selected `qlinear_kernel`. Otherwise it can reuse that kernel; its internal format selector maps GEMM to `AwqGEMMLinear` (or `AwqTorchLinear` on NPU), GEMV to `AwqGEMVLinear`, GEMV_FAST to `AwqGEMVFastLinear`, and LLM_AWQ to `LLMAwqLinear`. The normal public lifecycle chooses a compatible packing backend first, including portable GEMM packing on non-CUDA hosts. The processor's internal fallback selector alone is not the entire public backend-selection policy.
 
 Calibration is established at processor construction. `set_calibration_dataset()` deliberately raises `NotImplementedError`, and `verify_calibration_dataset()` rejects missing calibration. Continuation methods save/restore AWQ loss, sample-count, and batch-size state; this does not make an ordinary inference checkpoint equivalent to a complete resumable quantization checkpoint. See [Looper processors](Looper-Processors) and [Quantization lifecycle](Quantization-Lifecycle).
 
@@ -447,6 +447,8 @@ def _compute_best_scale(
     kwargs: Dict={},
     replay_batch_size: Optional[int] = None,
     prepared_forward: Optional[Tuple[torch.Tensor, Dict]] = None,
+    bits: Optional[int | List[int]] = None,
+    group_sizes: Optional[int | List[int]] = None,
 ):
 ```
 
@@ -458,10 +460,14 @@ def _compute_best_clip(
     n_grid=20,
     max_shrink=0.5,
     n_sample_token=512,
+    bits: Optional[int] = None,
+    group_size: Optional[int] = None,
 ):
 ```
 
 `_compute_loss()` flattens reference and candidate outputs, compares them in chunks, subtracts in the output dtype, casts the differences to FP32, and sums their squares in FP32 with an FP64 running total. It divides by the number of output elements. The chunked replay path uses the same reconstruction objective and avoids assembling one contiguous reference tensor, but retains its complete reference as a list of device-resident chunks. These paths need not have identical floating-point reduction order for different chunk boundaries.
+
+Asymmetric pseudo-quantization includes zero in each group's fitted range, preventing constant positive or negative groups from collapsing to zero. Range selection repairs low-precision overflow, bounds endpoint codes whose reconstruction would overflow, and preserves the source dtype. GEMV_FAST/LLM_AWQ staging additionally checks the scaled zero offset so packed low-precision decode remains finite and zero-valued weights are not shifted by a rounded offset. These are affine fitting/representation fixes, not extra user flags or a guarantee for non-finite source weights.
 
 When a group lacks sufficient calibration coverage, configured fallback decisions can exclude it from normal AWQ scaling/clipping. AWQ's fallback implementation calls `apply_quant(..., scales_list=[])`: direct pseudo-quantization rather than a call to the separate generic RTN processor. Do not assume that `Fallback.smooth` or a generic RTN `SmoothMSE` policy will be applied by this AWQ fallback path. For token-row aggregation, fallback coverage uses raw routed token counts rather than the deliberately bounded retained sample; other aggregation modes use retained rows when available.
 
@@ -737,7 +743,7 @@ The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/c9704b72c86be13ad1a8a7fd124110bc38074128).
 
 | Area | Key paths |
 | --- | --- |
