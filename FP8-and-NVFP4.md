@@ -36,7 +36,7 @@ GPT-QModel has several distinct floating-point quantization paths. They differ i
 
 The W4A paths do **not** save FP8 or FP4 weight checkpoints. They execute native GPTQ INT4 weights through floating tensor-core operands at runtime. Conversely, `FP8Config` is not a switch for the GPTQ W4A activation stream.
 
-This page describes [source revision c9704b72c86be13ad1a8a7fd124110bc38074128](https://github.com/ModelCloud/GPTQModel/tree/c9704b72c86be13ad1a8a7fd124110bc38074128). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
+This page describes [source revision be3852bf9871785f5fb8f01f359105590a5928b2](https://github.com/ModelCloud/GPTQModel/tree/be3852bf9871785f5fb8f01f359105590a5928b2). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -322,7 +322,7 @@ The backend deliberately excludes NPU: the source notes that exposing FP8 dtypes
 
 Persistent buffers are FP8 `weight`, FP32 `weight_scale_inv`, and optional `bias`. `dequantize_weight(*, device=None, dtype=None)` defaults to FP32 and returns the **transposed** contiguous matrix `(in_features, out_features)` for multiplication by flattened inputs.
 
-The model loader preserves inverse scales and FP8/GGUF bias in FP32 when loading with FP16 or BF16 model dtype; the BF16 path restores these buffers from the checkpoint after Accelerate's load. It also restores `TorchFP8Linear.weight` directly in the configured packed FP8 dtype, preserving E5M2 bytes instead of round-tripping them through the model dtype. A missing/mismatched slot, meta destination, or wrong packed source dtype raises rather than silently accepting damaged storage. Module-wide `.to()`, `.half()`, and `.bfloat16()` move FP8 weights, inverse scales, and bias without changing their stored dtypes or bytes. These protections do not change activation dtype. See the [packed-storage lifecycle](https://github.com/ModelCloud/GPTQModel/blob/c9704b72c86be13ad1a8a7fd124110bc38074128/docs/fp8-packed-weight-lifecycle.md).
+The model loader preserves inverse scales and FP8/GGUF bias in FP32 when loading with FP16 or BF16 model dtype; the BF16 path restores these buffers from the checkpoint after Accelerate's load. It also restores `TorchFP8Linear.weight` directly in the configured packed FP8 dtype, preserving E5M2 bytes instead of round-tripping them through the model dtype. A missing/mismatched slot, meta destination, or wrong packed source dtype raises rather than silently accepting damaged storage. Module-wide `.to()`, `.half()`, and `.bfloat16()` move FP8 weights, inverse scales, and bias without changing their stored dtypes or bytes. These protections do not change activation dtype. See the [packed-storage lifecycle](https://github.com/ModelCloud/GPTQModel/blob/be3852bf9871785f5fb8f01f359105590a5928b2/docs/fp8-packed-weight-lifecycle.md).
 
 | Forward route | Eligibility and behavior |
 | --- | --- |
@@ -442,6 +442,8 @@ def __init__(
 `TorchFP4Linear` registers packed `weight`, `weight_scale`, and optional bias. On CPU with CPU weights, it decodes the live E2M1 buffers through `dequantize_f4_e2m1()` for the current `F.linear()` call without retaining a dense weight. On other devices it constructs a TorchAO `NVFP4Tensor` view and calls `F.linear()`. That route requires importable TorchAO NVFP4 support and compatible device/runtime APIs; the source path is `torchao.prototype.mx_formats.nvfp4_tensor`. ROCm does not advertise FP4 at all — the torchao NVFP4 forward has no HIP kernel, so `_advertised_rocm_linear_dtypes()` excludes it and FP4 passthrough checkpoints stay on the decode path on AMD GPUs, CDNA included.
 
 This class is a forward wrapper for already-packed weights, not a generic `FP4Config` quantizer and not the W4A-NVFP4 INT4-weight backend. It explicitly declares CPU and NVIDIA CUDA only; the TorchAO NVFP4 route is not validated for ROCm. BitsAndBytes' `fp4` format is another distinct representation; see [BitsAndBytes](BitsAndBytes).
+
+The wrapper preserves the stored bias rather than blindly casting it to FP16/BF16. If a wider or incomparable bias cannot narrow exactly to the activation dtype, both CPU and NVIDIA execution use a call-local decode and an FP32 reduction/bias epilogue with autocast disabled, then cast the final result once. This also bypasses the TorchAO wrapper for that call. An exactly representable bias can retain the normal narrow/native path; the check reads current values on each call rather than caching an answer. During compilation or CUDA graph capture it conservatively selects the wide route instead of synchronizing for the value check. Packed weights remain unchanged and no dense weight cache is retained. See [low-precision bias epilogues](https://github.com/ModelCloud/GPTQModel/blob/be3852bf9871785f5fb8f01f359105590a5928b2/docs/low-precision-bias-epilogue.md).
 
 ### ModelOpt activation metadata limitation
 

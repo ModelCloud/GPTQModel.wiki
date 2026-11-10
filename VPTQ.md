@@ -453,9 +453,11 @@ Let `G` be resolved main group count, `S` resolved group size, `N` output width,
 | `weight_scale`, `weight_bias` | `(in_features,)` for `norm_dim=0`, `(out_features,)` for `norm_dim=1` | Floating normalization metadata when enabled |
 | `perm` | `(in_features,)` | Persistent `torch.int32` permutation when enabled |
 | `inverse_perm` | `(in_features,)` | Non-persistent `torch.int32`, rebuilt from `perm` |
-| `bias` | `(out_features,)` when present | Floating linear bias |
+| `bias` | `(out_features,)` when present | FP32 linear bias, independent of codebook dtype |
 
 Padding of output vectors and the last input group is removed during dequantization. Outlier indices use int32 to avoid wrapping codebook entries above the signed-int16 range. Codebooks and normalization metadata are stored in the module's codebook dtype, not universally FP32.
+
+Bias buffers are allocated in FP32. The model loader keeps them in FP32 when loading with FP16 or BF16 model dtype, restoring BF16-load buffers from the checkpoint after Accelerate's assignment. `load_quant_result(..., bias=...)` rejects values that cannot be represented exactly by the FP32 destination, rather than silently narrowing them. Reloading a quantization result also clears derived runtime state.
 
 `VPTQLinear.pack()` requires a quantization result; it does not learn centroids merely from the dense `linear` argument:
 
@@ -504,10 +506,12 @@ The dispatch counts **flattened activation rows**, so `[batch, sequence, hidden]
 | Zero rows | Empty-output fast path |
 | Non-CUDA activations | Runtime error recommending `VPTQ_TORCH` |
 | Activations and main VPTQ buffers on different CUDA devices | Runtime error |
-| At most 4 rows and activation dtype equals centroid dtype | Fused `vptq_linear` native kernel; input is made contiguous |
-| More than 4 rows, or activation/codebook dtype mismatch | Native `vptq_dequantize`, convert reconstructed weight to input dtype, then `F.linear`/CUDA GEMM |
+| At most 4 rows, activation dtype equals centroid dtype, and no bias requiring a wide epilogue | Fused `vptq_linear` native kernel; input is made contiguous |
+| More than 4 rows, activation/codebook dtype mismatch, or bias requiring a wide epilogue | Native `vptq_dequantize`, convert reconstructed weight to input dtype, then the shared matmul/bias epilogue |
 
 The four-row threshold is `_VPTQ_CUDA_FUSED_MAX_ROWS = 4`; it applies across vector lengths and outlier configurations in the Python dispatcher, not just the vector-length-4 optimized native case. A dtype mismatch selects the reconstruction route instead of the fused route. Optional bias and adapter application are preserved.
+
+Both Torch and CUDA wrappers narrow stored FP32 bias to FP16/BF16 only when all current values survive exactly. Otherwise the bias is added to an FP32 reduction before a single output cast, with autocast disabled; the CUDA wrapper bypasses its fused small-row route for that call. Exactly representable bias can still use the fused kernel, whose accumulation adds bias before output rounding. The value check is not cached, so in-place bias edits are respected. Compilation or CUDA graph capture conservatively chooses the wide route instead of performing the synchronizing exactness check. These precision rules do not change codebook storage or activation/output dtype. See [low-precision bias epilogues](https://github.com/ModelCloud/GPTQModel/blob/be3852bf9871785f5fb8f01f359105590a5928b2/docs/low-precision-bias-epilogue.md).
 
 The fused route reads packed indices/codebooks without first materializing a persistent full weight. The larger-row route temporarily reconstructs a dense weight once for that forward so GEMM can reuse it across rows. It does **not** cache the dense result between calls. Do not describe the backend as fused for every batch size or as uniformly avoiding temporary dense allocations.
 
@@ -635,7 +639,7 @@ The script reports synchronized GPU-event timing and wall-clock latency, includi
 
 ## Source files
 
-The behavior above follows the implementation at [24d1b770](https://github.com/ModelCloud/GPTQModel/commit/24d1b77009ab8b70ec73da6dc563c800d2f4305c). Key source paths:
+The behavior above follows the implementation at [be3852bf](https://github.com/ModelCloud/GPTQModel/commit/be3852bf9871785f5fb8f01f359105590a5928b2). Key source paths:
 
 | Path | Responsibility |
 | --- | --- |
