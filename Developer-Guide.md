@@ -16,6 +16,7 @@
 - [Add an inference backend](#add-an-inference-backend)
 - [Add a model definition](#add-a-model-definition)
 - [Running tests](#running-tests)
+- [Measuring performance changes](#measuring-performance-changes)
 - [Formatting and lint](#formatting-and-lint)
 - [GitHub Actions and release infrastructure](#github-actions-and-release-infrastructure)
 - [Pitfalls and review checklist](#pitfalls-and-review-checklist)
@@ -30,7 +31,7 @@
 
 GPT-QModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
 
-This guide describes the source tree at revision [`de7db05cc`](https://github.com/ModelCloud/GPTQModel/tree/de7db05cc7219371b401d3205065ac63e41e9478), whose `gptqmodel/version.py` declares `7.10.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
+This guide describes the source tree at revision [`128367187`](https://github.com/ModelCloud/GPTQModel/tree/1283671879b0c9db5c033b991ab1d0086b6779e4), whose `gptqmodel/version.py` declares `7.10.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
 
 Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors](Looper-Processors), [QuantizeConfig Reference](QuantizeConfig-Reference), and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). This page explains how to extend those systems and what must be validated before a change is ready.
 
@@ -509,6 +510,18 @@ Marker filtering is not CI file allocation. The CI planner separately recognizes
 
 Use the current test harness rather than inventing a new isolated model-download convention. Check the test's own constants/settings before launching a large integration run. Distinguish missing fixtures, unavailable dependencies, unsupported hardware, collection failures, and numerical regressions in reports.
 
+## Measuring performance changes
+
+The source-checkout helper `scripts/bench_ab.py` compares baseline and candidate callables in one process, alternating their order each round. It reports median timing, relative interquartile spread, and a noise floor of at least 3%. A speedup or slowdown counts as an `effect` only when its multiplicative change exceeds that floor; otherwise the result is `within noise`. At least four rounds are required.
+
+Calibrate identical work on the target machine before interpreting a comparison:
+
+```bash
+python scripts/bench_ab.py --self-check
+```
+
+For custom workloads, import `ab` and `format_result` from `scripts.bench_ab` and supply the two callables. The default synchronizer targets PyTorch's current CUDA device; for another device pass both `warm_gpu_device` and a matching `sync` callable. For CPU timing on a GPU host, pass `sync=lambda: None` and `warm_gpu_seconds=0`. Record the exact workload, round medians/spread, self-control noise, and whether the result measures a kernel or a model forward. See the [benchmark methodology](https://github.com/ModelCloud/GPTQModel/blob/1283671879b0c9db5c033b991ab1d0086b6779e4/docs/benchmark-methodology.md) and [helper source](https://github.com/ModelCloud/GPTQModel/blob/1283671879b0c9db5c033b991ab1d0086b6779e4/scripts/bench_ab.py) for the protocol and parameters.
+
 ## Formatting and lint
 
 | Setting | Checked-in value |
@@ -592,7 +605,7 @@ Before publishing, check Markdown links and anchors, SVG XML and text bounds, ex
 
 ## Source files
 
-- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/AGENTS.md)
+- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/1283671879b0c9db5c033b991ab1d0086b6779e4/AGENTS.md)
 - `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`
 - `.agents/skills/gptqmodel-tokenizer-normalization/SKILL.md`
 - `gptqmodel/__init__.py`, `gptqmodel/version.py`, `gptqmodel/extension.py`
