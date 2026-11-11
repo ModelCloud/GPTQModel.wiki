@@ -31,7 +31,7 @@ A quantized checkpoint is a **tensor layout plus a configuration contract**, not
 
 Here, **checkpoint** means a saved model artifact for loading or distribution. `model.save()` does not create the interrupted-quantization resume state managed by `CheckpointConfig`; see [Quantization Lifecycle](Quantization-Lifecycle) for that separate contract.
 
-This page describes revision [`c9704b72`](https://github.com/ModelCloud/GPTQModel/tree/c9704b72c86be13ad1a8a7fd124110bc38074128). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
+This page describes revision [`c434a93bf`](https://github.com/ModelCloud/GPTQModel/tree/c434a93bfd63aea5d4ff547f7e945c68c4447dfa). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -534,6 +534,10 @@ def save_quantized(
 | Tokenizer/processor/remote code | Saved/copied when available/allowed; processor follows tokenizer so multimodal templates are not overwritten. |
 
 The streaming safetensors writer recognizes `torch.float8_e8m0fnu` as the one-byte header dtype **`F8_E8M0`** when the installed Torch exposes it. Existing E8M0 scale tensors can therefore be written without an unsupported-dtype error, preserving their raw bytes. The streaming and reference-offload dtype maps also support `float8_e4m3fnuz` → `F8_E4M3FNUZ` and `float8_e5m2fnuz` → `F8_E5M2FNUZ` when available in Torch, with exact payload-byte preservation. Reader support is still required; this does not enable quantizing dense FP8 weights into E8M0, which the FP8 quantizer continues to reject. Safetensors identifiers are not guessed from Torch names (`float8_e4m3fn` maps to `F8_E4M3`, for example). The mapping lives in `gptqmodel/utils/model.py::_DTYPE_SAFE_MAP`.
+
+CPU GPTQ/AWQ fused, ATen, and AVX512 INT4 kernels can replace `qweight`, `qzeros`, and `scales` with native int4pack operands during inference or projection fusion. `get_state_dict_for_save()` restores every module carrying a `_fused_train_state` snapshot before collecting tensors, including when collecting offloaded state. This prevents runtime shapes from being written under checkpoint keys. AVX512 snapshots also restore the bias widened to FP32. These non-persistent snapshots contain packed weights and metadata and do not add checkpoint keys. The next eligible inference call transforms the restored tensors again.
+
+`load_state_dict()` checks incoming tensor shapes against the captured checkpoint layout and restores that layout before copying a matching checkpoint, avoiding strict-load size mismatches after inference. The loader also distinguishes state dictionaries matching live runtime operands so those self-round-trips can rebuild derived state. A raw `module.state_dict()` taken while transformed can still expose runtime layouts; use the model's save API for a portable checkpoint. Snapshots captured inside `torch.inference_mode()` are cloned with inference mode disabled so later checkpoint loads can safely copy into the restored tensors.
 
 ### Safe repeated export and authenticated shard reuse
 

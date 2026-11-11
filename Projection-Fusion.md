@@ -25,10 +25,10 @@ requires an explicitly qualified model definition. It does not change the
 quantization method, checkpoint keys, or selected backend.
 
 This page describes source revision
-[`70579a771`](https://github.com/ModelCloud/GPTQModel/tree/70579a771423767da2af57b67d2d3adf014eebb6),
-introduced in [PR #3567](https://github.com/ModelCloud/GPTQModel/pull/3567).
-Use an installation containing that commit; the release number alone does not
-establish that these APIs are available.
+[`c434a93bf`](https://github.com/ModelCloud/GPTQModel/tree/c434a93bfd63aea5d4ff547f7e945c68c4447dfa),
+with projection fusion originally introduced in [PR #3567](https://github.com/ModelCloud/GPTQModel/pull/3567).
+Use an installation containing the documented fixes; the release number alone
+does not establish that these APIs and behaviors are available.
 
 ## Enable, inspect, and disable
 
@@ -141,8 +141,8 @@ The checked-in inventory covers **198 registered model types**, of which
 **101 have qualified profiles**. These are tiny native-model topology and
 projection checks, not full-model quality/performance results for every type.
 The exact, version-pinned
-[model matrix](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/docs/fusion-model-coverage.md)
-and [fixture](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/tests/module_tree/fixtures/fusable_models.json)
+[model matrix](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/docs/fusion-model-coverage.md)
+and [fixture](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/tests/module_tree/fixtures/fusable_models.json)
 list profiles and explicit qualification gaps.
 
 | Example | Qualified scope |
@@ -168,19 +168,19 @@ shape requirements still apply.
 | --- | --- |
 | Marlin GPTQ/AWQ on NVIDIA | Symmetric INT4, requested group size 128, `desc_act=False`, finalized unpadded operands, equal input widths, complete N64 output tiles, no activation reordering. |
 | Portable Torch GPTQ/AWQ | Compatible int32-packed 2/4/8-bit storage and unpadded shapes; GPTQ group indices must match. Portable AWQ GQA QKV with unequal widths is rejected; native Marlin does not share that exclusion. |
-| CPU ATen/AVX512/legacy INT4 | Finalized native int4pack storage and complete N32 tiles. AVX512 is BF16-only; legacy INT4 additionally requires symmetry. |
+| CPU ATen/AVX512/legacy INT4 | Finalized native int4pack storage and complete N32 tiles. AVX512 is BF16-only; legacy INT4 additionally requires symmetry. The AVX512 executor consumes the concatenated packed operands, without restoring a single source projection's snapshot over them. |
 | AWQ GEMM/GEMV and eligible Triton variants | Exact native packing and settings must match. AWQ Triton and fast GEMV paths are FP16-only; fast packing uses int16 N4/K64 tiles. |
 | ExLlamaV2 GPTQ/AWQ | Finalized descriptors and complete tiles; canonical input order only, not `desc_act=True`. |
 | AllSpark / CPU INT8 | Native eight-bit layouts with their per-channel metadata; not persistent expansion of lower-bit weights. |
 | GPTQ W4AFP8 | Ordinary tensor inputs only; encoded W4A activation streams are rejected. |
 
 The repository's
-[device report](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/docs/fusion-device-validation.md)
+[device report](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/docs/fusion-device-validation.md)
 records validation on Zen 5 CPU, RTX 4090 NVIDIA CUDA, and R9700 AMD ROCm.
 Its observed AUTO choices are CPU ATen/AVX512, NVIDIA Marlin, and eligible AMD
 Torch/Triton paths; these are measured environments, not a universal priority
 override. Refer to the
-[complete kernel inventory](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/docs/fusion-kernel-inventory.md)
+[complete kernel inventory](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/docs/fusion-kernel-inventory.md)
 for exact classes, tested dtypes, and architecture/dependency exclusions.
 
 Standalone GGUF, EXL3, FP8/FP4, BitsAndBytes, ParoQuant, QQQ, VPTQ, MLX,
@@ -191,11 +191,25 @@ rotation, projection hooks, and parent offload hooks are also excluded.
 ## Storage, fallback, and saving
 
 Original projection modules remain checkpoint owners. Their packed tensors
-become disjoint views into one combined packed allocation; fusion does not
-retain duplicate packed weights or dense/dequantized/expanded weight caches.
-Native metadata and permitted workspace follow the backend's own contract.
+become disjoint views into one combined packed allocation. CPU INT4 sources
+also retain a non-persistent checkpoint snapshot because finalization replaces
+their checkpoint operands with native int4pack storage. The snapshot contains
+packed weights and affine metadata; the AVX512 classes also preserve the bias
+they widen to FP32. It is captured before fusion transforms the sources, even
+when their own `forward()` has never run. Fusion retains no dense, dequantized,
+or expanded weight cache. Native metadata and permitted workspace follow the
+backend's own contract.
 Checkpoint keys and projection tensor values are preserved; fusion execution
 is runtime state, so opt in again when reloading a saved checkpoint.
+
+Saving through `get_state_dict_for_save()` restores transformed CPU sources to
+checkpoint layout before collecting tensors. Disabling fusion with
+`model.fuse(False)` also restores that layout and gives each source independent
+contiguous operands. If a save already restored the checkpoint while fusion
+was installed, disabling fusion does not reinterpret those tensors as native
+int4pack operands. The next eligible inference call rebuilds the native layout.
+See [Packing Formats and Compatibility](Packing-Formats-and-Compatibility#writer-behavior-and-container-files)
+for checkpoint export and state-dict loading.
 
 Use inference/evaluation mode with compatible input device/dtype. Training,
 gradient-requiring inputs, `torch.compile` capture, incompatible runtime
@@ -213,7 +227,7 @@ Do not assume an earlier eligible decision still proves runtime use; inspect
 
 Performance depends on method, kernel, dtype, device, and workload. Use the
 repository's pinned
-[Llama 3.2 1B latency and accuracy tables](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/docs/fusion-planner.md#measured-llama-32-1b-results)
+[Llama 3.2 1B latency and accuracy tables](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/docs/fusion-planner.md#measured-llama-32-1b-results)
 rather than extrapolating a speedup to every qualified architecture.
 
 ## Extending a definition
@@ -239,17 +253,18 @@ Identical contributions deduplicate. Inherited profile conflicts require
 Incomplete or conflicting contracts cannot execute. Adding a profile is not
 evidence that the model or a new packed backend is numerically qualified.
 See the pinned
-[composition reference](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/docs/fusion-planner.md#merge-extend-and-override)
+[composition reference](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/docs/fusion-planner.md#merge-extend-and-override)
 and the required real-model qualification tests in the
-[model-plan skill](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/.agents/skills/gptqmodel-model-plan-tests/SKILL.md).
+[model-plan skill](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/.agents/skills/gptqmodel-model-plan-tests/SKILL.md).
 
 ## Source files
 
-- [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/gptqmodel/models/base.py) — `fuse()` and quantization finalization.
-- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/gptqmodel/models/auto.py) and [`loader.py`](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/gptqmodel/models/loader.py) — loader opt-in and defaults.
-- [`gptqmodel/models/fusable.py`](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/gptqmodel/models/fusable.py) — definition contracts, composition, and scoped policy.
-- [`gptqmodel/models/fusion.py`](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/gptqmodel/models/fusion.py) — decisions, native-forward compilation, packed ownership, and fallback.
-- [`gptqmodel/models/fusion_kernels.py`](https://github.com/ModelCloud/GPTQModel/blob/70579a771423767da2af57b67d2d3adf014eebb6/gptqmodel/models/fusion_kernels.py) — exact native layout contracts.
+- [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/gptqmodel/models/base.py) — `fuse()` and quantization finalization.
+- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/gptqmodel/models/auto.py) and [`loader.py`](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/gptqmodel/models/loader.py) — loader opt-in and defaults.
+- [`gptqmodel/models/fusable.py`](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/gptqmodel/models/fusable.py) — definition contracts, composition, and scoped policy.
+- [`gptqmodel/models/fusion.py`](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/gptqmodel/models/fusion.py) — decisions, native-forward compilation, packed ownership, and fallback.
+- [`gptqmodel/models/fusion_kernels.py`](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/gptqmodel/models/fusion_kernels.py) — exact native layout contracts.
+- [`gptqmodel/nn_modules/qlinear/_fused_train_state.py`](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/gptqmodel/nn_modules/qlinear/_fused_train_state.py) and [`gptqmodel/utils/model.py`](https://github.com/ModelCloud/GPTQModel/blob/c434a93bfd63aea5d4ff547f7e945c68c4447dfa/gptqmodel/utils/model.py) — packed checkpoint snapshots and export restoration.
 
 ## See also
 

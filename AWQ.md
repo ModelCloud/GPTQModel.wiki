@@ -40,7 +40,7 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `c9704b72c86be13ad1a8a7fd124110bc38074128`](https://github.com/ModelCloud/GPTQModel/tree/c9704b72c86be13ad1a8a7fd124110bc38074128). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
+This page describes the implementation at [source revision `c434a93bfd63aea5d4ff547f7e945c68c4447dfa`](https://github.com/ModelCloud/GPTQModel/tree/c434a93bfd63aea5d4ff547f7e945c68c4447dfa). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -660,6 +660,8 @@ The optional dependency in this revision is `bitblas==0.1.0.post1`; the runtime 
 
 `TorchCpuAvx512AwqLinear` requires AVX512-BF16 plus the shared CPU extension's packing/GEMM ops. It keeps scales and bias in FP32, consumes BF16 activations, and uses FP32 accumulation. For FP16 execution, use a compatible ATen path instead of forcing this BF16-only backend. It is trainable: `train(True)` switches `forward()` from the no-grad fused kernel to a dequantized-matmul training fallback, with gradients intact; the AWQ FP32 bias is added in place so the sum rounds once to the activation dtype, matching the ATen path. The cached fused-vs-dequantized dispatch resets on mode changes, so an eval forward does not pin later training forwards to the fused kernel. Its transformed representation stays quantized; it does not retain an expanded INT8 or floating weight cache.
 
+After the AVX512 inference transform, module moves such as `.to(torch.bfloat16)`, `.half()`, or `.float()` preserve the exact FP32 scale/bias operands instead of rounding them through the requested lower precision. This prevents scale drift and the native `absmax must be float32` failure on a later BF16 inference call; it does not add FP16 activation support. `clear_weight_cache()` restores captured checkpoint tensors when available, or widens affine operands to FP32 if the layer remains transformed without a snapshot. Before inference or projection fusion transforms the layer, it captures a non-persistent packed checkpoint snapshot including bias; export and checkpoint loading use that snapshot to restore checkpoint-compatible shapes and bias dtype. See [checkpoint saving](Packing-Formats-and-Compatibility#writer-behavior-and-container-files) and [projection fusion](Projection-Fusion#storage-fallback-and-saving).
+
 `TorchInt8AwqLinear` is **retired**: validation returns failure and construction raises because persistent INT4-to-INT8 expansion is disabled. Select `AUTO` or a compatible packed backend; use `AWQ_TORCH` for GEMM-format portable fallback. Changing backend aliases cannot reactivate the retired implementation.
 
 ### MLX on Apple Silicon
@@ -743,7 +745,7 @@ The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/c9704b72c86be13ad1a8a7fd124110bc38074128).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/c434a93bfd63aea5d4ff547f7e945c68c4447dfa).
 
 | Area | Key paths |
 | --- | --- |
