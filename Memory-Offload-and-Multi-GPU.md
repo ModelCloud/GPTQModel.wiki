@@ -23,7 +23,7 @@
 
 GPT-QModel has several independent memory and placement controls: quantization calculation pools, calibration-cache placement, optional forward data parallelism, lazy checkpoint materialization, and completed-module disk offload. These controls solve different problems. Merely exposing more GPUs does not enable parallel quantization, and inference `device_map="auto"` is not the quantization pool scheduler.
 
-This page describes commit [`c97823c1`](https://github.com/ModelCloud/GPTQModel/tree/c97823c1a84f2416efedef69705f4a8f50dbbc09). Device availability, model-definition strategy support, quantization method, Python threading mode, host RAM, and disk bandwidth affect the actual execution path.
+This page describes commit [`e17a1a29`](https://github.com/ModelCloud/GPTQModel/tree/e17a1a29bf0e738880faf6883ee6babb0b1f7b86). Device availability, model-definition strategy support, quantization method, Python threading mode, host RAM, and disk bandwidth affect the actual execution path.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -369,13 +369,13 @@ The source can be a local checkpoint directory, a safetensors file/index path, o
 | `.safetensors` shard listed in a standard index | The **complete indexed checkpoint**, not an incomplete one-shard subset |
 | Explicit `.safetensors.index.json` file | Only the shards named in that index, even if a different standard index is present |
 
-An explicitly selected index must pass normal shard/tensor validation; an invalid selection fails rather than silently switching sources. An unrelated invalid standard index does not override a named standalone file. If both standard indexes contain a named shard, their resolved tensor-to-shard maps must agree; otherwise selection raises and the caller must name the intended index explicitly. See the source [selection flow](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/docs/reshard-source-selection.md).
+An explicitly selected index must pass normal shard/tensor validation; an invalid selection fails rather than silently switching sources. An unrelated invalid standard index does not override a named standalone file. If both standard indexes contain a named shard, their resolved tensor-to-shard maps must agree; otherwise selection raises and the caller must name the intended index explicitly. See the source [selection flow](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/docs/reshard-source-selection.md).
 
 `config` and its alias `shard_config` are mutually exclusive. The destination must be separate from the source, neither a parent nor a child of it, and not a symlink. A nonempty destination requires `overwrite=True` (replacement, not an in-place reshard). Output is written to staging before replacement. The old destination is moved into a uniquely reserved backup directory; a failed publish attempts to restore it. If restoration also fails, the backup is retained and its path is logged rather than deleting the only remaining copy. After successful publication, backup cleanup failure is a warning, not a failed reshard.
 
 Layer prefixes come from the loaded model/definition when possible and are supplemented by **every** recognized transformer-layer stack found in tensor names, including one-layer vision/text stacks alongside a larger decoder or several one-layer stacks. Numbered non-layer modules such as `mlp1.0` stay global. For custom layouts or missing config, set `ShardConfig(layer_prefixes=["model.layers"])` explicitly. `trust_remote_code=False` is the default; enable it only for checkpoint code you trust when deriving prefixes from config.
 
-The implementation reads safetensors headers, streams tensor payloads byte-for-byte through an **8 MiB buffer**, and keeps at most one source shard open; it does not mmap source weights. Config, tokenizer, processor, and eligible nested auxiliary files are copied alongside the new weight layout. Pickle checkpoints require conversion to safetensors first; no CLI or standalone GGUF export is implied. Source: [`gptqmodel/reshard.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/reshard.py).
+The implementation reads safetensors headers, streams tensor payloads byte-for-byte through an **8 MiB buffer**, and keeps at most one source shard open; it does not mmap source weights. Config, tokenizer, processor, and eligible nested auxiliary files are copied alongside the new weight layout. Pickle checkpoints require conversion to safetensors first; no CLI or standalone GGUF export is implied. Source: [`gptqmodel/reshard.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/reshard.py).
 
 ### Completed-module disk offload
 
@@ -425,7 +425,7 @@ No Accelerate execution hooks are attached. **`undo_offload_to_disk()` cannot re
 
 Meta tensor lookup uses the nearest index's scope. For example, `block/index.json` resolves `block.child.weight` through `child.weight`, not through a parent's short `weight` key. A full model-path alias is also accepted; conflicting scoped/full entries raise, a missing entry fails rather than selecting a same-shaped neighbor, and dtype/shape must match. This applies to ordinary bundles and reference indexes. Repeated ordinary offload recognizes meta-only persistent buffers as already offloaded instead of trying to serialize them again.
 
-See [safe export and authenticated reuse](Packing-Formats-and-Compatibility#safe-repeated-export-and-authenticated-shard-reuse) and the source [reference-offload contract](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/docs/safetensors-reference-offload.md).
+See [safe export and authenticated reuse](Packing-Formats-and-Compatibility#safe-repeated-export-and-authenticated-shard-reuse) and the source [reference-offload contract](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/docs/safetensors-reference-offload.md).
 
 ### Restoring ordinary resident tensors
 
@@ -449,7 +449,7 @@ Folder discovery and optional deletion are best-effort, based on available hook 
 
 `gptqmodel/looper/input_cache.py` provides `DiskBackedLayerOutputWriter` and `DiskBackedLayerOutputSequence` for replay integrations. They are **not automatically enabled by `offload_to_disk`**. The looper now asks the definition's `create_quantization_layer_output_writer()` for a store and uses its committed batch indices when the definition/configuration enables durable outputs; the default remains ordinary in-memory outputs. They store activation outputs, not model weights or a complete quantization-resume checkpoint. See [native replay boundaries](Multimodal-and-MoE-Models#bounded-native-source-calibration-and-mtp-replay).
 
-The writer requires a root directory plus keyword-only `layer_index`, `expected_batches`, and a nonempty, JSON-compatible `provenance` dictionary. `shard_batches` defaults to `128`; `on_finalize` defaults to `None`. `put(index, [tensor])` accepts exactly one tensor with a positive first dimension per batch and stages a detached, contiguous CPU tensor. `append([tensor])` supports sequential collection. Completed shards are flushed as safetensors; pending batches remain in CPU memory, so out-of-order writes spanning many incomplete shards are not a global memory cap.
+The writer requires a root directory plus keyword-only `layer_index`, `expected_batches`, and a nonempty, JSON-compatible `provenance` dictionary. `shard_batches` defaults to `128`; `on_finalize` defaults to `None`. `put(index, [tensor])` accepts exactly one tensor with a positive first dimension per batch and stages a detached, contiguous CPU tensor. `append([tensor])` supports sequential collection. With `shard_batches > 1`, each arriving batch spills atomically to a temporary safetensors file; pending entries retain paths and hashes rather than activation tensors. Assembly reads and verifies one complete shard at a time, bounding writer-owned activation residency to the incoming batch plus one assembled shard instead of accumulating every incomplete shard. A one-batch shard flushes immediately. Caller-held tensors and serialization scratch still consume memory.
 
 ```python
 import torch
@@ -473,9 +473,9 @@ reopened = DiskBackedLayerOutputSequence.open(outputs.root)
 first_batch = reopened[0][0]  # CPU tensor; slices return lists of batches.
 ```
 
-Publication uses `.layer-000000.partial` and atomically renames it to `layer-000000` only after all expected batches are committed. `abort()` discards pending in-memory batches but deliberately preserves committed shards and progress. Reconstructing the writer with the same identity resumes verified shards; inspect `committed_indices` to avoid recomputing them. Changes to provenance, batch geometry, missing/corrupt shards, escaping paths, or symlink shard paths are rejected rather than silently reused. Callers must supply provenance identifying their actual model, calibration, and replay settings; the writer does not infer that identity.
+Publication uses `.layer-000000.partial` and atomically renames it to `layer-000000` only after all expected batches are committed. `abort()` drops pending bookkeeping and removes uncommitted batch spills but deliberately preserves committed shards and progress. Reconstructing the writer with the same identity resumes verified shards and removes any leftover uncommitted spills; inspect `committed_indices` to avoid recomputing completed shards. Changes to provenance, batch geometry, missing/corrupt shards, escaping paths, or symlink shard paths are rejected rather than silently reused. Callers must supply provenance identifying their actual model, calibration, and replay settings; the writer does not infer that identity.
 
-`DiskBackedLayerOutputSequence.open(root, verify_hashes=True)` checks complete-manifest structure, its SHA-256 digest, shard coverage, and XXH3-128 shard hashes by default. These are local integrity checks, **not cryptographic authentication of an untrusted producer**. `xxhash>=4.0.2` is a base dependency and is required to write or verify shard hashes. Reads map only the requested CPU safetensors batch rather than retaining a decoded shard cache. `lifetime_diagnostic()` reports weak-reference observations of issued tensors; it does not release tensors still held by the caller.
+`DiskBackedLayerOutputSequence.open(root, verify_hashes=True)` checks complete-manifest structure, its SHA-256 digest, shard coverage, and XXH3-128 shard hashes by default. Every subsequent batch read rechecks path containment, the shard hash, and tensor shape before returning it, including sequences returned by `finalize()`. `verify_hashes=False` skips only eager hashing at open; it does not disable verification during replay. These are local integrity checks, **not cryptographic authentication of an untrusted producer**. `xxhash>=4.0.2` is a base dependency and is required to write or verify shard hashes. Reads map only the requested CPU safetensors batch rather than retaining a decoded shard cache. `lifetime_diagnostic()` reports weak-reference observations of issued tensors; it does not release tensors still held by the caller.
 
 ### Shared temporary-directory lifetime
 
@@ -723,30 +723,30 @@ Do not clean module working directories until finalizers, offload hooks, queued 
 
 ## Source files
 
-- [`gptqmodel/looper/input_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/looper/input_cache.py) — integrity-checked disk-backed replay sequences and tensor-lifetime diagnostics.
-- [`gptqmodel/_alloc_conf.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/_alloc_conf.py)
-- [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/quantization/gptq.py)
-- [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/quantization/config.py)
-- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/models/loader.py)
-- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/models/auto.py)
-- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/importer.py)
-- [`gptqmodel/utils/structure.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/structure.py)
-- [`gptqmodel/looper/module_looper.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/looper/module_looper.py)
-- [`gptqmodel/looper/stage_subset.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/looper/stage_subset.py)
-- [`gptqmodel/looper/stage_inputs_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/looper/stage_inputs_capture.py)
-- [`gptqmodel/utils/threadx.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/threadx.py)
-- [`gptqmodel/utils/threads.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/threads.py)
-- [`gptqmodel/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/__init__.py)
-- [`gptqmodel/utils/offload.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/offload.py)
-- [`gptqmodel/utils/disk.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/disk.py)
-- [`gptqmodel/utils/device.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/device.py)
-- [`gptqmodel/utils/device_telemetry.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/device_telemetry.py)
-- [`gptqmodel/utils/cuda_activation_buffer.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/cuda_activation_buffer.py)
-- [`gptqmodel/utils/memory.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/memory.py)
-- [`gptqmodel/utils/vram.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/vram.py)
-- [`gptqmodel/utils/p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/gptqmodel/utils/p2p.py)
-- [`docs/multi_gpu_quantization.md`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/docs/multi_gpu_quantization.md)
-- [`scripts/benchmark_multi_gpu_p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/scripts/benchmark_multi_gpu_p2p.py)
+- [`gptqmodel/looper/input_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/looper/input_cache.py) — integrity-checked disk-backed replay sequences and tensor-lifetime diagnostics.
+- [`gptqmodel/_alloc_conf.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/_alloc_conf.py)
+- [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/quantization/gptq.py)
+- [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/quantization/config.py)
+- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/models/loader.py)
+- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/models/auto.py)
+- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/utils/importer.py)
+- [`gptqmodel/utils/structure.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/utils/structure.py)
+- [`gptqmodel/looper/module_looper.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/looper/module_looper.py)
+- [`gptqmodel/looper/stage_subset.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/looper/stage_subset.py)
+- [`gptqmodel/looper/stage_inputs_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/looper/stage_inputs_capture.py)
+- [`gptqmodel/utils/threadx.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/utils/threadx.py)
+- [`gptqmodel/utils/threads.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/utils/threads.py)
+- [`gptqmodel/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/__init__.py)
+- [`gptqmodel/utils/offload.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/utils/offload.py)
+- [`gptqmodel/utils/disk.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/utils/disk.py)
+- [`gptqmodel/utils/device.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/utils/device.py)
+- [`gptqmodel/utils/device_telemetry.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/utils/device_telemetry.py)
+- [`gptqmodel/utils/cuda_activation_buffer.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/utils/cuda_activation_buffer.py)
+- [`gptqmodel/utils/memory.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/utils/memory.py)
+- [`gptqmodel/utils/vram.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/utils/vram.py)
+- [`gptqmodel/utils/p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/gptqmodel/utils/p2p.py)
+- [`docs/multi_gpu_quantization.md`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/docs/multi_gpu_quantization.md)
+- [`scripts/benchmark_multi_gpu_p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/e17a1a29bf0e738880faf6883ee6babb0b1f7b86/scripts/benchmark_multi_gpu_p2p.py)
 
 ## See also
 
