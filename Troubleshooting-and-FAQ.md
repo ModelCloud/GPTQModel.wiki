@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`c97823c1`](https://github.com/ModelCloud/GPTQModel/tree/c97823c1a84f2416efedef69705f4a8f50dbbc09), which declares GPT-QModel `7.10.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`cd3594a76`](https://github.com/ModelCloud/GPTQModel/tree/cd3594a763f7822bf755eae36cbf74e969ce4359), which declares GPT-QModel `7.10.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -62,6 +62,7 @@ This page is verified against source revision [`c97823c1`](https://github.com/Mo
 | Kernel build or shared-library failure | The first compiler/linker error, installed toolchain, build root, CUDA/HIP version, and target architecture. | Kernel build failures |
 | No compatible quantized linear kernel | Actual method/format/bits/group size/activation order/symmetry/dtype/device and shape. | Backend compatibility |
 | Quantization OOM | Whether allocation comes from input capture, Hessian, dense forward, finalization, or packing. | Quantization memory |
+| Packing reports `scale value(s) cannot be stored as fp16` | Named scale tensor and counts for nonfinite input, FP16 cast overflow, or cast underflow. | [GPTQ scale storage](#gptq-scales-cannot-be-stored-as-fp16) |
 | Wrong device or invalid ordinal | Visibility/order before Python starts; normalized device map. | Device selection |
 | Resume rejected | Same original model, calibration, configuration, packing, software and device identity. | Checkpoint recovery |
 | Poor generation or evaluation | Dense baseline plus exact prompts/input IDs before blaming quantization. | Quality and tokenizer issues |
@@ -678,6 +679,14 @@ Reusable tokenizer/chat-template corrections belong in Tokenicer. `AGENTS.md` ex
 
 For kernel numerical reports, distinguish arithmetic error from final FP16/BF16 rounding, and identify both the kernel actually executed and the independent reference. A low perplexity score alone does not validate packing, every activation dtype, or fallback correctness. See [Evaluation](Evaluation) and [Developer Guide](Developer-Guide).
 
+### GPTQ scales cannot be stored as FP16
+
+The shared GPTQ `PackableQuantLinear.pack_block()`, `pack_gpu()`, and `pack_original()` paths reject scales that cannot survive their FP16 checkpoint cast. A `ValueError` such as `layer.q_proj.scales: ... scale value(s) cannot be stored as fp16` identifies the tensor and reports separate `source nonfinite`, `cast overflow`, and `cast underflow` counts. This prevents silently saving nonfinite scales or erasing weights with a nonzero scale rounded to zero.
+
+Inspect the named module's source weights and scales first. BF16/FP32 source weights can legitimately span a wider range, but changing the model dtype does not widen these stored scales. The check uses the cast result: FP32 `65505` still rounds to finite FP16 `65504`, while `65520` overflows; `2**-25` rounds to zero, while the next higher FP32 value survives as `2**-24`. Ordinary finite rounding and exact zero are not rejected by this storage guard.
+
+Do not suppress the error, clamp a scale, or edit checkpoint scale tensors without recomputing matching codes. This is a representation limit, not an OOM or kernel-build failure, and the same guard applies to all three shared pack paths. It is not a universal rule for every method's scale dtype; Torch AWQ preserves source scale precision separately. See [GPTQ's scale-storage contract](GPTQ#fp16-checkpoint-scale-range) and the [source guide](https://github.com/ModelCloud/GPTQModel/blob/cd3594a763f7822bf755eae36cbf74e969ce4359/docs/gptq-scale-storage-range.md).
+
 ## Reporting a useful bug
 
 Open an issue in [ModelCloud/GPTQModel](https://github.com/ModelCloud/GPTQModel/issues) with a small, complete reproduction and the **first** failure. Include:
@@ -698,6 +707,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 
 ## Source files
 
+- [`docs/gptq-scale-storage-range.md`](https://github.com/ModelCloud/GPTQModel/blob/cd3594a763f7822bf755eae36cbf74e969ce4359/docs/gptq-scale-storage-range.md), `gptqmodel/nn_modules/qlinear/__init__.py`, `tests/test_quant_scale_overflow.py` — FP16 scale-storage failures in the shared GPTQ packers.
 - `gptqmodel/utils/env.py`, `logger.py`, `cpp.py`, `device_telemetry.py`
 - `gptqmodel/extension.py`, `gptqmodel/version.py`, `gptqmodel/__init__.py`
 - `gptqmodel/_alloc_conf.py`, `docs/multi_gpu_quantization.md`, `tests/test_alloc_conf.py`, `tests/test_layerwise_device_placement.py`
@@ -711,7 +721,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `bitsandbytes_triton.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/c97823c1a84f2416efedef69705f4a8f50dbbc09/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/cd3594a763f7822bf755eae36cbf74e969ce4359/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`
