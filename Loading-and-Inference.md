@@ -30,7 +30,7 @@
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`c97823c1`](https://github.com/ModelCloud/GPTQModel/tree/c97823c1a84f2416efedef69705f4a8f50dbbc09). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`35987dfb`](https://github.com/ModelCloud/GPTQModel/tree/35987dfb7433d9b539e5ca9656621473fcd1fbe8). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -198,10 +198,13 @@ This helper requires `config.quantization_config` to be a dictionary. It recogni
 | `qqq` | `METHOD.QQQ` |
 | `vptq` | `METHOD.VPTQ` |
 | `exl3` | `METHOD.EXL3` |
+| `tt-blockfloat` | `METHOD.TT_BLOCKFLOAT` |
 
 The helper first checks `_activation_quantization_mode()`. Metadata indicating unsupported activation-quantized formats raises `ValueError` with the detected metadata, rather than being silently treated as a dense model. This guard is not a claim that every format from every producer with a recognized method label is loadable.
 
 ### Standalone configuration discovery
+
+Native block-float checkpoints use a dedicated `from_quantized()` route when local `config.json` declares `quantization_config.quant_method="tt-blockfloat"`. The loader rebuilds packed linears/embedding/tied head from the safetensors index on CPU and follows the checkpoint's declared dtype unless explicitly overridden. Move `model.model` afterward to select eligible CUDA/ROCm emulation. A backend or device-map argument does not turn this route into native TTNN/XLA placement; see [Tenstorrent storage and loading](Tenstorrent#storage-and-portable-loading).
 
 There are two related but different mechanisms:
 

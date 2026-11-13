@@ -22,6 +22,7 @@
 - [FP8Config](#fp8config)
 - [BitsAndBytesConfig](#bitsandbytesconfig)
 - [NF12ADConfig](#nf12adconfig)
+- [TTBlockfloatConfig](#ttblockfloatconfig)
 - [EXL3Config](#exl3config)
 - [GGUFConfig and structured bits](#ggufconfig-and-structured-bits)
 - [Fallback and smoothing](#fallback-and-smoothing)
@@ -42,11 +43,11 @@
 
 ## Overview
 
-`QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, or `ParoConfig` directly.
+`QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, `ParoConfig`, `NF12ADConfig`, or `TTBlockfloatConfig` directly.
 
-This reference describes the source API at revision [`c97823c1`](https://github.com/ModelCloud/GPTQModel/tree/c97823c1a84f2416efedef69705f4a8f50dbbc09). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
+This reference describes the source API at revision [`35987dfb`](https://github.com/ModelCloud/GPTQModel/tree/35987dfb7433d9b539e5ca9656621473fcd1fbe8). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
 
-Most public classes are exported from `gptqmodel.quantization`. Import MoE routing classes and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
+Most public classes are exported from `gptqmodel.quantization`. Import `TTBlockfloatConfig`, MoE routing classes, and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -81,7 +82,7 @@ Most public classes are exported from `gptqmodel.quantization`. Import MoE routi
 
 `QuantizeConfigMeta.__call__(cls, *args, **kwargs)` first normalizes deprecated constructor keywords `quant_method -> method` and `checkpoint_format -> format`; canonical names take precedence. `is_marlin_format` fails immediately. Direct `QuantizeConfig(...)` then resolves a concrete class, prepares method-specific kwargs, and filters out fields that are not initializer fields of that class. Use explicit concrete classes when you want Python to reject misspelled or inappropriate keywords rather than silently filtering them. Class selection uses keyword payloads; do not rely on positional arguments to select an algorithm.
 
-Resolution order is significant: GGUF hints (`method="gguf"`, `format="gguf"`, registered GGUF bits, a public GGUF subtype, or the legacy weight-only method) take priority; legacy weight-only FP8/BitsAndBytes/RTN follow; then FP8, BitsAndBytes, EXL3, ParoQuant, VPTQ, NF12, QQQ, AWQ, and finally GPTQ. AWQ layout hints GEMM/GEMV/GEMV_FAST/LLM_AWQ select AWQ. MARLIN retains the explicit method family. Concrete-class preparation can repair incompatible method/format hints; an unknown value is not a promise of automatic recovery. Config loading without an explicit format preserves the natural GGUF/FP8/BitsAndBytes subtype defaults instead of forcing `FORMAT.GPTQ` onto these methods.
+Resolution order is significant: GGUF hints (`method="gguf"`, `format="gguf"`, registered GGUF bits, a public GGUF subtype, or the legacy weight-only method) take priority; legacy weight-only FP8/BitsAndBytes/RTN follow; then FP8, BitsAndBytes, EXL3, ParoQuant, VPTQ, NF12, TT block-float, QQQ, AWQ, and finally GPTQ. AWQ layout hints GEMM/GEMV/GEMV_FAST/LLM_AWQ select AWQ. MARLIN retains the explicit method family. Concrete-class preparation can repair incompatible method/format hints; an unknown value is not a promise of automatic recovery. Config loading without an explicit format preserves the natural GGUF/FP8/BitsAndBytes subtype defaults instead of forcing `FORMAT.GPTQ` onto these methods.
 
 `isinstance(any_base_config, QuantizeConfig)` and `issubclass(ConcreteConfig, QuantizeConfig)` intentionally recognize `BaseQuantizeConfig` descendants through the metaclass. `QuantizeConfig` adds **no dataclass fields** to the base.
 
@@ -91,6 +92,7 @@ All concrete classes inherit these fields unless overridden below. Default facto
 
 | Field | Declared type | Declared default | Meaning and normalization |
 | --- | --- | --- | --- |
+| `compile` | `bool` | `True` | Allows Torch-kernel compilation when layers are built from this config. Runtime-only: not serialized into a checkpoint. `False` keeps the Torch dequantize path eager. Deferred compiler failures also fall back to eager; user-code errors still propagate. See [compile fallback](Troubleshooting-and-FAQ#deferred-torch-compilation-failures). |
 | `bits` | `Union[int, str, GGUFBits]` | `4` | Weight precision; normalization and method-specific restrictions are described below. Kernel validation can be narrower than configuration parsing. |
 | `dynamic` | `Optional[Dict[str, Dict[str, Union[int, str, bool, GGUFBits]]]]` | `None` | Ordered PCRE per-module rules. Negative rules are moved before positive rules; first match wins. See Dynamic per-layer overrides. |
 | `group_size` | `int` | `128` | Number of input channels sharing quantization parameters; -1 means a whole row. Base validation accepts -1 or any positive value, despite the narrower values printed in its error message. Kernel constraints still apply. |
@@ -146,6 +148,7 @@ The declared base bit choices are `[2, 3, 4, 5, 6, 7, 8]`. Without a method-spec
 | `EXL3Config` | EXL3 | EXL3 | 3.0 | forced -1 | forced False | Yes |
 | `FP8Config` | FP8 | float8_e4m3fn | 8 | forced -1 | forced False | No |
 | `NF12ADConfig` | NF12_AD (`nf12`) | NF12_AD (`nf12`) | 12 | forced -1 | forced False | No |
+| `TTBlockfloatConfig` | TT_BLOCKFLOAT (`tt-blockfloat`) | TT_BLOCKFLOAT (`tt_blockfloat`) | 4 | forced 16 | forced False | Inference/export only; normal `quantize()` rejects it |
 | `BitsAndBytesConfig` | BITSANDBYTES | fp4 for 4-bit; int8 for 8-bit | 4 | forced -1 | forced False | No |
 | `GGUFConfig` | GGUF | q_0 for default 4-bit | 4 | fixed -1 | fixed False | No |
 
@@ -511,6 +514,21 @@ NF12 is a calibration-free, lossless encoding of BF16 weights using the AlpinDal
 
 `uses_weight_only_lifecycle()` returns `True`. Dynamic `exp_base` overrides are rejected; dynamic bits/group size must remain compatible with 12/-1. Direct packing rejects smoothing. `QuantizeConfig(method="nf12", bits=12)` selects this class; `NF12ADConfig()` supplies its own 12-bit default. `BACKEND.NF12_AD` is the execution selector and retains the backend string `"nf12_ad"`.
 
+## TTBlockfloatConfig
+
+Import directly from `gptqmodel.quantization.config`, or use `QuantizeConfig(method="tt-blockfloat")`. This config describes an inference/export checkpoint; the ordinary `quantize()` lifecycle rejects the method. Use the [dedicated converter](Tenstorrent#create-a-native-block-float-checkpoint), which requires calibration data.
+
+| Field | Default / constraint |
+| --- | --- |
+| `method` | `METHOD.TT_BLOCKFLOAT` = `tt-blockfloat` |
+| `format` | `FORMAT.TT_BLOCKFLOAT` = `tt_blockfloat` |
+| `bits` | `4`; choices `4`, `8` |
+| `block` / `group_size` | `16`; any other `block` is rejected and `group_size` is normalized to 16 |
+| `embed_bits` | `8`; choices `4`, `8` |
+| `desc_act` / `sym` | Forced `False` / `True` |
+
+The block-float loader supplies `pack_dtype=torch.uint8` and preserves mixed-width `bits_per_layer` metadata. The generic base packing default remains `torch.int32`; it is not the block-float payload's dtype. See [Tenstorrent](Tenstorrent) for the codes/exponents layout and portable execution limits.
+
 ## EXL3Config
 
 | Field | Declared type | Declared default | Meaning and normalization |
@@ -833,6 +851,7 @@ adapter = Lora(rank=16, path="./eora")
 | `METHOD.GGUF` | `gguf` |
 | `METHOD.FP8` | `fp8` |
 | `METHOD.NF12_AD` | `nf12` |
+| `METHOD.TT_BLOCKFLOAT` | `tt-blockfloat` |
 | `METHOD.BITSANDBYTES` | `bitsandbytes` |
 | `METHOD.QQQ` | `qqq` |
 | `METHOD.AWQ` | `awq` |
@@ -850,6 +869,7 @@ adapter = Lora(rank=16, path="./eora")
 | `FORMAT.GGUF` | `gguf` |
 | `FORMAT.FP8` | `fp8` |
 | `FORMAT.NF12_AD` | `nf12` |
+| `FORMAT.TT_BLOCKFLOAT` | `tt_blockfloat` |
 | `FORMAT.BITSANDBYTES` | `bitsandbytes` |
 | `FORMAT.MARLIN` | `marlin` |
 | `FORMAT.BITBLAS` | `bitblas` |

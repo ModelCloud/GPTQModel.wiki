@@ -70,6 +70,7 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 - [EXL3 (ExLlamaV3)](EXL3) — integer trellis-width quantization with per-module mixed-width allocation for the exllamav3 ecosystem.
 - [FP8 and NVFP4](FP8-and-NVFP4) — FP8 weight formats, W4A-FP8 and NVFP4 activation paths.
 - [NF12](NF12) — calibration-free, lossless BF16 weight compression with CUDA, RDNA4 HIP, and Torch codec paths.
+- [Tenstorrent and Block-Float Checkpoints](Tenstorrent) — packed GPTQ on XLA/TTNN, native `bf4_b`/`bf8_b` conversion, and CUDA/ROCm/standalone CPU execution.
 - [GGUF](GGUF) — GGML block types, GPT-QModel checkpoint directories, and eligible `.gguf` import paths; not a standalone `.gguf` exporter.
 - [BitsAndBytes](BitsAndBytes) — NF4/FP4/INT8 bitsandbytes quantization.
 - [GSQ](GSQ) — opt-in scalar refinement, staged dense-Llama/Qwen3 training, staged GPTQ per-block/per-projection RCO, and separate [reconstruction allocation for AWQ/EXL3/GGUF](GSQ#format-aware-allocation-for-awq-exl3-and-gguf) under packed-weight budgets.
@@ -114,8 +115,8 @@ Config modifiers that attach to several quantization lifecycles rather than stan
 
 ## Documentation scope
 
-These pages describe [GPT-QModel 7.10.0 at source revision `eccc116ab`](https://github.com/ModelCloud/GPTQModel/tree/eccc116ab4189e25d65a8e5619a7e4b5bf8a614b). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
+These pages describe [GPT-QModel 7.10.0 at source revision `35987dfb7`](https://github.com/ModelCloud/GPTQModel/tree/35987dfb7433d9b539e5ca9656621473fcd1fbe8). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
 
-Release highlights are in the [repository README](https://github.com/ModelCloud/GPTQModel/blob/eccc116ab4189e25d65a8e5619a7e4b5bf8a614b/README.md); notes for 7.5.0 and earlier are in the [changelog archive](https://github.com/ModelCloud/GPTQModel/blob/eccc116ab4189e25d65a8e5619a7e4b5bf8a614b/docs/changelog/archive.md).
+Release highlights are in the [repository README](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/README.md); notes for 7.5.0 and earlier are in the [changelog archive](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/docs/changelog/archive.md).
 
 The workflow diagrams are SVGs with text alternatives. Each lane follows its arrows from left to right; the caption identifies alternatives, independent concerns, or nested loops. They complement the API references rather than replacing their validation rules.

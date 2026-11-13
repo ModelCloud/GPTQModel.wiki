@@ -9,7 +9,7 @@
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Requirements and platform selection](#requirements-and-platform-selection)
-- [Install GPT-QModel](#install-gptqmodel)
+- [Install GPT-QModel](#install-gpt-qmodel)
 - [Check the environment before downloading a model](#check-the-environment-before-downloading-a-model)
 - [End-to-end quickstart: GPTQ W4A16](#end-to-end-quickstart-gptq-w4a16)
 - [Calibration inputs accepted by the native text workflow](#calibration-inputs-accepted-by-the-native-text-workflow)
@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.10.0**, verified against source revision [`01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43`](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.10.0**, verified against source revision [`35987dfb7433d9b539e5ca9656621473fcd1fbe8`](https://github.com/ModelCloud/GPTQModel/tree/35987dfb7433d9b539e5ca9656621473fcd1fbe8). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -65,7 +65,6 @@ Runtime dependencies come from `requirements.txt`. The exact declarations in thi
 | `torch` | `>=2.14.1` |
 | `transformers` | `>=5.20.2` |
 | `accelerate` | `>=1.15.0` |
-| `numpy` | `>=2.2.6` on Python <3.11; `>=2.4.6` on >=3.11,<3.12; `>=2.5.4` on >=3.12 |
 | `safetensors` | `>=0.8.0` |
 | `filelock` | `>=4.1.0` on Python <3.11; `>=4.2.4` on >=3.11 |
 | `threadpoolctl` | `>=3.7.0` |
@@ -79,15 +78,14 @@ Runtime dependencies come from `requirements.txt`. The exact declarations in thi
 | `logbar` | `>=0.4.15` |
 | `jinja2` | `>=3.1.6` |
 | `ninja` | `>=1.13.2` |
-| `maturin` | `>=1.15.0` |
 | `datasets` | `>=5.1.0` |
-| `pyarrow` | `>=25.0.1` on Python <3.11; `>=26.0.0` on >=3.11 |
-| `dill` | `>=0.4.1` |
 | `torchao` | `>=0.18.0` |
 | `defuser` | `>=0.0.29` |
 | `xxhash` | `>=4.0.2` |
 
 The package build uses `setuptools.build_meta` with `setuptools>=84.2.1,<85`. `setup.py` reads the version from `gptqmodel/version.py`, discovers packages, and includes extension sources. It does not compile every inference kernel during `pip install`; many native extensions are built on first use.
+
+NumPy, Maturin, PyArrow, and Dill are no longer direct base requirements. The `gguf`, `bitblas`, and `mlx` extras still declare NumPy (Python <3.11: `>=2.2.6`; >=3.11,<3.12: `>=2.4.6`; >=3.12: `>=2.5.4`). Core packing, tensor-byte extraction, and calibration conversion use Torch/Python without requiring NumPy. This does not make the full package import NumPy-free: Transformers still imports it, and integrations can install these packages transitively. The standalone `ttbfp` Python interface also uses NumPy.
 
 The Defuser 0.0.29 floor supplies the expert-defusion registrations needed by `afmoe` and `bailing_hybrid`. Older wheels can leave expert layouts incompatible with the model definitions; upgrade rather than treating missing routed projections as intentionally dense modules.
 
@@ -104,6 +102,7 @@ The README's platform matrix lists the following support. This is a **platform o
 | Linux / Intel XPU | Arc or Datacenter Max | Use a Torch installation exposing XPU; available Torch/fused paths depend on method and shape. |
 | Linux / Huawei Ascend | Ascend 910B with `torch-npu` / CANN | Native Torch methods are the documented route. Follow the device vendor's environment requirements. |
 | Linux / Intel or AMD CPU | AVX/AMX entries in the support matrix | Portable Torch first; optimized INT8, ATen INT4, AVX512-BF16, and other paths have their own feature checks. |
+| Linux / Tenstorrent | Qualified Blackhole p300c stack, isolated CPython 3.12 environment | Packed 4-bit GPTQ through `GPTQ_TT_XLA` or explicit native `GPTQ_TTNN`, BF16 activations. Use the [dedicated runtime manifest and installer](Tenstorrent#install-the-tenstorrent-runtime), whose CPU Torch/PJRT pins differ from the normal base requirements. |
 | macOS / Apple Silicon | M1+ | Torch MPS/CPU, or optional MLX conversion/native MLX quantization. MLX requires Apple Silicon and Metal availability. |
 | Windows 11 / NVIDIA or CPU | NVIDIA/CPU entries in the support matrix | The README lists Torch. Do not assume the Linux CUDA-kernel matrix applies unchanged. |
 
@@ -166,7 +165,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43
+git checkout --detach 35987dfb7433d9b539e5ca9656621473fcd1fbe8
 python -m pip install -v .
 ```
 
@@ -681,7 +680,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/01d2889b6620e214a5dd73f7f1e9c01c0cbc7e43):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/35987dfb7433d9b539e5ca9656621473fcd1fbe8):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.
