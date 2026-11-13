@@ -208,7 +208,7 @@ The quantization lifecycle uses `VPTQProcessor` and packs `VPTQLinear` with `BAC
 
 All three paired fields must be two-item lists/tuples. Centroid counts are `-1` or positive powers of two, subject to the stricter main/outlier requirements above. A one-entry main residual table is rejected because it would have no index bits. Main plus residual index width must be at most 32.
 
-`vptq_group_setting()` additionally requires positive input width, `group_size=-1` or positive, `group_num=-1` or positive, and positive resolved group width/count. An explicit group count cannot exceed the initial non-outlier channel count. An outlier percentage leaving no main channels is therefore unusable even though the config validates `npercent` primarily as nonnegative. For explicit group counts without outliers, also check the nonempty-group invariant below; it is not fully enforced by the helper.
+`vptq_group_setting()` additionally requires positive input width, `group_size=-1` or positive, `group_num=-1` or positive, and positive resolved group width/count. An explicit group count cannot exceed the initial non-outlier channel count. An outlier percentage leaving no main channels is therefore unusable even though the config validates `npercent` primarily as nonnegative. Without outliers, the helper also rejects a requested group count whose rounded width would leave empty trailing codebooks, before quantization or packing begins.
 
 | Shared/inherited field | Default or relevant rule | VPTQ interpretation |
 | --- | --- | --- |
@@ -233,7 +233,7 @@ For `K` input channels and resolved `(O, S, G) = (outlier_size, group_size, grou
 (G - 1) * S < K - O <= G * S
 ```
 
-In this revision, `K=5, group_num=4, group_size=-1` without outliers resolves to `(O=0, S=2, G=4)`. Although `4 <= 5` passes the helper's group-count check, the fourth group starts beyond the matrix. The quantizer leaves that group's codebook absent and packing raises a missing-codebook error. Prefer an explicit positive `group_size` with `group_num=-1`, or choose a group count satisfying the invariant for every selected layer. Automatic padding covers partial groups, not empty codebooks.
+For `K=5, group_num=4, group_size=-1` without outliers, the rounded width would be `S=2`, leaving the fourth group beyond the matrix. The helper now raises `ValueError` immediately and suggests `group_num=3`, or `group_size=2` with `group_num=-1`. Both alternatives cover the input with three nonempty groups. Choose a layout valid for every selected layer; automatic padding covers partial groups, not empty codebooks.
 
 ### Alternative recipes
 
@@ -511,7 +511,7 @@ The dispatch counts **flattened activation rows**, so `[batch, sequence, hidden]
 
 The four-row threshold is `_VPTQ_CUDA_FUSED_MAX_ROWS = 4`; it applies across vector lengths and outlier configurations in the Python dispatcher, not just the vector-length-4 optimized native case. A dtype mismatch selects the reconstruction route instead of the fused route. Optional bias and adapter application are preserved.
 
-Both Torch and CUDA wrappers narrow stored FP32 bias to FP16/BF16 only when all current values survive exactly. Otherwise the bias is added to an FP32 reduction before a single output cast, with autocast disabled; the CUDA wrapper bypasses its fused small-row route for that call. Exactly representable bias can still use the fused kernel, whose accumulation adds bias before output rounding. The value check is not cached, so in-place bias edits are respected. Compilation or CUDA graph capture conservatively chooses the wide route instead of performing the synchronizing exactness check. These precision rules do not change codebook storage or activation/output dtype. See [low-precision bias epilogues](https://github.com/ModelCloud/GPTQModel/blob/be3852bf9871785f5fb8f01f359105590a5928b2/docs/low-precision-bias-epilogue.md).
+Both Torch and CUDA wrappers narrow stored FP32 bias to FP16/BF16 only when all current values survive exactly. Otherwise the bias is added to an FP32 reduction before a single output cast, with autocast disabled; the CUDA wrapper bypasses its fused small-row route for that call. Exactly representable bias can still use the fused kernel, whose accumulation adds bias before output rounding. The value check is not cached, so in-place bias edits are respected. Compilation or CUDA graph capture conservatively chooses the wide route instead of performing the synchronizing exactness check. These precision rules do not change codebook storage or activation/output dtype. See [low-precision bias epilogues](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/low-precision-bias-epilogue.md).
 
 The fused route reads packed indices/codebooks without first materializing a persistent full weight. The larger-row route temporarily reconstructs a dense weight once for that forward so GEMM can reuse it across rows. It does **not** cache the dense result between calls. Do not describe the backend as fused for every batch size or as uniformly avoiding temporary dense allocations.
 
@@ -571,7 +571,7 @@ def vptq_cuda_linear(
 
 These are internal kernel wrappers, not codebook-learning APIs. Native validation checks CUDA placement/contiguity, int32 packed indices, consistent optional tensor pairs, dimension/index widths, and matching activation/codebook dtype for the fused op. Prefer the quantized module rather than manually assembling calls.
 
-The repository's dependency baseline is Python `>=3.10`, PyTorch `>=2.14.1`, and Transformers `>=5.20.2`. Portable VPTQ does not require the native CUDA extension; CUDA inference additionally requires an appropriate compiler/toolkit, Ninja, and a successfully built/loaded extension. Refer to [Installation and Quickstart](Installation-and-Quickstart) for the supported installation procedure.
+The repository's dependency baseline is Python `>=3.10`, PyTorch `>=2.14.1` on Python <3.11 or `>=2.15.0` on Python >=3.11, and Transformers `>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11. Portable VPTQ does not require the native CUDA extension; CUDA inference additionally requires an appropriate compiler/toolkit, Ninja, and a successfully built/loaded extension. Refer to [Installation and Quickstart](Installation-and-Quickstart) for the supported installation procedure.
 
 ## Checkpoint compatibility and limitations
 
@@ -639,7 +639,7 @@ The script reports synchronized GPU-event timing and wall-clock latency, includi
 
 ## Source files
 
-The behavior above follows the implementation at [be3852bf](https://github.com/ModelCloud/GPTQModel/commit/be3852bf9871785f5fb8f01f359105590a5928b2). Key source paths:
+The behavior above follows the implementation at [be3852bf](https://github.com/ModelCloud/GPTQModel/commit/7e63a41843a41b10ded2414ed579f697381402c7). Key source paths:
 
 | Path | Responsibility |
 | --- | --- |

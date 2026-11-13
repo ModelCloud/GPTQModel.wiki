@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.10.0**, verified against source revision [`737474a4892358f244da130d90656e3bb4d6d7d9`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.11.0**, verified against source revision [`7e63a41843a41b10ded2414ed579f697381402c7`](https://github.com/ModelCloud/GPTQModel/tree/7e63a41843a41b10ded2414ed579f697381402c7). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -62,7 +62,7 @@ Runtime dependencies come from `requirements.txt`. The exact declarations in thi
 
 | Dependency | Requirement |
 | --- | --- |
-| `torch` | `>=2.14.1` |
+| `torch` | `>=2.14.1` on Python <3.11; `>=2.15.0` on Python >=3.11 |
 | `transformers` | `>=5.20.2` on Python <3.11; `>=5.22.2` on Python >=3.11 |
 | `accelerate` | `>=1.15.0` |
 | `safetensors` | `>=0.8.0` |
@@ -165,7 +165,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 737474a4892358f244da130d90656e3bb4d6d7d9
+git checkout --detach 7e63a41843a41b10ded2414ed579f697381402c7
 python -m pip install -v .
 ```
 
@@ -680,7 +680,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/7e63a41843a41b10ded2414ed579f697381402c7):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.

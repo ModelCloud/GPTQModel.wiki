@@ -31,7 +31,7 @@
 
 GPT-QModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
 
-This guide describes the source tree at revision [`128367187`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9), whose `gptqmodel/version.py` declares `7.10.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
+This guide describes the source tree at revision [`7e63a4184`](https://github.com/ModelCloud/GPTQModel/tree/7e63a41843a41b10ded2414ed579f697381402c7), whose `gptqmodel/version.py` declares `7.11.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
 
 Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors](Looper-Processors), [QuantizeConfig Reference](QuantizeConfig-Reference), and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). This page explains how to extend those systems and what must be validated before a change is ready.
 
@@ -124,7 +124,7 @@ Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors]
 
 ## Set up a development environment
 
-The package declares Python `>=3.10`, setuptools `>=84.2.1,<85`, and dynamic dependencies from `requirements.txt`. At this revision those include `torch>=2.14.1`, `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11, `tokenicer>=0.0.14`, and `ninja>=1.13.2`. These are the checked-in requirements, not a claim that an older release has the same minimums.
+The package declares Python `>=3.10`, setuptools `>=84.2.1,<85`, and dynamic dependencies from `requirements.txt`. At this revision those include `torch>=2.14.1` on Python <3.11 or `>=2.15.0` on Python >=3.11, `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11, `tokenicer>=0.0.14`, and `ninja>=1.13.2`. These are the checked-in requirements, not a claim that an older release has the same minimums.
 
 Install an appropriate PyTorch build for the target platform, then install the checkout and development extras in an isolated environment:
 
@@ -279,7 +279,7 @@ Subclass `LoopProcessor` and declare a `ProcessorLifecycleConfig` for forward, c
 
 The current GPTQ processor explicitly enables subset early stop and post-process replay. AWQ and ParoQuant also need activation capture. Weight-only processing does not need calibration forwarding. Copying one processor's flags without its lifecycle requirements can silently change the activations received by later layers.
 
-`CalibrationTypes` declares module-input coverage and `CheckpointSupport` declares the processor's primary/secondary role; unsupported chains fail before quantization starts. `QuantizationRunPlan` records the ordered chain, backends, and format for inspection through `model.quantization_run_plan.describe()`. A module's first matching ordered `dynamic` rule becomes an immutable `ResolvedModuleConfig` snapshot; `ModuleConstructorConfig` carries its effective packing/restore settings, including method-specific options. See the [lifecycle contracts](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/quantization-lifecycle-contracts.md) and [Looper Processors](Looper-Processors#forward-calibration-and-lifecycle-contracts).
+`CalibrationTypes` declares module-input coverage and `CheckpointSupport` declares the processor's primary/secondary role; unsupported chains fail before quantization starts. `QuantizationRunPlan` records the ordered chain, backends, and format for inspection through `model.quantization_run_plan.describe()`. A module's first matching ordered `dynamic` rule becomes an immutable `ResolvedModuleConfig` snapshot; `ModuleConstructorConfig` carries its effective packing/restore settings, including method-specific options. See the [lifecycle contracts](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/quantization-lifecycle-contracts.md) and [Looper Processors](Looper-Processors#forward-calibration-and-lifecycle-contracts).
 
 The main override points are:
 
@@ -522,7 +522,7 @@ Calibrate identical work on the target machine before interpreting a comparison:
 python scripts/bench_ab.py --self-check
 ```
 
-For custom workloads, import `ab` and `format_result` from `scripts.bench_ab` and supply the two callables. The default synchronizer targets PyTorch's current CUDA device; for another device pass both `warm_gpu_device` and a matching `sync` callable. For CPU timing on a GPU host, pass `sync=lambda: None` and `warm_gpu_seconds=0`. Record the exact workload, round medians/spread, self-control noise, and whether the result measures a kernel or a model forward. See the [benchmark methodology](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/benchmark-methodology.md) and [helper source](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/scripts/bench_ab.py) for the protocol and parameters.
+For custom workloads, import `ab` and `format_result` from `scripts.bench_ab` and supply the two callables. The default synchronizer targets PyTorch's current CUDA device; for another device pass both `warm_gpu_device` and a matching `sync` callable. For CPU timing on a GPU host, pass `sync=lambda: None` and `warm_gpu_seconds=0`. Record the exact workload, round medians/spread, self-control noise, and whether the result measures a kernel or a model forward. See the [benchmark methodology](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/benchmark-methodology.md) and [helper source](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/scripts/bench_ab.py) for the protocol and parameters.
 
 ## Formatting and lint
 
@@ -563,7 +563,7 @@ Unit-test workflow environment settings include forced JIT rebuilds, a multi-arc
 | --- | --- | --- |
 | `.github/workflows/unit_tests.yml` | `2.11.0` | `3.14t` |
 | `.github/workflows/unit_tests_reusable.yml` | `2.12.0` | `3.14t` |
-| `requirements.txt` / `pyproject.toml` | `>=2.14.1` | `>=3.10` |
+| `requirements.txt` / `pyproject.toml` | `>=2.14.1` on Python <3.11; `>=2.15.0` on Python >=3.11 | `>=3.10` |
 
 Inspect the executing job's environment activation scripts and actual installed versions before interpreting a CI run as a supported public dependency matrix. The caller's environment label is not proof of the reusable job's installed Torch version.
 
@@ -607,7 +607,7 @@ Before publishing, check Markdown links and anchors, SVG XML and text bounds, ex
 
 ## Source files
 
-- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/AGENTS.md)
+- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/AGENTS.md)
 - `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`
 - `.agents/skills/gptqmodel-tokenizer-normalization/SKILL.md`
 - `gptqmodel/__init__.py`, `gptqmodel/version.py`, `gptqmodel/extension.py`

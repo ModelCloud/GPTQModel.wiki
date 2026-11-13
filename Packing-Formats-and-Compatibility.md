@@ -31,7 +31,7 @@ A quantized checkpoint is a **tensor layout plus a configuration contract**, not
 
 Here, **checkpoint** means a saved model artifact for loading or distribution. `model.save()` does not create the interrupted-quantization resume state managed by `CheckpointConfig`; see [Quantization Lifecycle](Quantization-Lifecycle) for that separate contract.
 
-This page describes revision [`35987dfb7`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
+This page describes revision [`7e63a4184`](https://github.com/ModelCloud/GPTQModel/tree/7e63a41843a41b10ded2414ed579f697381402c7). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -481,6 +481,10 @@ hf_post_init(target_exl2,
 
 Repacking into an already-selected backend returns the original module. Unsupported target backends raise ValueError; incompatible source formats raise NotImplementedError. Native repack_from_gptq/awq hooks take priority; otherwise tensors are copied into a layout-compatible target and post_init performs runtime conversion. Copy repacking aligns v1/v2 zeros. Kernels whose post_init destroys checkpoint layout (Marlin, Machete, Swordfish, BitBLAS) are valid **targets**, not valid copy-repack sources. Start from a checkpoint-layout kernel such as Torch.
 
+`hf_post_init()` restores v1 GPTQ zero-point words to v2 runtime form for kernels declaring `REQUIRES_FORMAT_V2`, matching `hf_pack_layer(..., post_init=True)`. This also applies to split pack/initialize lifecycles and checkpoint-loaded v1 layers. Raw AWQ packing follows the kernel's declared `SUPPORTS_METHODS` as well as its legacy type label, including AllSpark's AWQ path.
+
+When copy repacking, floating scales and bias keep the source checkpoint-buffer dtype. The `dtype` argument to `hf_repack_layer()` selects target activation/output behavior; it does not authorize narrowing stored floating buffers. This prevents finite BF16/FP32 checkpoint values from becoming FP16 infinities or zeros merely through a layout-compatible copy.
+
 ## Conversion and migration paths
 
 | From → to | Source utility/path | Limits and safe use |
@@ -544,9 +548,11 @@ CPU GPTQ/AWQ fused, ATen, and AVX512 INT4 kernels can replace `qweight`, `qzeros
 
 A true runtime self-round-trip preserves the checkpoint snapshot for later export. Loading changed runtime values marks that snapshot non-exportable: saving, training restoration, or a move that requires checkpoint reconstruction raises rather than silently restoring stale weights. Reload checkpoint-layout weights to restore checkpoint export. A raw `module.state_dict()` taken while transformed can still expose runtime layouts; use the model's save API for a portable checkpoint. Snapshots captured inside `torch.inference_mode()` are cloned with inference mode disabled so later checkpoint loads can safely copy into the restored tensors.
 
-`clear_weight_cache()` refreshes derived CPU INT4 metadata while preserving the current packed operands; it does not restore the checkpoint snapshot over edits. For the ATen/fused implementations, moving to another device or changing the scale dtype to FP16/BF16 restores an exportable snapshot and lets the next forward build the target layout. A same-device move to FP32 keeps the live runtime layout. AWQ AVX512 keeps its FP32 affine operands across moves and clears. See the [CPU INT4 lifecycle reference](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/torch_fused_int4_transformations.md).
+`clear_weight_cache()` refreshes derived CPU INT4 metadata while preserving the current packed operands; it does not restore the checkpoint snapshot over edits. For the ATen/fused implementations, moving to another device or changing the scale dtype to FP16/BF16 restores an exportable snapshot and lets the next forward build the target layout. A same-device move to FP32 keeps the live runtime layout. AWQ AVX512 keeps its FP32 affine operands across moves and clears. See the [CPU INT4 lifecycle reference](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/torch_fused_int4_transformations.md).
 
 ### Safe repeated export and authenticated shard reuse
+
+EXL3 checkpoint passthrough accepts safe relative nested shard names from a safetensors index, including the per-layer `reshard()` layout `model.layers.0/layer.safetensors`. Absolute paths, backslashes, NUL bytes, and empty, `.` or `..` path components are rejected. Canonical Hugging Face snapshot symlinks to shared blobs remain supported.
 
 The writer saves model/generation configs without invoking Transformers' empty-state weight cleanup, so metadata preparation does not delete existing shards. Missing source-only `config.json` fields, including nested extension fields, are merged into the serialized config when the source config is available; live values win. Old `quantization_config`/`quantize_config` and attention-implementation fields are excluded from that merge rather than reviving stale quantization or runtime settings.
 

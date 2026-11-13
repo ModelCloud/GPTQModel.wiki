@@ -217,7 +217,7 @@ The remaining shared placement, offload, adapter, telemetry, and Hessian configu
 
 QQQ packed modules can be reconstructed inside a `torch.device("meta")` context during checkpoint restore. Their fixed packing/unpacking permutations are inverted as Python lists and materialized explicitly on CPU, even while checkpoint weight buffers remain meta. This avoids attempting `tolist()` or copying data from a meta permutation tensor; the runtime moves real permutation metadata to the packed weight's device when needed. The metadata is not a dense weight cache, and this fix does not widen the supported checkpoint/resume model or processor set.
 
-If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
+If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
 
 ## Rotation and QQQ
 
@@ -363,7 +363,7 @@ def qqq_gemm(
 
 Availability checks and prewarming go through the central extension registry. `prewarm_qqq_extension()` returns whether loading succeeded; `qqq_runtime_error()` is empty when available and otherwise reports the registry error or a fallback diagnostic. The native wrapper raises if the required operation is unavailable. A supported GPU plus a runtime-only PyTorch installation is not sufficient to guarantee JIT compilation: a working compiler/toolkit, headers, Ninja, and compatible device build targets are required.
 
-The source dependency baseline is Python `>=3.10` and PyTorch `>=2.14.1`; consult the checked-out `pyproject.toml` and `requirements.txt` rather than using an older QQQ package's installation requirements.
+The source dependency baseline is Python `>=3.10` and PyTorch `>=2.14.1` on Python <3.11 or `>=2.15.0` on Python >=3.11; consult the checked-out `pyproject.toml` and `requirements.txt` rather than using an older QQQ package's installation requirements.
 
 ### Apple silicon: two distinct `mlx_qqq` components
 
@@ -415,7 +415,7 @@ See [MLX on Apple Silicon](MLX-Apple-Silicon) for installation, model conversion
 
 ## Source files
 
-The behavior above follows the implementation at [3acc0e460](https://github.com/ModelCloud/GPTQModel/commit/737474a4892358f244da130d90656e3bb4d6d7d9). Relevant paths in the repository:
+The behavior above follows the implementation at [3acc0e460](https://github.com/ModelCloud/GPTQModel/commit/7e63a41843a41b10ded2414ed579f697381402c7). Relevant paths in the repository:
 
 | Path | Responsibility |
 | --- | --- |
