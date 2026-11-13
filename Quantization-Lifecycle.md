@@ -40,7 +40,7 @@ There are two distinct execution paths:
 | Calibration-based | `quantize_config.uses_weight_only_lifecycle()` returns `False` | `ModuleLooper` | Input capture, subset statistics, and post-process replay as required by the processors |
 | Weight-only | That method returns `True` | `WeightOnlyLooper` with `WeightOnlyProcessor` | None; conversion uses the source weights directly |
 
-This page follows the implementation at source revision [`70579a771423767da2af57b67d2d3adf014eebb6`](https://github.com/ModelCloud/GPTQModel/tree/70579a771423767da2af57b67d2d3adf014eebb6). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+This page follows the implementation at source revision [`737474a4892358f244da130d90656e3bb4d6d7d9`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -316,7 +316,7 @@ For each processor it:
 2. Applies `is_skipped()` and model/dynamic eligibility.
 3. Resolves subsets and their device/forward plans.
 4. Calls `run_subset_stage()` for each subset or expert chunk.
-5. Replays outputs after processing when `execution_config.fwd_replay_after_process` requires it.
+5. Replays outputs after processing when `processor.lifecycle.forward.replay_after_process` requires it.
 6. Updates the processor input cache for the next layer.
 
 All consumers that need a dense/reconstructed module run before its base quantizer packs it. Per-module finalization follows the processor chain in reverse, allowing EoRA to preserve its adapter before the quantizer restores the base reconstructed weights and replaces the dense module.
@@ -460,12 +460,14 @@ Checkpointing captures **quantization execution**, not an arbitrary Python proce
 | Layer order | `true_sequential=True` |
 | Disk backing | `offload_to_disk=True` |
 | Source | Local `model.safetensors` or `model.safetensors.index.json` plus referenced shards and `config.json` |
-| Disallowed config features | Dynamic rules/exclusions, GPTAQ, FOEM, rotation, `lm_head` quantization, and embedding quantization |
+| Disallowed config features | GPTAQ, FOEM, rotation, `lm_head` quantization, and embedding quantization. Ordered `dynamic` overrides/exclusions are supported when the configuration is identical on resume. |
 | Adapter | No adapter or an exact `Lora` instance; EXL3 additionally rejects adapter/EoRA generation |
 | Thread | Quantization must run on the main thread for scoped signal handling |
 | Placement serialization | CPU and CUDA device tags; ROCm uses PyTorch's `cuda` namespace; no general MPS/XPU/NPU continuation adapter |
 
 Qwen2 continuation covers sources with tied or untied word embeddings. The remaining restrictions above still apply; support for `qwen2` does not admit other Qwen model types automatically. An unsupported model type raises an error naming the supported set and the requested type.
+
+Dynamic per-module settings are resolved once when the module is scheduled; the winning rule, packing fields, kernel, and method-specific options are recorded with the completed packed module. This includes FP8 scales/format and BitsAndBytes block/compression settings. Resume restores those per-module values instead of applying global defaults again; runtime coverage exclusions remain dense and are restored as exclusions. Keep the original rule order and calibration inputs unchanged across attempts. See the [resolved module / checkpoint contracts](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/quantization-lifecycle-contracts.md#per-module-settings-api).
 
 `QuantizationCheckpointAdapter.bind()` separately permits these **exact processor chains**:
 
@@ -567,7 +569,7 @@ Strict topology compares visible GPU ordering, UUIDs, serials when available, na
 
 ### Continuation format and failure checks
 
-`ContinuationCodec.VERSION` is `2`; the quantization adapter version is `3`, store version is `1`, and scheduler continuation version is `1` at this revision. These are different schemas.
+`ContinuationCodec.VERSION` is `2`; the quantization adapter version is `6`, store version is `1`, and scheduler continuation version is `1` at this revision. These are different schemas.
 
 Supported values are finite scalar values, dense materialized strided CPU/CUDA tensors, supported `torch.device` metadata, exact `InputCache` instances, dictionaries with string/integer/boolean keys, lists, and tuples. The codec rejects cyclic structures, unsupported objects/devices/layouts, and nonfinite scalar values. It does not pickle Python objects or deserialize executable code.
 

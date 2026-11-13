@@ -18,7 +18,7 @@
 </details>
 <!-- navigation:end -->
 
-GPT-QModel supports packed GPTQ execution on Tenstorrent through Torch/XLA or native TTNN, plus a separate native block-float checkpoint family. This page describes source revision [`35987dfb7`](https://github.com/ModelCloud/GPTQModel/tree/35987dfb7433d9b539e5ca9656621473fcd1fbe8). The repository's hardware qualification uses Blackhole p300c cards; a declared device family is not qualification of every Tenstorrent architecture or model.
+GPT-QModel supports packed GPTQ execution on Tenstorrent through Torch/XLA or native TTNN, plus a separate native block-float checkpoint family. This page describes source revision [`35987dfb7`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9). The repository's hardware qualification uses Blackhole p300c cards; a declared device family is not qualification of every Tenstorrent architecture or model.
 
 ## Choose a checkpoint and execution path
 
@@ -42,7 +42,7 @@ PYTHON_BIN=python3.12 requirements/install-tenstorrent-py312.sh "$PWD"
 
 The installer uses Tenstorrent's package index and the CPU Torch index, installs the pinned manifest, and installs the checkout with `--no-deps`. The manifest pins CPU Torch `2.11.0+cpu`, Torch/XLA `2.9.0+gited8a445`, `pjrt-plugin-tt==1.5.0.dev20260831000501`, Transformers `5.22.2`, and NumPy `1.26.4`. This special stack predates the normal `torch>=2.14.1` requirement; do not replace the base package's pins globally or re-resolve this environment against them.
 
-Native TTNN additionally needs an importable vendor `ttnn` runtime and free devices. A PJRT installation alone does not establish native TTNN availability. The installer verifies PJRT in a separate subprocess. The repository records `sfpi`, `tenstorrent-dkms`, and `tenstorrent-tools` system versions separately; the Python installer does not install those system packages. See the [pinned runtime manifest](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/requirements/tenstorrent-py312.txt) and [installation/compatibility notes](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/docs/tenstorrent.md#install-and-versions), including the known maintenance-tool dependency conflicts.
+Native TTNN additionally needs an importable vendor `ttnn` runtime and free devices. A PJRT installation alone does not establish native TTNN availability. The installer verifies PJRT in a separate subprocess. The repository records `sfpi`, `tenstorrent-dkms`, and `tenstorrent-tools` system versions separately; the Python installer does not install those system packages. See the [pinned runtime manifest](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/requirements/tenstorrent-py312.txt) and [installation/compatibility notes](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/tenstorrent.md#install-and-versions), including the known maintenance-tool dependency conflicts.
 
 ## Load packed GPTQ on the cards
 
@@ -79,7 +79,7 @@ For Torch/XLA, use `BACKEND.GPTQ_TT_XLA` and an `xla:N` target in a **separate p
 
 TT-Metal permits one runtime owner per chip. Querying PJRT's addressable devices initializes it and claims the chips; switching to native TTNN afterward fails with `TTNNUnavailable`. Use separate processes when changing runtimes. Native `GPTQ_TTNN` device resolution avoids PJRT probes. The experimental `GPTQ_TT_BF8` kernel should not be assumed to share that complete model-loader path.
 
-The native mesh helper defaults to one device. Multi-card TTNN shards output features and gathers them over the fabric; `out_features` must divide evenly across the selected device count. Closing a native mesh through `release_device()` requests idle clocks. It returns `False` when there is no native mesh; it is not a PJRT shutdown API. Runtime thermal pacing defaults to a 5-second cooldown, an 80°C GDDR soft limit, and a 900-second maximum thermal wait. Unavailable telemetry skips the temperature guard. See the [runtime and hardware notes](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/docs/tenstorrent.md) for mesh ownership and pacing details.
+The native mesh helper defaults to one device. Multi-card TTNN shards output features and gathers them over the fabric; `out_features` must divide evenly across the selected device count. Closing a native mesh through `release_device()` requests idle clocks. It returns `False` when there is no native mesh; it is not a PJRT shutdown API. Runtime thermal pacing defaults to a 5-second cooldown, an 80°C GDDR soft limit, and a 900-second maximum thermal wait. Unavailable telemetry skips the temperature guard. See the [runtime and hardware notes](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/tenstorrent.md) for mesh ownership and pacing details.
 
 ## Create a native block-float checkpoint
 
@@ -134,6 +134,8 @@ The block-float loader detects the method from `config.json` and rebuilds module
 | Portable Torch | CPU and other declared device families use current-call dequantization and Torch operators. The main package does not automatically dispatch CPU layers to `ttbfp`. |
 | Standalone `gptqmodel_ext/ttbfp` | Separate C++17/OpenMP CPU library for `bf8_b`, `bf4_b`, `bf2_b`: scalar, AVX2+FMA, and AVX-512 runtime dispatch; packed GEMM, quantize/dequantize, and TT tile helpers. Its Python interface uses NumPy and optional Torch helpers. It is neither built by `setup.py` nor imported by `gptqmodel`. |
 
+CUDA eligibility is checked on the actual activation or token-ID tensor's device, not whichever GPU is current. The extension build result is shared, but the SM80+ capability check runs for each target: probing an older GPU does not disable native execution on a supported GPU, and a successful build does not enable native execution on an unsupported GPU. Ineligible devices keep the operation-local Torch fallback.
+
 Build the standalone library from the source checkout:
 
 ```bash
@@ -145,10 +147,10 @@ The standalone CPU library's upstream-LLK-compatible quantizer and the Python gr
 
 ## Source files
 
-- [Backend enum](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/gptqmodel/utils/backend.py), [config definitions](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/gptqmodel/quantization/config.py), [loader](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/gptqmodel/models/loader.py).
-- [XLA kernel](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/gptqmodel/nn_modules/qlinear/tt_xla.py), [TTNN kernel](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/gptqmodel/nn_modules/qlinear/ttnn.py), [GPTQ-to-bf8 runtime kernel](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/gptqmodel/nn_modules/qlinear/ttnn_blockfloat.py).
-- [Block-float modules](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/gptqmodel/nn_modules/qlinear/tt_blockfloat.py), [checkpoint loader](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/gptqmodel/models/tt_blockfloat_loader.py), [quantization script](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/scripts/tt_quantize_blockfloat.py).
-- [HIP emulation](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/gptqmodel/utils/tt_blockfloat_hip.py), [CUDA emulation](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/gptqmodel/utils/tt_blockfloat_cuda.py), [standalone CPU library](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/gptqmodel_ext/ttbfp/README.md).
+- [Backend enum](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/backend.py), [config definitions](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/quantization/config.py), [loader](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/models/loader.py).
+- [XLA kernel](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/nn_modules/qlinear/tt_xla.py), [TTNN kernel](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/nn_modules/qlinear/ttnn.py), [GPTQ-to-bf8 runtime kernel](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/nn_modules/qlinear/ttnn_blockfloat.py).
+- [Block-float modules](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/nn_modules/qlinear/tt_blockfloat.py), [checkpoint loader](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/models/tt_blockfloat_loader.py), [quantization script](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/scripts/tt_quantize_blockfloat.py).
+- [HIP emulation](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/tt_blockfloat_hip.py), [CUDA emulation](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/tt_blockfloat_cuda.py), [standalone CPU library](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel_ext/ttbfp/README.md).
 
 ## See also
 

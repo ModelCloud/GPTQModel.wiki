@@ -35,7 +35,7 @@
 
 Processors implement the algorithm-specific part of quantization: calibration hooks, statistics or activation capture, numerical conversion, reconstruction for sequential replay, packed-module installation, and adapter generation. The looper owns scheduling; the processor owns the work and state that scheduling invokes.
 
-This reference covers every direct `LoopProcessor` subclass in `gptqmodel/looper/` at source revision [`2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1`](https://github.com/ModelCloud/GPTQModel/tree/2630bedf1c6a7bc2370f0114a23000cc9fb1dfc1), including the planning-only `ModulePreProcessor`. For the full call graph, stages, device pools, offload policy, and resume transactions, read [Quantization Lifecycle](Quantization-Lifecycle).
+This reference covers every direct `LoopProcessor` subclass in `gptqmodel/looper/` at source revision [`737474a4892358f244da130d90656e3bb4d6d7d9`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9), including the planning-only `ModulePreProcessor`. For the full call graph, stages, device pools, offload policy, and resume transactions, read [Quantization Lifecycle](Quantization-Lifecycle).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -101,15 +101,11 @@ The base constructor in `gptqmodel/looper/loop_processor.py` is:
 
 ```python
 def __init__(
-        self,
-        tokenizer, qcfg: QuantizeConfig,
-        calibration,
-        prepare_dataset_func: Optional[Callable] = None,
-        calibration_concat_size: Optional[int] = None,
-        calibration_sort: Optional[str] = None,
-        calibration_concat_separator: Optional[str] = None,
-        batch_size: int = 1,
-        execution_config: Optional[ExecutionConfig] = None,
+    self,
+    tokenizer, qcfg: QuantizeConfig,
+    calibration: Optional[CalibrationConfig] = None,
+    forward: Optional[ForwardConfig] = None,
+    lifecycle: Optional[ProcessorLifecycleConfig] = None,
 ):
 ```
 
@@ -127,37 +123,39 @@ def __init__(
 | Thread-local batch/mask state | Current capture batch and active padding mask without cross-thread contamination |
 | `pb`, `layer_count` | Progress handle and layer-count metadata supplied by orchestration |
 
-When `calibration` is supplied, the base requires a nonempty sized input and a `prepare_dataset_func`. It delegates concatenation, sorting, batching, and separator handling to that function. Fewer than `256` supplied samples and prepared average sequence length below `256` generate warnings. Without supplied calibration it initializes zero batches and an empty calibration list; no-forward processors override verification as appropriate.
+When a `CalibrationConfig` with a dataset is supplied, the base requires nonempty sized input and a `prepare_dataset` callable. It delegates concatenation, sorting, batching, and separator handling according to that config. Fewer than `256` supplied samples and prepared average sequence length below `256` generate warnings. Without a supplied dataset it initializes zero batches and an empty calibration list; no-forward processors override verification as appropriate.
 
-Missing data and explicit empty data take different branches: `calibration=[]` is rejected by the supplied-data length check, but `calibration=None` creates `calibration_dataset=[]`. Several concrete verifiers reject only `None`, not an empty list, so their successful return does not prove that activation capture has usable batches. The base forwards the public `calibration_data_min_length` through `prepare_dataset_func` (a `functools.partial` binding), so the ordinary path honors the argument; multimodal `prepare_dataset` overrides receive it via `**kwargs` and may apply different filtering. See [Quantization Lifecycle](Quantization-Lifecycle) for the complete preparation chain.
+Missing data and explicit empty data take different branches: `CalibrationConfig(dataset=[])` is rejected by the supplied-data length check, but `CalibrationConfig()` creates `calibration_dataset=[]`. Several concrete verifiers reject only `None`, not an empty list, so their successful return does not prove that activation capture has usable batches. Processor construction binds the public `calibration_data_min_length` into `CalibrationConfig.prepare_dataset`, so the ordinary path honors the argument; multimodal `prepare_dataset` overrides receive it via `**kwargs` and may apply different filtering. See [Quantization Lifecycle](Quantization-Lifecycle) for the complete preparation chain.
 
 `result_save(key, value)`, `result_get(key, default=None)`, `result_pop(key, default=None)`, and `results()` provide locked result access; `results()` returns a mapping copy. The base is an override contract with no-op methods, not an `abc.ABC` implementation that automatically rejects missing overrides.
 
-### `ExecutionConfig`
+### Forward, calibration, and lifecycle contracts
 
 Actual source defaults:
 
 ```python
-@dataclass
-class ExecutionConfig:
-    require_fwd: bool = True
-    fwd_replay_after_process: bool = True
-    fwd_all_modules_in_single_pass: bool = False
-    subset_forward_early_stop: bool = False
-    enable_activation_capture: bool = False
-    capture_layer_forward_context: bool = False
+@dataclass(frozen=True)
+class ForwardConfig:
+    required: bool = True
+    replay_after_process: bool = True
+    all_modules_in_single_pass: bool = False
+    subset_early_stop: bool = False
+    activation_capture: bool = False
+    capture_layer_context: bool = False
 ```
 
 | Field | Effect |
 | --- | --- |
-| `require_fwd` | Needs activation forward/capture; false permits a quantization-only subset pass |
-| `fwd_replay_after_process` | Authoritative next-layer outputs come from a replay after processing, not the pre-solve subset forward |
-| `fwd_all_modules_in_single_pass` | Merges a layer's capture subsets; cached batches are still forwarded individually |
-| `subset_forward_early_stop` | Allows capture to stop once the last required subset hook fires |
-| `enable_activation_capture` | Enables capture-only module/hook participation, including model-tree capture markers |
-| `capture_layer_forward_context` | Preserves pristine layer inputs/kwargs/outputs for a processor that needs them despite later replay |
+| `required` | Needs activation forward/capture; false permits a quantization-only subset pass |
+| `replay_after_process` | Authoritative next-layer outputs come from a replay after processing, not the pre-solve subset forward |
+| `all_modules_in_single_pass` | Merges a layer's capture subsets; cached batches are still forwarded individually |
+| `subset_early_stop` | Allows capture to stop once the last required subset hook fires |
+| `activation_capture` | Enables capture-only module/hook participation, including model-tree capture markers |
+| `capture_layer_context` | Preserves pristine layer inputs/kwargs/outputs for a processor that needs them despite later replay |
 
-Effective constructor policies, assuming the default `require_fwd=True` where it is an argument:
+`CalibrationConfig(dataset=None, prepare_dataset=None, concat_size=None, sort=None, concat_separator=None, batch_size=1)` groups the data/preparation policy. `ProcessorLifecycleConfig` groups a `ForwardConfig` with a `CalibrationTypes` policy and `CheckpointSupport` role. The looper and checkpoint preflight read the declared lifecycle rather than inferring capabilities from processor-class names. A supplied `lifecycle` and a conflicting `forward` raise `ValueError`.
+
+Effective constructor policies, assuming the default `required=True` where it is an argument:
 
 | Processor | Forward | Replay after process | Single capture pass | Subset early stop | Activation capture | Original layer IO |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -377,7 +375,7 @@ If EoRA is the first processor, missing calibration is rejected; as a later proc
 
 Source: `gptqmodel/looper/native_processor.py`.
 
-Native capture preserves pristine per-module inputs for GPTAQ or positive-alpha FOEM. It combines a layer's subsets into one capture plan (`fwd_all_modules_in_single_pass=True`) and forwards each cached calibration batch through it, with no replay-after-process. The flag does not collapse the dataset or all model layers into a single forward. Each `preprocess()` allocates a list, and the hook detaches `inp[0]` and stages it according to the GPTAQ/FOEM device:
+Native capture preserves pristine per-module inputs for GPTAQ or positive-alpha FOEM. It combines a layer's subsets into one capture plan (`ForwardConfig.all_modules_in_single_pass=True`) and forwards each cached calibration batch through it, with no replay-after-process. The flag does not collapse the dataset or all model layers into a single forward. Each `preprocess()` allocates a list, and the hook detaches `inp[0]` and stages it according to the GPTAQ/FOEM device:
 
 | Device setting | Capture destination |
 | --- | --- |
@@ -415,7 +413,8 @@ Source: `gptqmodel/looper/weight_only_processor.py`. This class is a `LoopProces
 def __init__(
     self,
     tokenizer,
-    qcfg: RTNConfig | GGUFConfig | FP8Config | BitsAndBytesConfig,
+    qcfg: RTNConfig | GGUFConfig | FP8Config | BitsAndBytesConfig | NF12Config,
+    forward: Optional[ForwardConfig] = None,
 ):
 
 def quantize_module(
@@ -445,7 +444,7 @@ See [BitsAndBytes](BitsAndBytes), [GGUF](GGUF), and [FP8 and NVFP4](FP8-and-NVFP
 
 Source: `gptqmodel/looper/module_preprocessor.py`.
 
-This additional subclass is part of the execution chain when preprocessors are configured. It strips the primary quantizer's `calculate_w_wq_diff` argument and initializes with no calibration and no-forward/no-replay policy. Its label is `module-preprocessor`; calibration verification returns false and `process()` does nothing.
+This additional subclass is part of the execution chain when preprocessors are configured. It initializes with an empty `CalibrationConfig` and a no-forward/no-replay lifecycle policy. Its label is `module-preprocessor`; calibration verification returns false and `process()` does nothing.
 
 `preprocess()` walks configured preprocessors in order:
 
@@ -488,14 +487,14 @@ Extensions observe orchestration, not arbitrary partially completed processor ca
 | Unsupported hardware inferred from class name | Validate method/format/backend/device before construction; portable packing and accelerated inference are separate capabilities |
 | Blanket resume claims | Add an explicit supported state adapter and packed schema; the base continuation method is necessary but insufficient |
 
-When adding a processor, choose its `ExecutionConfig` first, define captured data and coverage semantics, isolate per-module overrides, make replay reconstruction and packing payload ownership explicit, and release temporary tensors as soon as their last consumer completes. If checkpointing is intended, specify persistent boundary state without arbitrary objects and extend the explicit adapter/packed-module allowlists. Changes to quantization math, packers, or kernels require the project's numerical/storage validation; processor logs alone do not validate correctness.
+When adding a processor, declare its `ProcessorLifecycleConfig` (forward policy, calibration policy, checkpoint role), define captured data and coverage semantics, isolate per-module overrides, make replay reconstruction and packing payload ownership explicit, and release temporary tensors as soon as their last consumer completes. If checkpointing is intended, specify persistent boundary state without arbitrary objects and extend the explicit packed-module schemas. Changes to quantization math, packers, or kernels require the project's numerical/storage validation; processor logs alone do not validate correctness.
 
 ## Source files
 
 | Path | Responsibility |
 | --- | --- |
 | `gptqmodel/models/base.py` | Constructs processor chains, selects weight-only path, composes `_eora_generate()` |
-| `gptqmodel/looper/loop_processor.py` | `ExecutionConfig`, shared state/results, logging, continuation, lifecycle hooks |
+| `gptqmodel/looper/loop_processor.py` | `ForwardConfig`, `CalibrationConfig`, `ProcessorLifecycleConfig`, shared state/results, logging, continuation, lifecycle hooks |
 | `gptqmodel/looper/named_module.py`, `input_cache.py` | Stable per-module state and batch-aligned inputs |
 | `gptqmodel/looper/module_looper.py`, `stage_layer.py`, `stage_subset.py`, `forward_executor.py` | Processor scheduling, capture, replay, finalization, coverage |
 | `gptqmodel/looper/gptq_processor.py` | GPTQ/GPTAQ/FOEM task dispatch, Hessian capture, replay and packing payloads |

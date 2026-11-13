@@ -21,7 +21,7 @@
 - [ParoConfig](#paroconfig)
 - [FP8Config](#fp8config)
 - [BitsAndBytesConfig](#bitsandbytesconfig)
-- [NF12ADConfig](#nf12adconfig)
+- [NF12Config](#nf12config)
 - [TTBlockfloatConfig](#ttblockfloatconfig)
 - [EXL3Config](#exl3config)
 - [GGUFConfig and structured bits](#ggufconfig-and-structured-bits)
@@ -43,9 +43,9 @@
 
 ## Overview
 
-`QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, `ParoConfig`, `NF12ADConfig`, or `TTBlockfloatConfig` directly.
+`QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, `ParoConfig`, `NF12Config`, or `TTBlockfloatConfig` directly.
 
-This reference describes the source API at revision [`35987dfb`](https://github.com/ModelCloud/GPTQModel/tree/35987dfb7433d9b539e5ca9656621473fcd1fbe8). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
+This reference describes the source API at revision [`35987dfb`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
 
 Most public classes are exported from `gptqmodel.quantization`. Import `TTBlockfloatConfig`, MoE routing classes, and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
 
@@ -147,7 +147,7 @@ The declared base bit choices are `[2, 3, 4, 5, 6, 7, 8]`. Without a method-spec
 | `ParoConfig` | PARO | PAROQUANT | 4 | 128 | True (base default) | Yes |
 | `EXL3Config` | EXL3 | EXL3 | 3.0 | forced -1 | forced False | Yes |
 | `FP8Config` | FP8 | float8_e4m3fn | 8 | forced -1 | forced False | No |
-| `NF12ADConfig` | NF12_AD (`nf12`) | NF12_AD (`nf12`) | 12 | forced -1 | forced False | No |
+| `NF12Config` | NF12 (`nf12`) | NF12 (`nf12`) | 12 | forced -1 | forced False | No |
 | `TTBlockfloatConfig` | TT_BLOCKFLOAT (`tt-blockfloat`) | TT_BLOCKFLOAT (`tt_blockfloat`) | 4 | forced 16 | forced False | Inference/export only; normal `quantize()` rejects it |
 | `BitsAndBytesConfig` | BITSANDBYTES | fp4 for 4-bit; int8 for 8-bit | 4 | forced -1 | forced False | No |
 | `GGUFConfig` | GGUF | q_0 for default 4-bit | 4 | fixed -1 | fixed False | No |
@@ -501,18 +501,18 @@ FP8 forces `group_size=-1`, `desc_act=False`, `sym=True` and requires bits=8. Co
 
 BitsAndBytes forces `group_size=-1`, `desc_act=False`, `sym=True`. Four-bit formats are `fp4` (default) and `nf4`; eight-bit format is `int8`. Block sizes are exactly 32, 64, 128, 256, 512, 1024, 2048 or 4096. `bnb_quant_type`, `bnb_block_size` and `bnb_compress_statistics` are compatibility properties/JSON aliases; they are not additional dataclass fields. Execution/packing needs the bitsandbytes implementation except for portable consumers such as the MLX packed-checkpoint path.
 
-## NF12ADConfig
+## NF12Config
 
-NF12 is a calibration-free, lossless encoding of BF16 weights using the AlpinDale tiled layout. Casting non-BF16 source weights to BF16 can be lossy; this is not a promise of identical backend arithmetic. See [NF12](NF12) for usage, storage overhead, geometry, native dependencies, and validation.
+NF12 is a calibration-free, lossless encoding of BF16 weights using the tiled layout. Casting non-BF16 source weights to BF16 can be lossy; this is not a promise of identical backend arithmetic. See [NF12](NF12) for usage, storage overhead, geometry, native dependencies, and validation.
 
 | Field | Default | Contract |
 | --- | --- | --- |
 | `bits` | `12` | Only supported width |
-| `method` / `format` | `METHOD.NF12_AD` / `FORMAT.NF12_AD` | Both serialize as `"nf12"`, not `"nf12_ad"` |
+| `method` / `format` | `METHOD.NF12` / `FORMAT.NF12` | Both serialize as `"nf12"` |
 | `group_size` / `desc_act` / `sym` | `-1` / `False` / `True` | Forced during normalization |
 | `exp_base` | `None` | Per-matrix minimum-escape search, or a global integer in `[0, 120]` |
 
-`uses_weight_only_lifecycle()` returns `True`. Dynamic `exp_base` overrides are rejected; dynamic bits/group size must remain compatible with 12/-1. Direct packing rejects smoothing. `QuantizeConfig(method="nf12", bits=12)` selects this class; `NF12ADConfig()` supplies its own 12-bit default. `BACKEND.NF12_AD` is the execution selector and retains the backend string `"nf12_ad"`.
+`uses_weight_only_lifecycle()` returns `True`. Dynamic `exp_base` overrides are rejected; dynamic bits/group size must remain compatible with 12/-1. Direct packing rejects smoothing. `QuantizeConfig(method="nf12", bits=12)` selects this class; `NF12Config()` supplies its own 12-bit default. `BACKEND.NF12` is the execution selector and serializes as `"nf12"`. The earlier AD-suffixed APIs/backend string are not compatibility aliases; see the [NF12 upgrade notes](NF12#quantize-save-and-reload).
 
 ## TTBlockfloatConfig
 
@@ -850,7 +850,7 @@ adapter = Lora(rank=16, path="./eora")
 | `METHOD.GPTQ` | `gptq` |
 | `METHOD.GGUF` | `gguf` |
 | `METHOD.FP8` | `fp8` |
-| `METHOD.NF12_AD` | `nf12` |
+| `METHOD.NF12` | `nf12` |
 | `METHOD.TT_BLOCKFLOAT` | `tt-blockfloat` |
 | `METHOD.BITSANDBYTES` | `bitsandbytes` |
 | `METHOD.QQQ` | `qqq` |
@@ -868,7 +868,7 @@ adapter = Lora(rank=16, path="./eora")
 | `FORMAT.GPTQ_P` | `gptq_p` |
 | `FORMAT.GGUF` | `gguf` |
 | `FORMAT.FP8` | `fp8` |
-| `FORMAT.NF12_AD` | `nf12` |
+| `FORMAT.NF12` | `nf12` |
 | `FORMAT.TT_BLOCKFLOAT` | `tt_blockfloat` |
 | `FORMAT.BITSANDBYTES` | `bitsandbytes` |
 | `FORMAT.MARLIN` | `marlin` |

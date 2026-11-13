@@ -10,6 +10,7 @@
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Concepts](#concepts)
 - [Usage and configuration](#usage-and-configuration)
+- [Checkpoint restore](#checkpoint-restore)
 - [Rotation and QQQ](#rotation-and-qqq)
 - [Implementation internals](#implementation-internals)
 - [GSQ refinement](#gsq-refinement)
@@ -212,6 +213,12 @@ qcfg = QQQConfig(
 
 The remaining shared placement, offload, adapter, telemetry, and Hessian configuration fields are documented in [QuantizeConfig Reference](QuantizeConfig-Reference). Their presence on the base config must not be read as a promise that QQQ consumes GPTQ-specific options such as GPTAQ or FOEM.
 
+## Checkpoint restore
+
+QQQ packed modules can be reconstructed inside a `torch.device("meta")` context during checkpoint restore. Their fixed packing/unpacking permutations are inverted as Python lists and materialized explicitly on CPU, even while checkpoint weight buffers remain meta. This avoids attempting `tolist()` or copying data from a meta permutation tensor; the runtime moves real permutation metadata to the packed weight's device when needed. The metadata is not a dense weight cache, and this fix does not widen the supported checkpoint/resume model or processor set.
+
+If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
+
 ## Rotation and QQQ
 
 Rotation, activation ordering, and packed-layout permutations are three different operations:
@@ -408,7 +415,7 @@ See [MLX on Apple Silicon](MLX-Apple-Silicon) for installation, model conversion
 
 ## Source files
 
-The behavior above follows the implementation at [c9704b72](https://github.com/ModelCloud/GPTQModel/commit/c9704b72c86be13ad1a8a7fd124110bc38074128). Relevant paths in the repository:
+The behavior above follows the implementation at [3acc0e460](https://github.com/ModelCloud/GPTQModel/commit/737474a4892358f244da130d90656e3bb4d6d7d9). Relevant paths in the repository:
 
 | Path | Responsibility |
 | --- | --- |

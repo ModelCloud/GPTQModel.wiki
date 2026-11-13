@@ -23,7 +23,7 @@
 
 GPT-QModel has several independent memory and placement controls: quantization calculation pools, calibration-cache placement, optional forward data parallelism, lazy checkpoint materialization, and completed-module disk offload. These controls solve different problems. Merely exposing more GPUs does not enable parallel quantization, and inference `device_map="auto"` is not the quantization pool scheduler.
 
-This page describes commit [`9ce9ddbe`](https://github.com/ModelCloud/GPTQModel/tree/9ce9ddbee9b1075d0b54e180a91ba155482542b0). Device availability, model-definition strategy support, quantization method, Python threading mode, host RAM, and disk bandwidth affect the actual execution path.
+This page describes commit [`9ce9ddbe`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9). Device availability, model-definition strategy support, quantization method, Python threading mode, host RAM, and disk bandwidth affect the actual execution path.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -147,13 +147,15 @@ A caller's nonempty setting in either variable is preserved. If CUDA was already
 
 Expandable segments do not eliminate every wide-layer allocation failure. GPTQ's FP32 Hessian scales as `columns ** 2 * 4` bytes: at width 40960, the Hessian alone is **6.25 GiB**. Together with its Cholesky factor and cuSOLVER workspace, roughly three such buffers can coexist. Data-parallel devices retain full partial Hessians, and global materialization adds an accumulator on the target device. The native allocator can fail a multi-GiB request despite substantial reported free VRAM, including a `cuMemSetAccess` OOM with expandable segments.
 
-For these CUDA runs, select the async allocator before process startup:
+For affected NVIDIA CUDA runs, the async allocator is an option before process startup:
 
 ```bash
 PYTORCH_ALLOC_CONF=backend:cudaMallocAsync python quantize.py
 ```
 
 GPTQ logs this escape hatch when native-allocator Hessian OOM handling falls back to CPU. `cudaMallocAsync` is opt-in, not the package default, and does not reduce the mathematical workspace requirement. The repository's multi-GPU guide reports a completed 80-layer run on four RTX 4090s where native allocation failed, and 237/237 bit-identical tensors in a separate native-versus-async comparison; these are measured cases, not capacity guarantees.
+
+On ROCm, the non-native `cudaMallocAsync` backend is **not** a P2P workaround: even ordinary `Tensor.copy_` produced mismatched bytes in the tested configuration. GPT-QModel classifies its cross-device links as degraded and stages covered transfers through pinned host memory; see [allocator-managed peer access](#allocator-managed-peer-access). Prefer the native allocator for multi-GPU ROCm workloads.
 
 On the async backend, `torch.cuda.memory_snapshot()` and `torch.cuda.memory._record_memory_history()` are unsupported. Allocation/reservation statistics, `memory_summary()`, `mem_get_info()`, and `empty_cache()` remain available. `expandable_segments` is a native-allocator feature and is ignored by the async backend.
 
@@ -371,13 +373,13 @@ The source can be a local checkpoint directory, a safetensors file/index path, o
 | `.safetensors` shard listed in a standard index | The **complete indexed checkpoint**, not an incomplete one-shard subset |
 | Explicit `.safetensors.index.json` file | Only the shards named in that index, even if a different standard index is present |
 
-An explicitly selected index must pass normal shard/tensor validation; an invalid selection fails rather than silently switching sources. An unrelated invalid standard index does not override a named standalone file. If both standard indexes contain a named shard, their resolved tensor-to-shard maps must agree; otherwise selection raises and the caller must name the intended index explicitly. See the source [selection flow](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/docs/reshard-source-selection.md).
+An explicitly selected index must pass normal shard/tensor validation; an invalid selection fails rather than silently switching sources. An unrelated invalid standard index does not override a named standalone file. If both standard indexes contain a named shard, their resolved tensor-to-shard maps must agree; otherwise selection raises and the caller must name the intended index explicitly. See the source [selection flow](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/reshard-source-selection.md).
 
 `config` and its alias `shard_config` are mutually exclusive. The destination must be separate from the source, neither a parent nor a child of it, and not a symlink. A nonempty destination requires `overwrite=True` (replacement, not an in-place reshard). Output is written to staging before replacement. The old destination is moved into a uniquely reserved backup directory; a failed publish attempts to restore it. If restoration also fails, the backup is retained and its path is logged rather than deleting the only remaining copy. After successful publication, backup cleanup failure is a warning, not a failed reshard.
 
 Layer prefixes come from the loaded model/definition when possible and are supplemented by **every** recognized transformer-layer stack found in tensor names, including one-layer vision/text stacks alongside a larger decoder or several one-layer stacks. Numbered non-layer modules such as `mlp1.0` stay global. For custom layouts or missing config, set `ShardConfig(layer_prefixes=["model.layers"])` explicitly. `trust_remote_code=False` is the default; enable it only for checkpoint code you trust when deriving prefixes from config.
 
-The implementation reads safetensors headers, streams tensor payloads byte-for-byte through an **8 MiB buffer**, and keeps at most one source shard open; it does not mmap source weights. Config, tokenizer, processor, and eligible nested auxiliary files are copied alongside the new weight layout. Pickle checkpoints require conversion to safetensors first; no CLI or standalone GGUF export is implied. Source: [`gptqmodel/reshard.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/reshard.py).
+The implementation reads safetensors headers, streams tensor payloads byte-for-byte through an **8 MiB buffer**, and keeps at most one source shard open; it does not mmap source weights. Config, tokenizer, processor, and eligible nested auxiliary files are copied alongside the new weight layout. Pickle checkpoints require conversion to safetensors first; no CLI or standalone GGUF export is implied. Source: [`gptqmodel/reshard.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/reshard.py).
 
 ### Completed-module disk offload
 
@@ -427,7 +429,7 @@ No Accelerate execution hooks are attached. **`undo_offload_to_disk()` cannot re
 
 Meta tensor lookup uses the nearest index's scope. For example, `block/index.json` resolves `block.child.weight` through `child.weight`, not through a parent's short `weight` key. A full model-path alias is also accepted; conflicting scoped/full entries raise, a missing entry fails rather than selecting a same-shaped neighbor, and dtype/shape must match. This applies to ordinary bundles and reference indexes. Repeated ordinary offload recognizes meta-only persistent buffers as already offloaded instead of trying to serialize them again.
 
-See [safe export and authenticated reuse](Packing-Formats-and-Compatibility#safe-repeated-export-and-authenticated-shard-reuse) and the source [reference-offload contract](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/docs/safetensors-reference-offload.md).
+See [safe export and authenticated reuse](Packing-Formats-and-Compatibility#safe-repeated-export-and-authenticated-shard-reuse) and the source [reference-offload contract](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/safetensors-reference-offload.md).
 
 ### Restoring ordinary resident tensors
 
@@ -666,15 +668,21 @@ The dtype helper is intentionally limited, not a general `Tensor.element_size()`
 
 ### GPU peer access (P2P)
 
-PyTorch already enables peer access lazily inside its own copy path (`c10/cuda/PeerToPeerAccess.cpp` -> `CUDACachingAllocator::enablePeerAccess`). `gptqmodel/utils/p2p.py` additionally **pre-enables** links before the first cross-device transfer and routes GPT-QModel's covered transfers by direction. A working `j -> i` link does not establish that `i -> j` is safe: on some asymmetric ROCm topologies, a direct `Tensor.to()` or `copy_()` in the unsupported direction can segfault inside `hipMemcpyPeerAsync` instead of raising a Python exception.
+PyTorch already enables peer access lazily inside its own copy path (`c10/cuda/PeerToPeerAccess.cpp` -> `CUDACachingAllocator::enablePeerAccess`). `gptqmodel/utils/p2p.py` classifies directed links before covered transfers. For a native allocator, it **delegates enablement to PyTorch** rather than pre-enabling them through a raw runtime call. A working `j -> i` link does not establish that `i -> j` is safe: on some asymmetric ROCm topologies, a direct `Tensor.to()` or `copy_()` in the unsupported direction can segfault inside `hipMemcpyPeerAsync` instead of raising a Python exception.
 
-Enablement is best-effort and runs at most once per device set: in `ModuleLooper` and `WeightOnlyLooper` over the union of the quant/dense/MoE device pools, inside `clone_module_for_devices()` before cross-device staging, and for multi-device `device_map` loads. It goes through `ctypes` (`hipDeviceEnablePeerAccess` on ROCm, `cuCtxEnablePeerAccess` on CUDA) because PyTorch exposes `torch.cuda.can_device_access_peer` but no enable wrapper. "Already enabled" (error 704) counts as success, so repeated calls are idempotent, and a `strict=False` failure never raises — it logs one summary line. Peer access is *directed*: `i -> j` and `j -> i` are enabled and queried separately; `peer_matrix()` reports both directions.
+Classification is best-effort and runs at most once per device set: in `ModuleLooper` and `WeightOnlyLooper` over the union of the quant/dense/MoE device pools, inside `clone_module_for_devices()` before cross-device staging, and for multi-device `device_map` loads. On native CUDA/ROCm allocators, the implementation lets PyTorch enable peers lazily; on eligible non-native CUDA it may call `cuCtxEnablePeerAccess` through `ctypes`. Non-native ROCm links are not enabled or probed. With `strict=False`, enablement failures log a summary instead of raising. Peer access is *directed*: `i -> j` and `j -> i` are checked separately; `peer_matrix()` reports both directions.
 
 `PeerStatus.can_copy(src, dst)` permits a direct copy only for an `enabled` direction. Before enabling the runtime peer-copy fast path, GPT-QModel validates actual transferred bytes; a capability bit plus successful enablement is insufficient. Default `mode="auto"` also compares direct bandwidth with ordered host staging, even without a full diagnostic probe. A failed correctness check, unavailable measurement, or speed-gate failure marks the pair `degraded`. `mode="on"` skips the relative-speed veto but not correctness validation; with full probing the absolute bandwidth floor still applies. `can_transfer_directly()` uses an explicit/latest per-pair verdict, falling back to a cached capability query only when no verdict covers the pair. Unsupported, unverified and degraded verdicts stage through host memory. Forced enablement with a negative capability bit stays `unverified` and is not directly copied or probed. Enabling peer access cannot be undone, but these helpers can avoid using an unsafe link.
 
 `safe_move_to()` and `copy_tensor_to()` relay unsafe accelerator-to-accelerator transfers through a pinned CPU buffer, falling back to pageable CPU memory if pinning fails. The staged host-to-device leg is synchronous even if `non_blocking=True` was requested, so the temporary buffer cannot be released too soon. `safe_module_to()` instead bounces the whole module through CPU if any parameter/buffer needs an unsafe direction; it retains the module's normal `.to()`/`_apply` behavior. Healthy directions still use direct copies. Covered call sites include quantization module placement/cloning, HookedLinear input movement, LazyTurtle materialization, and GPTQ Hessian adoption/reduction and final quantized-weight movement, plus QQQ/VPTQ reductions.
 
-`peer_copy_batch()` uses the CUDA/HIP runtime API through `ctypes`, with the GIL released, for validated contiguous tensor batches. Module moves/cloning and nested activation/Hessian transfers use this path where eligible; noncontiguous, mixed-device, meta/offloaded or otherwise ineligible data retain their fallback. The small-leaf nested fast path is disabled on ROCm by default because of HIP expandable-segment/VMM peer-access faults; this does not disable the larger validated module-copy path.
+`peer_copy_batch()` uses the CUDA/HIP runtime API through `ctypes`, with the GIL released, for validated contiguous tensor batches **only when the allocator permits raw copies**. Module moves/cloning and nested activation/Hessian transfers use this path where eligible; noncontiguous, mixed-device, meta/offloaded or otherwise ineligible data retain their fallback. Native allocators withhold raw copies and use validated PyTorch `Tensor.copy_` for direct transfers; non-native ROCm stages through host memory. The small-leaf nested ROCm fast path remains disabled by default, independently of the larger covered module moves.
+
+### Allocator-managed peer access
+
+On both CUDA and ROCm, manually calling runtime peer enablement can leave current/future native expandable-segment (VMM) mappings inaccessible. The active allocator backend is read from `torch.cuda.get_allocator_backend()`; a stale configuration string does not authorize raw copies. Native allocators, even if expandable segments are currently disabled, leave peer enablement and direct copying to PyTorch. GPT-QModel's correctness probe checks the **same** `Tensor.copy_` path its movers use. This retains the direct peer link when validation succeeds rather than degrading it just because a raw runtime copy is unsafe.
+
+For a non-native ROCm backend such as `cudaMallocAsync`, even a same-device copy failed to preserve bytes on the tested configuration. Every directed pair is classified `degraded` with allocator-specific warning and covered moves use pinned-host staging; `mode="on"` cannot override the guard. An unreadable ROCm allocator backend also fails closed. Unknown CUDA backends delegate to PyTorch and withhold raw copies. See the [multi-GPU source flow](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/multi_gpu_quantization.md#allocator-managed-peer-enablement); this is distinct from a genuinely asymmetric peer topology.
 
 `use_torch_replicate=False` is now the default. Free-threaded/GIL-disabled runs always skip `torch.nn.parallel.replicate`, whose internal `broadcast_coalesced` is not thread-safe; enabling the option cannot override that guard. Asymmetric topologies also skip it in favor of deepcopy plus direction-aware movement. After a replication failure, that fast path is disabled for the rest of the process rather than retried on each layer. Logs summarize the topology and warn once per staged direction.
 
@@ -690,6 +698,7 @@ Configure P2P with `BaseQuantizeConfig.p2p` for quantization or `GPTQModel.load(
 | `min_ratio` | `1.0` | Required direct/ordered-host-staged bandwidth ratio for auto selection. |
 | `probe_mib` | `64` | Preferred diagnostic payload size in MiB; steps down under memory pressure. |
 | `use_torch_replicate` | `False` | Permits the optional Torch replication path only with the GIL enabled and otherwise eligible topology/build. |
+| `use_rocm_nested_peer_copy` | `False` | Opts into the small nested ROCm runtime-copy path where otherwise eligible; it never bypasses allocator safety checks. |
 
 ```python
 from gptqmodel import GPTQModel, P2PConfig, QuantizeConfig
@@ -710,7 +719,7 @@ P2P is not NCCL P2P. The GSQ `gloo`/`nccl` distributed path (`gptqmodel/quantiza
 | --- | --- |
 | Several GPUs are visible but work stays serial | Verify the relevant dense versus MoE strategy, effective device pool, method restriction, model support, GIL state, and stage's serial-forward rules. |
 | Invalid pool device despite the physical GPU existing | Use process-logical ordinals after `CUDA_VISIBLE_DEVICES`; ensure explicit pools are subsets after filtering. |
-| ROCm exit 139 in `hipMemcpyPeerAsync`, or a host-staging warning | Inspect both P2P directions, not just whether any link works. Covered quantization transfers use host staging for unsafe directions; Accelerate sharded inference is not covered. See [P2P safety and inference limits](#gpu-peer-access-p2p). |
+| ROCm exit 139 in `hipMemcpyPeerAsync`, or a host-staging warning | Inspect both P2P directions and the active allocator backend. Native allocators delegate peer enablement to PyTorch; non-native ROCm allocators host-stage covered transfers. Accelerate sharded inference is not covered. See [P2P safety and inference limits](#gpu-peer-access-p2p). |
 | OOM after enabling forward parallelism | Module replicas and their state can increase memory; try `auto_forward_data_parallel=False` independently of pool strategy. |
 | Wide-layer Hessian OOM despite free VRAM, or `cuMemSetAccess` OOM | Account for the Hessian, factor, workspace, and partials; try `PYTORCH_ALLOC_CONF=backend:cudaMallocAsync` before startup. See [allocator caveats](#cuda-allocator-defaults-and-wide-layer-ooms). |
 | Calibration cache still occupies CPU RAM | `None` follows capture placement; choose an explicit device or `"balanced"` if appropriate, and account for masks/kwargs too. |
@@ -725,30 +734,30 @@ Do not clean module working directories until finalizers, offload hooks, queued 
 
 ## Source files
 
-- [`gptqmodel/looper/input_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/looper/input_cache.py) — integrity-checked disk-backed replay sequences and tensor-lifetime diagnostics.
-- [`gptqmodel/_alloc_conf.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/_alloc_conf.py)
-- [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/quantization/gptq.py)
-- [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/quantization/config.py)
-- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/models/loader.py)
-- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/models/auto.py)
-- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/utils/importer.py)
-- [`gptqmodel/utils/structure.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/utils/structure.py)
-- [`gptqmodel/looper/module_looper.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/looper/module_looper.py)
-- [`gptqmodel/looper/stage_subset.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/looper/stage_subset.py)
-- [`gptqmodel/looper/stage_inputs_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/looper/stage_inputs_capture.py)
-- [`gptqmodel/utils/threadx.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/utils/threadx.py)
-- [`gptqmodel/utils/threads.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/utils/threads.py)
-- [`gptqmodel/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/__init__.py)
-- [`gptqmodel/utils/offload.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/utils/offload.py)
-- [`gptqmodel/utils/disk.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/utils/disk.py)
-- [`gptqmodel/utils/device.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/utils/device.py)
-- [`gptqmodel/utils/device_telemetry.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/utils/device_telemetry.py)
-- [`gptqmodel/utils/cuda_activation_buffer.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/utils/cuda_activation_buffer.py)
-- [`gptqmodel/utils/memory.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/utils/memory.py)
-- [`gptqmodel/utils/vram.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/utils/vram.py)
-- [`gptqmodel/utils/p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/gptqmodel/utils/p2p.py)
-- [`docs/multi_gpu_quantization.md`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/docs/multi_gpu_quantization.md)
-- [`scripts/benchmark_multi_gpu_p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/scripts/benchmark_multi_gpu_p2p.py)
+- [`gptqmodel/looper/input_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/looper/input_cache.py) — integrity-checked disk-backed replay sequences and tensor-lifetime diagnostics.
+- [`gptqmodel/_alloc_conf.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/_alloc_conf.py)
+- [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/quantization/gptq.py)
+- [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/quantization/config.py)
+- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/models/loader.py)
+- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/models/auto.py)
+- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/importer.py)
+- [`gptqmodel/utils/structure.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/structure.py)
+- [`gptqmodel/looper/module_looper.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/looper/module_looper.py)
+- [`gptqmodel/looper/stage_subset.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/looper/stage_subset.py)
+- [`gptqmodel/looper/stage_inputs_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/looper/stage_inputs_capture.py)
+- [`gptqmodel/utils/threadx.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/threadx.py)
+- [`gptqmodel/utils/threads.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/threads.py)
+- [`gptqmodel/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/__init__.py)
+- [`gptqmodel/utils/offload.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/offload.py)
+- [`gptqmodel/utils/disk.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/disk.py)
+- [`gptqmodel/utils/device.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/device.py)
+- [`gptqmodel/utils/device_telemetry.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/device_telemetry.py)
+- [`gptqmodel/utils/cuda_activation_buffer.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/cuda_activation_buffer.py)
+- [`gptqmodel/utils/memory.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/memory.py)
+- [`gptqmodel/utils/vram.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/vram.py)
+- [`gptqmodel/utils/p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/p2p.py)
+- [`docs/multi_gpu_quantization.md`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/multi_gpu_quantization.md)
+- [`scripts/benchmark_multi_gpu_p2p.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/scripts/benchmark_multi_gpu_p2p.py)
 
 ## See also
 

@@ -9,7 +9,7 @@
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Integration layers and ownership](#integration-layers-and-ownership)
-- [Loading through GPT-QModel and Transformers](#loading-through-gptqmodel-and-transformers)
+- [Loading through GPT-QModel and Transformers](#loading-through-gpt-qmodel-and-transformers)
 - [Config, dtype, tokenizer, and remote-code compatibility](#config-dtype-tokenizer-and-remote-code-compatibility)
 - [GGUF artifacts hosted on the Hub](#gguf-artifacts-hosted-on-the-hub)
 - [Hub download and ModelScope integration](#hub-download-and-modelscope-integration)
@@ -29,7 +29,7 @@
 
 GPT-QModel integrates with the Hugging Face ecosystem at several distinct levels: model/configuration/tokenizer loading, Transformers and Optimum quantized-layer selection and packing, checkpoint serialization, PEFT adapter interoperability, and local replacements for optional Hub kernels. These layers should not be confused: a checkpoint being hosted on the Hub does not imply that every Transformers backend can execute its packing format.
 
-This page describes [source revision 72cde6db](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
+This page describes [source revision 737474a48](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
 
 ```bash
 pip install 'gptqmodel[hf]' peft

@@ -40,7 +40,7 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `9ce9ddbee9b1075d0b54e180a91ba155482542b0`](https://github.com/ModelCloud/GPTQModel/tree/9ce9ddbee9b1075d0b54e180a91ba155482542b0). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
+This page describes the implementation at [source revision `737474a4892358f244da130d90656e3bb4d6d7d9`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -378,27 +378,22 @@ def __init__(
     self,
     tokenizer,
     qcfg: QuantizeConfig,
-    calibration,
-    prepare_dataset_func,
-    calibration_concat_size: Optional[int],
-    calibration_sort: Optional[str],
-    batch_size: int,
+    calibration: CalibrationConfig,
     gptq_model,
     model,
-    require_fwd: bool = True,
+    forward: Optional[ForwardConfig] = None,
     calculate_w_wq_diff: bool = False,
-    calibration_concat_separator: Optional[str] = None,
 ):
 ```
 
 The model sets `AWQ_BATCH_SIZE` from the requested quantization batch size and schedules shared preprocessors before `AWQProcessor`. Its execution configuration requires forwards by default, enables activation capture, requests replay after processing, and permits early stopping of subset forwards:
 
 ```python
-ExecutionConfig(
-    require_fwd=require_fwd,
-    fwd_replay_after_process=True,
-    subset_forward_early_stop=True,
-    enable_activation_capture=True,
+ForwardConfig(
+    required=True,
+    replay_after_process=True,
+    subset_early_stop=True,
+    activation_capture=True,
 )
 ```
 
@@ -654,7 +649,9 @@ The optional dependency in this revision is `bitblas==0.1.0.post1`; the runtime 
 
 `AwqTorchLinear` uses `dequantize_gemm()` followed by `matmul_fp32_reduce()`, keeping packed weights as persistent state and constructing dense weights only for the current computation. It accepts 2–8-bit GEMM packing and preserves input dtype at output. FP16/BF16 inputs use that compute dtype; other input dtypes are cast to FP16 internally and restored at output. Its current `forward()` deliberately remains the dense reference path and does not invoke its CPU-AVX512 helper methods. Select `AWQ_TORCH_CPU_AVX512` explicitly, or use `AUTO` to choose a compatible packed kernel, for that optimized BF16 path. The portable implementation does not promise the latency or peak workspace of a fused packed kernel.
 
-Stored scales and bias retain their source precision through `pack()`, `post_init()`, and repeated forwards with different activation dtypes. The model loader restores Torch AWQ's checkpoint scales and bias after Accelerate's model-dtype cast. Forward converts scales only for the current computation and moves bias without narrowing it; a wider or incomparable-dtype bias is added to the FP32 reduction before the final output cast. An FP16 call therefore cannot permanently zero a tiny BF16 scale used by a later BF16 call, and a stored FP32 bias is not overflowed or rounded before cancellation. These guarantees concern the portable Torch implementation, not the separate operand contracts of native AWQ GEMM/GEMV kernels. See the [runtime precision flow](https://github.com/ModelCloud/GPTQModel/blob/9ce9ddbee9b1075d0b54e180a91ba155482542b0/docs/awq-runtime-dtype-precision.md).
+`dequantize_gemm()` now reconstructs packed weights in group-aligned input-row tiles instead of expanding group scales/zeros and column reorder indices across the full matrix. The temporary decode workspace is bounded by a tile; the dense weight still exists only for the current forward, never as a persistent cache. The result matches the prior arithmetic for bits 2, 3, 4, and 8, and ragged input-feature tails retain their last group's scale while returning exactly `in_features` rows. A missing packed zero-point tensor raises `ValueError`; `group_size=-1` treats the whole row as one group. See the [AWQ dequantization flow and measured memory](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/awq-dequantize-tiling.md). These are portable Torch decoding changes, not new configuration flags or automatic selection of a fused backend.
+
+Stored scales and bias retain their source precision through `pack()`, `post_init()`, and repeated forwards with different activation dtypes. The model loader restores Torch AWQ's checkpoint scales and bias after Accelerate's model-dtype cast. Forward converts scales only for the current computation and moves bias without narrowing it; a wider or incomparable-dtype bias is added to the FP32 reduction before the final output cast. An FP16 call therefore cannot permanently zero a tiny BF16 scale used by a later BF16 call, and a stored FP32 bias is not overflowed or rounded before cancellation. These guarantees concern the portable Torch implementation, not the separate operand contracts of native AWQ GEMM/GEMV kernels. See the [runtime precision flow](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/awq-runtime-dtype-precision.md).
 
 The shared dequantization helper also supports FP32 computation for ParoQuant's dense fallback. It multiplies codes by temporary FP32 scales directly, avoiding a half-precision intermediate that could underflow or overflow. This does not change `AwqTorchLinear.forward()`'s FP16/BF16 compute policy or retain dense weights between calls.
 
@@ -718,7 +715,7 @@ The JIT sources are `gptqmodel_ext/awq/torch_bind.cpp`, `quantization/gemm_cuda_
 
 `awq_gemm_pack_backend(device_type, is_rocm, weight_only)`, defined in `utils/backend.py`, returns `AWQ_TORCH` for weight-only lifecycle exports, ROCm, or any non-CUDA device; otherwise it returns `AWQ_GEMM`. Both pack the same AWQ GEMM layout. The public model lifecycle uses this to avoid requiring CUDA headers just to write a GEMM checkpoint on another device. NPU AWQ quantization explicitly requires GEMM format.
 
-The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>=5.20.2`. These are revision-specific package requirements, not minimum versions for the AWQ algorithm itself. Optional kernel requirements remain additional constraints; follow [Installation and quickstart](Installation-and-Quickstart) for the installed release.
+The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11. These are revision-specific package requirements, not minimum versions for the AWQ algorithm itself. Optional kernel requirements remain additional constraints; follow [Installation and quickstart](Installation-and-Quickstart) for the installed release.
 
 ## GSQ refinement
 
@@ -749,7 +746,7 @@ The source revision declares Python >= 3.10, `torch>=2.14.1`, and `transformers>
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/9ce9ddbee9b1075d0b54e180a91ba155482542b0).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9).
 
 | Area | Key paths |
 | --- | --- |

@@ -31,7 +31,7 @@ A quantized checkpoint is a **tensor layout plus a configuration contract**, not
 
 Here, **checkpoint** means a saved model artifact for loading or distribution. `model.save()` does not create the interrupted-quantization resume state managed by `CheckpointConfig`; see [Quantization Lifecycle](Quantization-Lifecycle) for that separate contract.
 
-This page describes revision [`35987dfb7`](https://github.com/ModelCloud/GPTQModel/tree/35987dfb7433d9b539e5ca9656621473fcd1fbe8). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
+This page describes revision [`35987dfb7`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -74,7 +74,7 @@ The following names and values are the complete enum in `gptqmodel/quantization/
 | `GPTQ_P` / `gptq_p` | GPTQ; RTN; automatic for GPTQ 5/6/7-bit | Word-aligned split bit planes; true-zero semantics | Planar-aware Torch/MLX consumers in this revision; not legacy GPTQ interchange. |
 | `GGUF` / `gguf` | GGUF weight-only config | GGUF subtype-specific block bytes in uint8 qweight, or native GGUF input | GGUF Torch/C++/CUDA/Triton/MLX paths with different subtype coverage; native GGUF architecture profiles are separately gated. |
 | `FP8` / `fp8` | FP8 weight-only config | float8 weight + FP32 weight_scale_inv | FP8 Torch/MLX; subtype and inverse-scale semantics must match. |
-| `NF12_AD` / `nf12` | NF12ADConfig, calibration-free | `nf12_packed` uint8 matrix, int16 escape groups, uint8 exponent base | NF12ADLinear: optional NVIDIA CUDA or RDNA4 HIP acceleration, otherwise Torch decode/matmul; BF16-lossless AlpinDale tiled layout. |
+| `NF12` / `nf12` | NF12Config, calibration-free | `nf12_packed` uint8 matrix, int16 escape groups, uint8 exponent base | NF12Linear: optional NVIDIA CUDA or RDNA4 HIP acceleration, otherwise Torch decode/matmul; BF16-lossless tiled layout. |
 | `TT_BLOCKFLOAT` / `tt_blockfloat` | `METHOD.TT_BLOCKFLOAT` (`tt-blockfloat`); dedicated grid-aware conversion script | Packed uint8 `codes`, int8 `exponents` per 16 values, int64 `code_shape`; safetensors shards/index | `TTBlockfloatLinear`/embedding/tied head via the special loader; eligible CUDA/HIP emulation or portable Torch. Distinct from packed GPTQ and GPTQ-to-bf8 runtime conversion. See [Tenstorrent](Tenstorrent). |
 | `BITSANDBYTES` / `bitsandbytes` | BitsAndBytes weight-only config | Packed 4-bit codebook + quant state, or int8 row-scaled weight | BitsAndBytes runtime and MLX reader; not automatically the standard HF BitsAndBytes saved schema. |
 | `MARLIN` / `marlin` | Historical GPTQ/AWQ layout token | Family-sensitive Marlin loading contract; runtime tile repack | Matching GPTQ/AWQ Marlin backend, or MLX. New quantization to this token is rejected. |
@@ -544,7 +544,7 @@ CPU GPTQ/AWQ fused, ATen, and AVX512 INT4 kernels can replace `qweight`, `qzeros
 
 A true runtime self-round-trip preserves the checkpoint snapshot for later export. Loading changed runtime values marks that snapshot non-exportable: saving, training restoration, or a move that requires checkpoint reconstruction raises rather than silently restoring stale weights. Reload checkpoint-layout weights to restore checkpoint export. A raw `module.state_dict()` taken while transformed can still expose runtime layouts; use the model's save API for a portable checkpoint. Snapshots captured inside `torch.inference_mode()` are cloned with inference mode disabled so later checkpoint loads can safely copy into the restored tensors.
 
-`clear_weight_cache()` refreshes derived CPU INT4 metadata while preserving the current packed operands; it does not restore the checkpoint snapshot over edits. For the ATen/fused implementations, moving to another device or changing the scale dtype to FP16/BF16 restores an exportable snapshot and lets the next forward build the target layout. A same-device move to FP32 keeps the live runtime layout. AWQ AVX512 keeps its FP32 affine operands across moves and clears. See the [CPU INT4 lifecycle reference](https://github.com/ModelCloud/GPTQModel/blob/35987dfb7433d9b539e5ca9656621473fcd1fbe8/docs/torch_fused_int4_transformations.md).
+`clear_weight_cache()` refreshes derived CPU INT4 metadata while preserving the current packed operands; it does not restore the checkpoint snapshot over edits. For the ATen/fused implementations, moving to another device or changing the scale dtype to FP16/BF16 restores an exportable snapshot and lets the next forward build the target layout. A same-device move to FP32 keeps the live runtime layout. AWQ AVX512 keeps its FP32 affine operands across moves and clears. See the [CPU INT4 lifecycle reference](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/torch_fused_int4_transformations.md).
 
 ### Safe repeated export and authenticated shard reuse
 

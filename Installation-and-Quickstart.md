@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.10.0**, verified against source revision [`35987dfb7433d9b539e5ca9656621473fcd1fbe8`](https://github.com/ModelCloud/GPTQModel/tree/35987dfb7433d9b539e5ca9656621473fcd1fbe8). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.10.0**, verified against source revision [`737474a4892358f244da130d90656e3bb4d6d7d9`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -63,11 +63,11 @@ Runtime dependencies come from `requirements.txt`. The exact declarations in thi
 | Dependency | Requirement |
 | --- | --- |
 | `torch` | `>=2.14.1` |
-| `transformers` | `>=5.20.2` |
+| `transformers` | `>=5.20.2` on Python <3.11; `>=5.22.2` on Python >=3.11 |
 | `accelerate` | `>=1.15.0` |
 | `safetensors` | `>=0.8.0` |
 | `filelock` | `>=4.1.0` on Python <3.11; `>=4.2.4` on >=3.11 |
-| `threadpoolctl` | `>=3.7.0` |
+| `threadpoolctl` | `>=3.8.0` |
 | `packaging` | `>=26.3` |
 | `device-smi` | `>=0.5.7` |
 | `protobuf` | `>=7.36.2` |
@@ -80,7 +80,7 @@ Runtime dependencies come from `requirements.txt`. The exact declarations in thi
 | `ninja` | `>=1.13.2` |
 | `datasets` | `>=5.1.0` |
 | `torchao` | `>=0.18.0` |
-| `defuser` | `>=0.0.29` |
+| `defuser` | `>=0.0.30` |
 | `xxhash` | `>=4.0.2` |
 
 The package build uses `setuptools.build_meta` with `setuptools>=84.2.1,<85`. `setup.py` reads the version from `gptqmodel/version.py`, discovers packages, and includes extension sources. It does not compile every inference kernel during `pip install`; many native extensions are built on first use.
@@ -165,7 +165,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 35987dfb7433d9b539e5ca9656621473fcd1fbe8
+git checkout --detach 737474a4892358f244da130d90656e3bb4d6d7d9
 python -m pip install -v .
 ```
 
@@ -680,7 +680,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/35987dfb7433d9b539e5ca9656621473fcd1fbe8):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.

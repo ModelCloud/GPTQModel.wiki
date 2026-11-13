@@ -29,7 +29,7 @@
 
 Quantization quality needs more than a successful load or plausible generated sentence. GPT-QModel's current model-test evaluation delegates benchmark execution to [Evalution](https://github.com/ModelCloud/Evalution), while repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
 
-This page documents source revision [`c1976918`](https://github.com/ModelCloud/GPTQModel/tree/c1976918cfe3703fbcf6d1ce2440a82b26394375). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
+This page documents source revision [`c1976918`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -69,7 +69,7 @@ Do not substitute one row for another. A kernel can pass numerical tests while d
 | Python | `>=3.10` in `pyproject.toml`. |
 | Evalution | Optional `eval` extra declares `Evalution>=0.0.17`; `tests/eval.py` imports it on demand and raises an installation error when absent. |
 | Core tokenizer/data dependencies | `tokenicer>=0.0.14`, `datasets>=5.1.0`, `pypcre>=0.6.4` in `requirements.txt`. |
-| Core Torch/Transformers declarations | `torch>=2.14.1`, `transformers>=5.20.2` in the current requirements. Historical artifact versions below differ intentionally. |
+| Core Torch/Transformers declarations | `torch>=2.14.1`; `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 in the current requirements. Historical artifact versions below differ intentionally. |
 | Model tests | `test` extra includes `pytest>=9.1.1`, `pytest-timeout>=2.4.0`, `parameterized>=0.9.0`. Large model fixtures and dataset access are separate requirements. |
 | Engine evaluations | vLLM/SGLang optional environments and accepted checkpoint formats apply; see [Serving](Serving). |
 | CUDA/ROCm/MLX | Use a backend supported by the actual hardware/build. No single CUDA/ROCm minimum belongs to the generic evaluation helper. The legacy MMLU-Pro runner hard-codes `.cuda()` during prompt-length checks, and the VPTQ comparison script explicitly requires a CUDA device. Neither is a device-neutral MLX evaluation harness. |
@@ -503,7 +503,7 @@ Model-specific protocol matters. For example, `tests/models/test_llama3_2.py` ex
 
 ## W4A GSM8K evidence: what the artifact does and does not prove
 
-`docs/gptq-w4a-gsm8k-validation.json` records an **October 7, 2026** campaign at runtime commit `7b6814c21e6774ad1b78b5b723d28d7f187e09d8`. Its scope explicitly says saved full-model GPTQ checkpoints, **no fresh weight quantization**. It is historical evidence, not a claim that all experimental policies remain supported by current loading code.
+`docs/gptq-w4a-gsm8k-validation.json` records an **October 7, 2026** campaign at runtime commit `737474a4892358f244da130d90656e3bb4d6d7d9`. Its scope explicitly says saved full-model GPTQ checkpoints, **no fresh weight quantization**. It is historical evidence, not a claim that all experimental policies remain supported by current loading code.
 
 | Protocol item | Recorded value |
 |---|---|
