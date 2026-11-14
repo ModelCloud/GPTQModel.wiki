@@ -40,7 +40,7 @@ There are two distinct execution paths:
 | Calibration-based | `quantize_config.uses_weight_only_lifecycle()` returns `False` | `ModuleLooper` | Input capture, subset statistics, and post-process replay as required by the processors |
 | Weight-only | That method returns `True` | `WeightOnlyLooper` with `WeightOnlyProcessor` | None; conversion uses the source weights directly |
 
-This page follows the implementation at source revision [`daa5dae058f71623391184141a4099d0b10e018b`](https://github.com/ModelCloud/GPTQModel/tree/daa5dae058f71623391184141a4099d0b10e018b). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+This page follows the implementation at source revision [`e088f0d2309d04fd8fca90d1c381706277dd4ac6`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -121,6 +121,8 @@ def quantize(
 | `fuse` | `None` | Inherit the wrapper's fusion opt-in. `True` requests qualified post-quantization QKV/gate-up fusion; `False` disables it. A requested definition contract is validated before calibration. Not a `QuantizeConfig` field; see [Projection Fusion](Projection-Fusion). |
 
 The return value is the looper's mapping from processor labels to log-row lists. The annotation describes string-valued rows, but actual rows can contain additional numeric/structured diagnostic values. Treat the return as quantization diagnostics, not as the packed model; the model is mutated in place.
+
+After successful finalization, both calibration and weight-only paths print `Quantize summary:` with layer/module counts, elapsed duration, and, when supported, `peak VRAM ... GiB (per-device max)`. This is the largest peak allocation among GPUs actually used by the run, not a sum or necessarily the current GPU. The summary follows `after_quantize()` and requested fusion/runtime installation; failed finalization does not print a success summary. Internal processor-label logs are normalized into layer/module counts before reporting.
 
 Fusion remains disabled unless explicitly requested through loading,
 `quantize(..., fuse=True)`, or `model.fuse()`. Finalization applies a requested
@@ -250,9 +252,9 @@ model.quantize(calibration)
 Processing order matters:
 
 1. Normalize and tokenize samples; validate token/mask structure.
-2. Trim overlong rows where the helper resolves a maximum-position limit.
+2. Trim overlong rows where the helper resolves a maximum-position limit, using `tokenizer.truncation_side` (default `right`), independently of padding side. Left truncation keeps the tail; right truncation keeps the prefix. IDs and masks are sliced together.
 3. Remove examples with input length **less than or equal to** `calibration_data_min_length` (helper default `10`).
-4. Optionally concatenate into fixed-size calibration blocks, including the configured separator.
+4. Optionally concatenate every row of each normalized multirow item into fixed-size calibration blocks, including the configured separator; rows after the first are no longer discarded.
 5. Sort ascending/descending by length, shuffle, or preserve order.
 6. Batch/collate according to `batch_size` and the model's batch-quantization support.
 
@@ -261,6 +263,8 @@ Processing order matters:
 `LoopProcessor` computes `num_batches` and `total_calibration_tokens` from prepared batches; token counting uses attention masks when available. Batch indices are stored in thread-local state during forward replay so capture order can remain deterministic even with multiple forward workers. Each processor has a cache; processors that return `False` from `verify_calibration_dataset(index)` can reuse the preceding processor's cache. Raw prepared datasets are released once initial input capture is complete.
 
 An iterable accepted by the preparation helper is not a promise that every unsized generator can be passed directly to `quantize()`: processor construction calls `len(calibration)` before preparation. Supply a sized input or the supported dataset abstraction.
+
+The separate `iter_calibration_windows(tokenizer, text, seqlen=256, nsamples=32, ...)` helper samples the full tokenized corpus. For multiple windows it spaces starts across `0..total_tokens-seqlen`, including both the prefix and tail; one window stays anchored at zero. Short corpora can still overlap or repeat windows, with warnings. This is different from the `utils/data.py` evaluation loader, which explicitly rejects streaming `IterableDataset` inputs; see [Evaluation](Evaluation#data-preparation-helpers-utilsdatapy).
 
 The empty-dataset guard also runs **after** `prepare_dataset_func` returns: if preparation filtered out every row — for example, all `input_ids` at or below `calibration_data_min_length` — construction raises `ValueError` naming that setting as the likely cause. Lower `calibration_data_min_length` or provide longer calibration samples.
 
@@ -275,6 +279,8 @@ The constructor installs the shared `ForwardExecutor`, device pools and module-d
 ### `StageInputsCapture`
 
 The stage installs a forward pre-hook on the first decoder layer. For each calibration batch, the ordinary model forward reaches that hook, which saves the layer's positional input list, attention mask, position IDs, extra keyword arguments, and model-specific capture data. It raises the intentional stop-forward sentinel so the remainder of the model need not execute merely to obtain the first decoder input.
+
+Hybrid Transformers models replay each decoder with its own layer-type kwargs, not the first layer's mask/RoPE everywhere. Capture uses Transformers' registered mask-builder table for full, sliding-window, and chunked attention and retains per-type rotary tuples where needed. Layer execution selects the current layer type for both calibration and post-process replay, preserving padding and local-window semantics.
 
 The first layer's checkpoint path is resolved in this order:
 
@@ -477,7 +483,7 @@ Checkpointing captures **quantization execution**, not an arbitrary Python proce
 
 Qwen2 continuation covers sources with tied or untied word embeddings. The remaining restrictions above still apply; support for `qwen2` does not admit other Qwen model types automatically. An unsupported model type raises an error naming the supported set and the requested type.
 
-Dynamic per-module settings are resolved once when the module is scheduled; the winning rule, packing fields, kernel, and method-specific options are recorded with the completed packed module. This includes FP8 scales/format and BitsAndBytes block/compression settings. Resume restores those per-module values instead of applying global defaults again; runtime coverage exclusions remain dense and are restored as exclusions. Keep the original rule order and calibration inputs unchanged across attempts. See the [resolved module / checkpoint contracts](https://github.com/ModelCloud/GPTQModel/blob/daa5dae058f71623391184141a4099d0b10e018b/docs/quantization-lifecycle-contracts.md#per-module-settings-api).
+Dynamic per-module settings are resolved once when the module is scheduled; the winning rule, packing fields, kernel, and method-specific options are recorded with the completed packed module. This includes FP8 scales/format and BitsAndBytes block/compression settings. Resume restores those per-module values instead of applying global defaults again; runtime coverage exclusions remain dense and are restored as exclusions. Keep the original rule order and calibration inputs unchanged across attempts. See the [resolved module / checkpoint contracts](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/quantization-lifecycle-contracts.md#per-module-settings-api).
 
 `QuantizationCheckpointAdapter.bind()` separately permits these **exact processor chains**:
 

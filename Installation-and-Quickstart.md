@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.11.0**, verified against source revision [`7e63a41843a41b10ded2414ed579f697381402c7`](https://github.com/ModelCloud/GPTQModel/tree/7e63a41843a41b10ded2414ed579f697381402c7). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.11.0**, verified against source revision [`e088f0d2309d04fd8fca90d1c381706277dd4ac6`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -62,7 +62,7 @@ Runtime dependencies come from `requirements.txt`. The exact declarations in thi
 
 | Dependency | Requirement |
 | --- | --- |
-| `torch` | `>=2.14.1` on Python <3.11; `>=2.15.0` on Python >=3.11 |
+| `torch` | `>=2.13.0,<2.14.0` on Python <3.11; `>=2.15.0` on Python >=3.11 |
 | `transformers` | `>=5.20.2` on Python <3.11; `>=5.22.2` on Python >=3.11 |
 | `accelerate` | `>=1.15.0` |
 | `safetensors` | `>=0.8.0` |
@@ -73,9 +73,9 @@ Runtime dependencies come from `requirements.txt`. The exact declarations in thi
 | `protobuf` | `>=7.36.2` |
 | `pillow` | `>=12.3.0` on Python <3.11; `>=13.0.0` on >=3.11 |
 | `requests` | `>=2.34.2` |
-| `pypcre` | `>=0.6.4` |
+| `pypcre` | `>=0.6.6` |
 | `tokenicer` | `>=0.0.14` |
-| `logbar` | `>=0.4.15` |
+| `logbar` | `>=0.4.16` |
 | `jinja2` | `>=3.1.6` |
 | `ninja` | `>=1.13.2` |
 | `datasets` | `>=5.1.0` |
@@ -87,9 +87,22 @@ The package build uses `setuptools.build_meta` with `setuptools>=84.2.1,<85`. `s
 
 NumPy, Maturin, PyArrow, and Dill are no longer direct base requirements. The `gguf`, `bitblas`, and `mlx` extras still declare NumPy (Python <3.11: `>=2.2.6`; >=3.11,<3.12: `>=2.4.6`; >=3.12: `>=2.5.4`). Core packing, tensor-byte extraction, and calibration conversion use Torch/Python without requiring NumPy. This does not make the full package import NumPy-free: Transformers still imports it, and integrations can install these packages transitively. The standalone `ttbfp` Python interface also uses NumPy.
 
-The Defuser 0.0.29 floor supplies the expert-defusion registrations needed by `afmoe` and `bailing_hybrid`. Older wheels can leave expert layouts incompatible with the model definitions; upgrade rather than treating missing routed projections as intentionally dense modules.
+Defuser 0.0.30 supplies `granitemoe_swa` expert defusion and includes the 0.0.29 registrations needed by `afmoe` and `bailing_hybrid`. Older wheels can leave expert layouts incompatible with the model definitions; upgrade rather than treating missing routed projections as intentionally dense modules.
 
 `xxhash` supplies XXH3-128 shard integrity checks for the low-level [disk-backed layer-output store](Memory-Offload-and-Multi-GPU#disk-backed-layer-output-sequences). It is a base requirement, not a separate extra or a switch enabling activation offload in the normal looper.
+
+### PyTorch runtime safety gate
+
+Importing `gptqmodel` now runs `gptqmodel/_torch_safety.py` before package utilities, checkpoints, or kernels. It raises `UnsafeTorchVersionError` for runtimes in either recorded advisory range:
+
+| Advisory | Affected / first patched release |
+| --- | --- |
+| `GHSA-rrmf-rvhw-rf47` (`CVE-2025-3000`), `torch.jit.script` memory corruption | Releases before `2.13.0` / `2.13.0` |
+| `GHSA-v32g-mr63-3j83`, `torch.load(weights_only=True)` arbitrary file read | `2.14.x` / `2.15.0` |
+
+Supported final-release ranges are **2.13.x or >=2.15.0**, not simply >=2.13.0. CUDA/ROCm local version suffixes do not hide an affected release; prereleases of a patch boundary remain affected, and unparseable versions fail closed. Python 3.10 requirements use the 2.13.x line because 2.15.0 has no CPython 3.10 wheel. Python 3.11+ requirements select >=2.15.0.
+
+Upgrade to a patched runtime rather than disabling the check. `GPTQ_BYPASS_SAFETY_CHECKS=1` is an explicitly unsupported, pre-import override for controlled pinned environments; it does not repair vulnerabilities. The [isolated Tenstorrent vendor stack](Tenstorrent#install-the-tenstorrent-runtime) documents its required exception. See the [runtime gate and advisory details](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/torch-runtime-safety-gate.md).
 
 ### Hardware and operating systems
 
@@ -165,7 +178,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 7e63a41843a41b10ded2414ed579f697381402c7
+git checkout --detach e088f0d2309d04fd8fca90d1c381706277dd4ac6
 python -m pip install -v .
 ```
 
@@ -680,7 +693,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/7e63a41843a41b10ded2414ed579f697381402c7):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.

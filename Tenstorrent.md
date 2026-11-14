@@ -10,6 +10,7 @@
 - [Install the Tenstorrent runtime](#install-the-tenstorrent-runtime)
 - [Load packed GPTQ on the cards](#load-packed-gptq-on-the-cards)
 - [Create a native block-float checkpoint](#create-a-native-block-float-checkpoint)
+- [Device-resident Llama prefill and decode](#device-resident-llama-prefill-and-decode)
 - [Storage and portable loading](#storage-and-portable-loading)
 - [CUDA, ROCm, and standalone CPU execution](#cuda-rocm-and-standalone-cpu-execution)
 - [Source files](#source-files)
@@ -18,7 +19,7 @@
 </details>
 <!-- navigation:end -->
 
-GPT-QModel supports packed GPTQ execution on Tenstorrent through Torch/XLA or native TTNN, plus a separate native block-float checkpoint family. This page describes source revision [`7e63a4184`](https://github.com/ModelCloud/GPTQModel/tree/7e63a41843a41b10ded2414ed579f697381402c7). The repository's hardware qualification uses Blackhole p300c cards; a declared device family is not qualification of every Tenstorrent architecture or model.
+GPT-QModel supports packed GPTQ execution on Tenstorrent through Torch/XLA or native TTNN, plus a separate native block-float checkpoint family. This page describes source revision [`e088f0d23`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). The repository's hardware qualification uses Blackhole p300c cards; a declared device family is not qualification of every Tenstorrent architecture or model.
 
 ## Choose a checkpoint and execution path
 
@@ -40,9 +41,11 @@ Use an isolated CPython 3.12 environment and the repository's dedicated manifest
 PYTHON_BIN=python3.12 requirements/install-tenstorrent-py312.sh "$PWD"
 ```
 
-The installer uses Tenstorrent's package index and the CPU Torch index, installs the pinned manifest, and installs the checkout with `--no-deps`. The manifest pins CPU Torch `2.11.0+cpu`, Torch/XLA `2.9.0+gited8a445`, `pjrt-plugin-tt==1.5.0.dev20260831000501`, Transformers `5.22.2`, and NumPy `1.26.4`. This special stack predates the normal Torch requirements in [Installation and Quickstart](Installation-and-Quickstart); do not replace the base package's pins globally or re-resolve this environment against them.
+The installer uses Tenstorrent's package index and the CPU Torch index, installs the pinned manifest, and installs the checkout with `--no-deps`. The manifest pins CPU Torch `2.11.0+cpu`, Torch/XLA `2.9.0+gited8a445`, `pjrt-plugin-tt==1.5.0.dev20260831000501`, Transformers `5.22.2`, Defuser `0.0.30`, and NumPy `1.26.4`. This special stack predates the normal Torch requirements in [Installation and Quickstart](Installation-and-Quickstart); do not replace the base package's pins globally or re-resolve this environment against them.
 
-Native TTNN additionally needs an importable vendor `ttnn` runtime and free devices. A PJRT installation alone does not establish native TTNN availability. The installer verifies PJRT in a separate subprocess. The repository records `sfpi`, `tenstorrent-dkms`, and `tenstorrent-tools` system versions separately; the Python installer does not install those system packages. See the [pinned runtime manifest](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/requirements/tenstorrent-py312.txt) and [installation/compatibility notes](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/tenstorrent.md#install-and-versions), including the known maintenance-tool dependency conflicts.
+The pinned Torch is affected by a runtime advisory and is rejected by the package's new pre-import safety gate. The installer explicitly exports `GPTQ_BYPASS_SAFETY_CHECKS=1` for this isolated vendor stack and verifies the override; every later shell importing GPT-QModel in that environment needs it too. This is an unsupported safety override, not a patched runtime. Prefer a patched stack when the vendor supports one; do not apply this exception to ordinary installations. See [runtime safety checks](Installation-and-Quickstart#pytorch-runtime-safety-gate).
+
+Native TTNN additionally needs an importable vendor `ttnn` runtime and free devices. A PJRT installation alone does not establish native TTNN availability. The installer verifies PJRT in a separate subprocess. The repository records `sfpi`, `tenstorrent-dkms`, and `tenstorrent-tools` system versions separately; the Python installer does not install those system packages. See the [pinned runtime manifest](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/requirements/tenstorrent-py312.txt) and [installation/compatibility notes](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/tenstorrent.md#install-and-versions), including the known maintenance-tool dependency conflicts.
 
 ## Load packed GPTQ on the cards
 
@@ -79,7 +82,7 @@ For Torch/XLA, use `BACKEND.GPTQ_TT_XLA` and an `xla:N` target in a **separate p
 
 TT-Metal permits one runtime owner per chip. Querying PJRT's addressable devices initializes it and claims the chips; switching to native TTNN afterward fails with `TTNNUnavailable`. Use separate processes when changing runtimes. Native `GPTQ_TTNN` device resolution avoids PJRT probes. The experimental `GPTQ_TT_BF8` kernel should not be assumed to share that complete model-loader path.
 
-The native mesh helper defaults to one device. Multi-card TTNN shards output features and gathers them over the fabric; `out_features` must divide evenly across the selected device count. Closing a native mesh through `release_device()` requests idle clocks. It returns `False` when there is no native mesh; it is not a PJRT shutdown API. Runtime thermal pacing defaults to a 5-second cooldown, an 80°C GDDR soft limit, and a 900-second maximum thermal wait. Unavailable telemetry skips the temperature guard. See the [runtime and hardware notes](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/tenstorrent.md) for mesh ownership and pacing details.
+The native mesh helper defaults to one device. Multi-card TTNN shards output features and gathers them over the fabric; `out_features` must divide evenly across the selected device count. Closing a native mesh through `release_device()` requests idle clocks. It returns `False` when there is no native mesh; it is not a PJRT shutdown API. Runtime thermal pacing defaults to a 5-second cooldown, an 80°C GDDR soft limit, and a 900-second maximum thermal wait. Unavailable telemetry skips the temperature guard. See the [runtime and hardware notes](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/tenstorrent.md) for mesh ownership and pacing details.
 
 ## Create a native block-float checkpoint
 
@@ -101,6 +104,10 @@ python scripts/tt_quantize_blockfloat.py /models/dense-source \
 | `--bits` | `4`; choices `4`, `8` for decoder linears |
 | `--embed-bits` | `8`; choices `4`, `8` for the embedding/output-head payload |
 | `--bits-map` | `None`; comma-separated per-layer patterns such as `q_proj=8,k_proj=8`, with unmatched layers keeping `--bits` |
+| `--block-axis` | `in`; choices `in`, `out`. Selects the axis containing each 16-value shared-exponent block. |
+| `--act-order` | Off; descending Hessian-diagonal column order. Requires `--block-axis out`. |
+| `--sequential` | Off; calibrates and quantizes one decoder block at a time, propagating its quantized outputs to the next block. |
+| `--seqlen` | `256`; calibration window length |
 | `--nsamples` | `8` |
 | `--dtype` | `auto`; choices `auto`, `float32`, `bfloat16`, `float16` |
 | `--calibration` / `--calibration-dataset` | Exactly one required: calibration text, or a supported local dataset file/Hub dataset ID |
@@ -108,9 +115,33 @@ python scripts/tt_quantize_blockfloat.py /models/dense-source \
 
 The default source dtype follows checkpoint metadata; a BF16 source stays BF16 while Hessians accumulate in FP32. Loading a converted checkpoint likewise preserves its declared precision unless `dtype` explicitly requests another. Quantizing the source directly onto this grid is different from converting an existing INT4 GPTQ checkpoint to `bf4_b`; the latter introduces additional quantization error.
 
+For the device-resident Llama path below, add `--block-axis out --act-order --sequential`. Out-axis GPTQ fixes shared exponents across output rows for each input column, then restores logical input-column order after solving. In-axis storage remains the historical default for CUDA/ROCm emulation. These layouts are not interchangeable by editing metadata: an in-axis matrix is requantized when uploaded as TTNN's transposed linear weight, whereas the out-axis grid matches that upload. Without `--sequential`, calibration observes the original dense model rather than each block's quantized predecessors.
+
+## Device-resident Llama prefill and decode
+
+`gptqmodel.utils.tt_llama.load_tt_llama_weights(checkpoint_dir)` and `TTLlama` provide a separate, explicit native TTNN execution path. They are not selected by `GPTQModel.load()` or a new backend enum. Start from a `tt-blockfloat` checkpoint with `block_axis="out"` and an 8-bit tied embedding/head. The loader rejects in-axis checkpoints and unsupported model geometry before device execution.
+
+The current contract is one chip per instance, `model_type="llama"`, tied embeddings, no attention/MLP projection biases, at most 32 query and KV heads, hidden/intermediate widths divisible by 32, and head dimension 32 or a multiple of 64. Qualification is for the recorded p300c/Llama-3.2-1B setup, not every Llama checkpoint.
+
+| `TTLlama` argument | Default / meaning |
+| --- | --- |
+| `device`, `config`, `weights` | Required native TTNN device and the config/packed weights returned by `load_tt_llama_weights` |
+| `max_context` | `8192`; per-user sequence budget, rounded up to an eight-block page-table boundary |
+| `kv_tokens` | `None`; shared pool target defaults to `32 * min(max_context, 4096)` tokens; includes capacity for at least one page-table row plus a scratch block |
+| `block_size` | `64`; must be a multiple of the 32-value tile |
+| `prefill_chunk` | `2048`; must be a multiple of `max(block_size, 128)` |
+| `fidelity` / `kv_dtype` | `"HiFi4"` / `"bfloat16"`; `"bfloat8_b"` KV is also supported |
+| `check_drift` | `True`; records per-tensor upload drift in `drift` |
+
+`generate(prompts, max_new_tokens, eos_token_ids=(), use_trace=True)` accepts 1–32 token-ID prompts, prefills each separately in chunks, then runs batched greedy decode. Each prompt plus generation budget must fit the resolved context capacity; exhausted shared KV capacity raises `MemoryError`. Decode traces use active-row buckets 1, 2, 4, 8, 16, 32. This is not continuous batching or an OpenAI HTTP server. The pool is zero-filled and paged; its total capacity is shared rather than preallocating the maximum context for every user.
+
+Host weights remain packed codes/exponents; each projection is expanded only for its upload to persistent device `bf4_b`/`bf8_b`. Embeddings gather only current token rows. There is no retained dense embedding or projection cache. See the [paged-serving design, limitations, and measured 8k–64k results](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/tt-llama-paged-serving.md), and `scripts/tt_llama_decode.py` for the native driver.
+
 ## Storage and portable loading
 
-The saved model uses safetensors shards and `model.safetensors.index.json`, with `config.json` recording `quantization_config.quant_method="tt-blockfloat"`. Each quantized module owns `codes` (packed `uint8`), `exponents` (`int8`), and `code_shape` (`int64`). Code bytes round up for partial bytes; exponent rows have shape `[out_features, in_features/16]` for the default block size 16. Mixed widths are recorded in `bits_per_layer`. Tied embeddings and output heads share packed storage. Non-quantized tensors remain in the checkpoint's safetensors payloads, and dense linear biases retain their source dtype rather than being narrowed to FP16.
+The saved model uses safetensors shards and `model.safetensors.index.json`, with `config.json` recording `quantization_config.quant_method="tt-blockfloat"`. Each quantized module owns `codes` (packed `uint8`), `exponents` (`int8`), and `code_shape` (`int64`). Code bytes round up for partial bytes. With block size 16, in-axis storage has logical stored shape `[out_features, in_features]` and exponents `[out_features, in_features/16]`; out-axis storage holds `W.T` as `[in_features, out_features]` with exponents `[in_features, out_features/16]`. The blocked dimension must be divisible by the block size. `code_shape` describes that stored orientation. `block_axis="out"` is recorded in the config; absence means legacy `in`. The loader rejects invalid axes or inconsistent shapes.
+
+Mixed widths are recorded in `bits_per_layer`. Tied embeddings and output heads share packed storage. Non-quantized tensors remain in the checkpoint's safetensors payloads, and dense linear biases retain their source dtype rather than being narrowed to FP16.
 
 The generated checkpoint modeling file subclasses the source model's Transformers causal-LM architecture, rather than a fixed Llama class. A wrapper/subclass can resolve through its declared `model_type`; export raises if no known Transformers causal-LM base can be identified. This preserves non-Llama architecture reconstruction on reload.
 
@@ -138,7 +169,7 @@ The block-float loader detects the method from `config.json` and rebuilds module
 
 CUDA eligibility is checked on the actual activation or token-ID tensor's device, not whichever GPU is current. The extension build result is shared, but the SM80+ capability check runs for each target: probing an older GPU does not disable native execution on a supported GPU, and a successful build does not enable native execution on an unsupported GPU. Ineligible devices keep the operation-local Torch fallback.
 
-Both GPU routes require block size 16: wider-block linears and embeddings remain on the operation-local Torch path even when their device, storage bits, and dtype otherwise qualify. This also covers tied embedding/output-head storage; passing a wider block to a 16-value exponent kernel would decode it incorrectly.
+Both GPU routes require block size 16 and **in-axis** storage: wider-block or out-axis linears and embeddings remain on the operation-local Torch path even when their device, storage bits, and dtype otherwise qualify. This also covers tied embedding/output-head storage. Out-axis Torch operations decode the stored transpose correctly; the native TT Llama path above consumes that layout directly on Tenstorrent instead.
 
 Build the standalone library from the source checkout:
 
@@ -151,10 +182,10 @@ The standalone CPU library's upstream-LLK-compatible quantizer and the Python gr
 
 ## Source files
 
-- [Backend enum](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/utils/backend.py), [config definitions](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/quantization/config.py), [loader](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/models/loader.py).
-- [XLA kernel](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/nn_modules/qlinear/tt_xla.py), [TTNN kernel](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/nn_modules/qlinear/ttnn.py), [GPTQ-to-bf8 runtime kernel](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/nn_modules/qlinear/ttnn_blockfloat.py).
-- [Block-float modules](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/nn_modules/qlinear/tt_blockfloat.py), [checkpoint loader](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/models/tt_blockfloat_loader.py), [quantization script](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/scripts/tt_quantize_blockfloat.py).
-- [HIP emulation](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/utils/tt_blockfloat_hip.py), [CUDA emulation](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/utils/tt_blockfloat_cuda.py), [standalone CPU library](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel_ext/ttbfp/README.md).
+- [Backend enum](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/backend.py), [config definitions](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/quantization/config.py), [loader](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/models/loader.py).
+- [XLA kernel](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/tt_xla.py), [TTNN kernel](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/ttnn.py), [GPTQ-to-bf8 runtime kernel](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/ttnn_blockfloat.py).
+- [Block-float modules](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/tt_blockfloat.py), [checkpoint loader](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/models/tt_blockfloat_loader.py), [quantization script](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/scripts/tt_quantize_blockfloat.py).
+- [HIP emulation](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/tt_blockfloat_hip.py), [CUDA emulation](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/tt_blockfloat_cuda.py), [standalone CPU library](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel_ext/ttbfp/README.md).
 
 ## See also
 

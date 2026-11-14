@@ -12,6 +12,7 @@
 - [`GPTQModel.load`](#gptqmodelload)
 - [Post-quantization projection fusion](#post-quantization-projection-fusion)
 - [How quantized-checkpoint detection works](#how-quantized-checkpoint-detection-works)
+- [Nested checkpoints and source trust](#nested-checkpoints-and-source-trust)
 - [Explicit loader entry points](#explicit-loader-entry-points)
 - [GGUF identifier normalization](#gguf-identifier-normalization)
 - [RoPE configuration compatibility](#rope-configuration-compatibility)
@@ -30,7 +31,7 @@
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`35987dfb`](https://github.com/ModelCloud/GPTQModel/tree/35987dfb7433d9b539e5ca9656621473fcd1fbe8). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`e088f0d2`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -215,6 +216,14 @@ There are two related but different mechanisms:
 
 `quantize_config.json` is the canonical filename (`QUANT_CONFIG_FILENAME`). Do not confuse it with `quant_config.json`, which is supported for compatibility, or invent a `quantization_config.json` requirement. Missing or malformed metadata can fail in file/JSON loading or configuration validation; a filename's existence alone does not prove that its contents or tensors are compatible.
 
+## Nested checkpoints and source trust
+
+`subfolder="nested/checkpoint"` selects one repo-relative checkpoint directory. Model-definition detection, configuration, quantization metadata, weights, tokenizer, and checkpoint-relative adapter manifests now resolve against the same subfolder and requested `revision`, rather than mixing nested weights with root/default-revision metadata. The same selection is forwarded for downloaded Hub snapshots and local directories. Absolute paths, drive prefixes, backslashes, traversal segments, and existing symlink escapes are rejected.
+
+`trust_remote_code=False` also gates compatibility preparation and imports from checkpoint Python files. An `auto_map` entry in untrusted configuration is not consent to execute that code, including during save/reconstruction. Enabling model code trust does not grant remote adapter permission.
+
+Loader dtype aliases normalize `"bfloat16"` and `"torch.bfloat16"` to the same Torch dtype; invalid dtype names fail explicitly. Saved-model reconstruction and resaving use the checkpoint/model dtype, including quantized bias slots, rather than routing BF16/FP32 state through FP16 placeholders. This prevents range loss before weights or biases are copied. Explicit dtype conversion remains the caller's choice.
+
 ## Explicit loader entry points
 
 ### `GPTQModel.from_pretrained`
@@ -235,7 +244,7 @@ def from_pretrained(
 
 This public method normalizes GGUF arguments and the dtype alias, loads `AutoConfig`, resolves the model definition through `check_and_get_model_definition()`, and delegates to its loader. It can redirect to `from_quantized()` when metadata already identifies supported quantization; it is not a forced-dense switch.
 
-That redirect calls `from_quantized(model_id_or_path, trust_remote_code=...)` only; it does not forward the caller's backend, adapter, placement, or other initialization kwargs. Prefer `load()` or an explicit `from_quantized()` call for saved quantized checkpoints.
+That redirect preserves the caller's backend, adapter, placement, dtype/fusion kwargs, tokenizer trust, and P2P policy. A target `quantize_config` cannot apply to an already quantized source and is not forwarded. A non-AUTO `profile` raises `ValueError` on this redirect rather than being silently ignored. Prefer `load()` or an explicit `from_quantized()` call for saved quantized checkpoints.
 
 The public signature requires the `quantize_config` argument; pass `None` explicitly for dense loading without quantization preparation. The model-definition implementation in `loader.py` additionally exposes `dtype="auto"`, `device_map=None`, and `device=None` through its implementation signature. Its configuration/model-specific logic controls actual source-model construction. Dynamic per-module quantization produces a warning about HF Transformers support; vLLM/SGLang support discussed by that warning is still conditional on engine, model, format, and fused-module compatibility.
 

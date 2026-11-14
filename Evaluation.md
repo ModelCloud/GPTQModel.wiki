@@ -29,7 +29,7 @@
 
 Quantization quality needs more than a successful load or plausible generated sentence. GPT-QModel's current model-test evaluation delegates benchmark execution to [Evalution](https://github.com/ModelCloud/Evalution), while repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
 
-This page documents source revision [`7e63a4184`](https://github.com/ModelCloud/GPTQModel/tree/7e63a41843a41b10ded2414ed579f697381402c7). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
+This page documents source revision [`e088f0d23`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -68,11 +68,11 @@ Do not substitute one row for another. A kernel can pass numerical tests while d
 |---|---|
 | Python | `>=3.10` in `pyproject.toml`. |
 | Evalution | Optional `eval` extra declares `Evalution>=0.0.17`; `tests/eval.py` imports it on demand and raises an installation error when absent. |
-| Core tokenizer/data dependencies | `tokenicer>=0.0.14`, `datasets>=5.1.0`, `pypcre>=0.6.4` in `requirements.txt`. |
-| Core Torch/Transformers declarations | `torch>=2.14.1` on Python <3.11 or `>=2.15.0` on Python >=3.11; `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 in the current requirements. Historical artifact versions below differ intentionally. |
+| Core tokenizer/data dependencies | `tokenicer>=0.0.14`, `datasets>=5.1.0`, `pypcre>=0.6.6` in `requirements.txt`. |
+| Core Torch/Transformers declarations | `torch>=2.13.0,<2.14.0` on Python <3.11 or `>=2.15.0` on Python >=3.11; `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 in the current requirements. Historical artifact versions below differ intentionally. |
 | Model tests | `test` extra includes `pytest>=9.1.1`, `pytest-timeout>=2.4.0`, `parameterized>=0.9.0`. Large model fixtures and dataset access are separate requirements. |
 | Engine evaluations | vLLM/SGLang optional environments and accepted checkpoint formats apply; see [Serving](Serving). |
-| CUDA/ROCm/MLX | Use a backend supported by the actual hardware/build. No single CUDA/ROCm minimum belongs to the generic evaluation helper. The legacy MMLU-Pro runner hard-codes `.cuda()` during prompt-length checks, and the VPTQ comparison script explicitly requires a CUDA device. Neither is a device-neutral MLX evaluation harness. |
+| CUDA/ROCm/MLX | Use a backend supported by the actual hardware/build. No single CUDA/ROCm minimum belongs to the generic evaluation helper. Standalone MMLU-Pro counts prompt tokens on CPU and moves generation batches to `model.device`; the VPTQ comparison script still explicitly requires a CUDA device. Neither establishes blanket device/backend support. |
 
 ```shell
 pip install 'gptqmodel[eval]' --no-build-isolation
@@ -319,7 +319,7 @@ def make_data_block(
 | `merge_prompt_label=False` | False keeps prompt inputs and separate label targets. True concatenates prompt+label and masks prompt/pad targets with `-100`. |
 | `block_max_len=2048` | Budget based on padded rows in each block, not a count of independent text examples. |
 
-Rows are sorted by input length, packed into blocks, and left-padded internally. The actual return keys are `input_ids`, `attention_mask`, and **`labels`** with nested Python lists, despite the broad return annotation and an older singular-label docstring. Prompt-only truncation does not guarantee the combined budget if the label itself is longer than the budget; validate unusually long examples. A sample exceeding the block budget is also not robustly split by this packer.
+Rows are sorted by input length, packed into blocks, and left-padded internally. The actual return keys are `input_ids`, `attention_mask`, and **`labels`** with nested Python lists, despite the broad return annotation and an older singular-label docstring. With prompt truncation, an overlong label is capped first and the remaining budget keeps the prompt tail, so combined length cannot exceed `sample_max_len`. Any packed row exceeding `block_max_len` raises `ValueError` with guidance to raise that limit or lower the sample limit; it is not silently split. Block flushing never appends an empty block.
 
 ### `collate_data`
 
@@ -360,9 +360,9 @@ The loader uses a caller load function or `datasets.load_dataset()`. A dataset d
 Implementation caveats:
 
 - Seed Python's RNG yourself for repeatable selection; there is no seed argument.
-- The current implementation unconditionally constructs `partial(preprocess_fn, ...)`; although the signature defaults to `None`, supply a callable (an identity function is sufficient when no preprocessing is needed).
-- It uses `len()`, `.select()`, and `.map()`; a streaming iterable without those operations is not a general supported path merely because `IterableDatasetDict` is imported.
-- Sampling, mapping, and block materialization are in memory. An empty selection or oversized sample needs caller-side validation.
+- `preprocess_fn=None` is supported; a supplied callable alone is wrapped with `preprocess_fn_kwargs`.
+- It requires random access (`len()`, `.select()`, `.map()`) and explicitly rejects streaming/`IterableDataset` inputs with `ValueError`, including a streaming split selected from a dataset dictionary.
+- Sampling, mapping, and block materialization are in memory; block/sample limits are enforced by `make_data_block`.
 - Its fixed collator drops labels. Use an appropriate target-preserving collator/scorer for actual loss evaluation.
 
 ## Calibration normalization: `utils/calibration.py`
@@ -391,7 +391,7 @@ This is the normalization path used by model calibration preparation, not a down
 | Dictionary with `input_ids` | Normalizes supplied IDs and optional masks. |
 | Integer sequence/tensor | Normalizes IDs; absent attention mask becomes all ones. |
 | Attention masks | Normalized into sequence keep masks, including supported higher-rank masks; incompatible shapes raise. |
-| Position limits | Uses `qmodel.model.config.max_position_embeddings` and supported fallback names (`max_sequence_length`, `max_seq_len`, `n_positions`, `seq_length`); trims rows according to padding side and logs trimming. |
+| Position limits | Uses `qmodel.model.config.max_position_embeddings` and supported fallback names (`max_sequence_length`, `max_seq_len`, `n_positions`, `seq_length`); trims IDs/masks together according to `tokenizer.truncation_side` (default `right`), independently of padding side, and logs trimming. |
 | Minimum length | Removes examples whose first normalized row length is **less than or equal to** `calibration_data_min_length` (default 10). |
 | Concatenation size | Optional target-size token blocks, spanning source examples/chunks; final partial buffer is padded. A nonempty separator can force an earlier short block to flush without padding. Requires tokenizer access. |
 | Concatenation separator | `None` means empty string, not automatic newline or EOS. A nonempty separator is tokenized and inserted by the concatenation loop. |
@@ -400,7 +400,7 @@ This is the normalization path used by model calibration preparation, not a down
 
 `GPTQMODEL_LOG_CALIBRATION_SAMPLES` is an integer count (default `0`), not `env_flag` boolean syntax. Positive values preview the exact sorted token rows before batching, decode up to 128 IDs, and limit displayed text. Previewing can reveal calibration text; avoid it for sensitive datasets. Invalid noninteger values fail integer parsing.
 
-The optional concatenation loop uses only the **first row** of each normalized example (`input_ids[0]` and its mask). Supply one row per example if concatenation is enabled; a multirow tensor/dictionary can otherwise lose later rows. Position-limit trimming happens before concatenation, with no second context-limit clamp afterward, so choose a concatenation target compatible with the model. If minimum-length filtering removes everything, the helper can return an empty batch list; only an initially empty input has the explicit empty-dataset error. With batch quantization enabled, use a positive `batch_size` and a valid integer pad ID when rows need padding.
+The optional concatenation loop consumes **every row** of each normalized example, preserving corresponding masks and row order. Position-limit trimming happens before concatenation, with no second context-limit clamp afterward, so choose a concatenation target compatible with the model. If minimum-length filtering removes everything, the helper can return an empty batch list; processor construction then rejects that prepared result. With batch quantization enabled, use a positive `batch_size` and a valid integer pad ID when rows need padding.
 
 Calibration and evaluation must remain separate. Changing concatenation, separators, truncation, tokenizer/template, or ordering changes the quantization input distribution. A dataset described as streaming can still be materialized by this helper, so bound the iterable and memory budget before calling it.
 
@@ -435,16 +435,14 @@ def mmlupro(model: PreTrainedModel,
 | `max_model_length` / `max_new_tokens` | Module constants 4096 / 2048. |
 | `stop_string` | `"Question:"`. |
 
-It loads `TIGER-Lab/MMLU-Pro` test and validation splits, removes `"N/A"` options, builds CoT demonstrations from validation, and asks the model to finish with `the answer is (X)`. The length-check loop reduces few-shot count until prompt length is strictly below `4096-2048`; the batch tokenizer also enables truncation at 4096 and left padding.
+It loads `TIGER-Lab/MMLU-Pro` test and validation splits, removes `"N/A"` options, builds CoT demonstrations from validation, and asks the model to finish with `the answer is (X)`. The length-check loop counts tokens on CPU and reduces few-shot count until prompt length is strictly below `4096-2048`. If the zero-shot prompt still does not fit, it raises `ValueError` naming the subject and budget instead of retrying below zero. The batch tokenizer also enables truncation at 4096 and left padding.
 
-Generation uses `do_sample=False`, `temperature=0.0`, 2048 new tokens, and `stop_strings=["Question:"]`, passing `tokenizer=` to generation. It passes `input_ids` but **does not forward the batch attention mask**. Only tokens after padded prompt width are decoded; the stop marker is removed from returned text.
+Generation uses `do_sample=False`, `temperature=0.0`, 2048 new tokens, and `stop_strings=["Question:"]`, passing `tokenizer=` to generation. Both `input_ids` and `attention_mask` move to `model.device` and are forwarded. Only tokens after padded prompt width are decoded; the stop marker is removed from returned text.
 
-Answer extraction tries, in order, `answer is (A-J)`, an answer-line pattern, then the last standalone A-J letter. Although the option-label list goes through P, the extraction regexes only accept A-J. An unparsed response is scored using a random option, not automatically marked wrong. `eval_cot()` calls `save_res()` twice, so those fallback random draws can differ between its logged and returned counts. This utility's scores therefore need their own parser/protocol identification.
+Answer extraction tries, in order, `answer is (A-J)`, an answer-line pattern, then the last standalone A-J letter. Although the option-label list goes through P, the extraction regexes only accept A-J. An unparsed response is scored using a random option, not automatically marked wrong. `eval_cot()` now calls `save_res()` once and reuses that accuracy/count result for logging and return, avoiding inconsistent random fallback draws. This utility's scores still need their own parser/protocol identification.
 
 Other important limits:
 
-- Prompt-length checking calls `.cuda()` directly, even though batched inputs later use `model.device`; CPU/MPS-only use is not supported by that check.
-- There is no terminal guard for an intrinsically oversized question that cannot fit even without demonstrations; inspect such inputs rather than expecting bounded few-shot reduction.
 - A larger model context length does not change these fixed module constants automatically.
 - Output consists of per-subject result JSON (including predictions and raw model outputs), summary text, and appended CSV records. `mmlupro()` returns the summary **string**, not an Evalution result dictionary.
 - Results are not directly interchangeable with Evalution MMLU-Pro or lm-eval MMLU-Pro scores without matching prompts, row set, parser, generation, and fallback policy.
@@ -503,7 +501,7 @@ Model-specific protocol matters. For example, `tests/models/test_llama3_2.py` ex
 
 ## W4A GSM8K evidence: what the artifact does and does not prove
 
-`docs/gptq-w4a-gsm8k-validation.json` records an **October 7, 2026** campaign at runtime commit `7e63a41843a41b10ded2414ed579f697381402c7`. Its scope explicitly says saved full-model GPTQ checkpoints, **no fresh weight quantization**. It is historical evidence, not a claim that all experimental policies remain supported by current loading code.
+`docs/gptq-w4a-gsm8k-validation.json` records an **October 7, 2026** campaign at runtime commit `e088f0d2309d04fd8fca90d1c381706277dd4ac6`. Its scope explicitly says saved full-model GPTQ checkpoints, **no fresh weight quantization**. It is historical evidence, not a claim that all experimental policies remain supported by current loading code.
 
 | Protocol item | Recorded value |
 |---|---|
@@ -551,7 +549,7 @@ The paired tool labels full GSM8K Platinum as an acceptance task; other diagnost
 - **Wrong metric:** distinguish free-form generated-answer accuracy, total loglikelihood choice accuracy, token-normalized accuracy, and perplexity.
 - **Dropped labels:** the shared `collate_data` returns only IDs/masks; it is not a target-preserving language-model loss collator.
 - **Silent differences:** ARC chat rendering can fall back; generic suite factories do not receive every global generation flag; inspect saved prompts/results.
-- **Legacy runner quirks:** MMLU-Pro random fallback, double scoring, missing forwarded masks, and CUDA-only length checks can alter interpretation.
+- **Legacy runner quirks:** MMLU-Pro still uses random fallback for unparsed answers and A-J-only extraction. Mask forwarding, CPU prompt counting, bounded zero-shot retries, and single scoring are fixed in the current source; identify the revision used for older results.
 - **Memory:** bound materialized calibration/evaluation inputs, release large models/tensors between comparisons, and record OOM/swap observations. Full-corpus logits can dominate memory even for a small quantized model.
 - **Test fixtures/network:** dataset downloads, gated models, optional engines, and maintainer-local paths are prerequisites, not evidence of a quantization regression when absent.
 

@@ -30,7 +30,7 @@ EoRA is **training-free**: adapter generation uses covariance accumulation, an e
 
 The quantized base and the adapter remain separate at inference. EoRA does not change the base checkpoint's quantization method or bit width, and the low-rank factors are floating-point tensors rather than packed low-bit weights.
 
-This page documents source revision [`2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325`](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325). The remote-loading restrictions and PEFT integration notes below apply to that revision.
+This page documents source revision [`e088f0d2309d04fd8fca90d1c381706277dd4ac6`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). The remote-loading restrictions and PEFT integration notes below apply to that revision.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -74,19 +74,19 @@ Ordinary truncated SVD of $\Delta$ minimizes an unweighted weight-space error. E
 `eora_process_input` receives the forward-hook input tuple. It takes `input[0]`, converts it to FP32, promotes a two-dimensional input to a batch of one, and computes:
 
 ```math
-C_t=\frac{1}{N}\sum_{b=1}^{B_t}X_b^TX_b,
-\qquad s_t=\frac{N}{N+B_t}.
+C_t=\sum_{b=1}^{B_t}X_b^TX_b,
+\qquad n_t=B_tS_t.
 ```
 
-Here $N$ is the processor's **number of calibration batches** (`len(calibration_dataset)` after preparation), not the number of tokens. There is no sequence-length normalization in this helper. The processor accumulates with the recurrence
+Here $S_t$ is the captured sequence length. The helper returns raw FP32 sums and the activation-token count; its retained `sample_size` parameter no longer scales each contribution. The processor sums device-local contributions and normalizes once:
 
 ```math
-T_t=s_tT_{t-1}+C_t.
+C=\frac{\sum_t C_t}{\sum_t n_t}.
 ```
 
-This is the implementation's weighted accumulation, not a claim that the stored matrix is the usual sample covariance centered around a mean. Inputs are not mean-centered here.
+This is an uncentered activation second moment, not mean-centered covariance. It no longer applies a batch-order-dependent scale-product recurrence.
 
-Accumulation stays on the originating device. Each device record stores its accumulated total, the product of its scale factors, count, and batch-index range. Finalization orders device segments by starting index, moves them to the module's target device, and calls `merge_eora_segments`. The merge updates `result = result * segment_scale_product + segment_total`; it mutates the first segment tensor. An empty segment list is an error.
+Accumulation stays on the originating device. Each device record stores its raw total and token count. Finalization moves contributions to the target device, sums them, and divides by the total count; zero-token statistics raise `RuntimeError`. `merge_eora_segments` has been removed.
 
 ### Eigenspace scaling, numerical rank, and SVD
 
@@ -245,7 +245,7 @@ qcfg = QuantizeConfig(
 )
 ```
 
-See [QuantizeConfig reference](QuantizeConfig-Reference) for dynamic-pattern precedence and exclusion syntax. Saved `rank_pattern` entries preserve per-module adapter ranks; the base rank remains in `LoraConfig.r`. When using these exports through external PEFT, also check per-module alpha scaling as described below: the writer does not emit matching `alpha_pattern` overrides.
+See [QuantizeConfig reference](QuantizeConfig-Reference) for dynamic-pattern precedence and exclusion syntax. Saved `rank_pattern` entries preserve per-module adapter ranks; the base rank remains in `LoraConfig.r`. New EoRA exports mirror those ranks into `alpha_pattern` for unit conventional scaling; check older variable-rank exports before external PEFT or current runtime use.
 
 ## Adapter configuration reference
 
@@ -335,7 +335,7 @@ def from_pretrained(
 ):
 ```
 
-Do not mistake accepted metadata for executable support in the minimal GPT-QModel adapter runtime. For an independently trained PEFT adapter with non-unit alpha scaling or other PEFT features, use the PEFT model-loading path described below rather than assuming `Lora.apply` reproduces those features.
+The minimal runtime honors conventional LoRA and RSLoRA alpha/rank scaling, including per-module rank/alpha patterns. It does not implement every PEFT feature merely because its configuration accepts the metadata; use the PEFT path below for unsupported wrapper/training behavior.
 
 ## Save, load, and correction lifecycle
 
@@ -347,7 +347,7 @@ Do not mistake accepted metadata for executable support in the minimal GPT-QMode
 | `adapter_config.json` | `LoraConfig` metadata, base rank/alpha, target-module names, and dynamic rank patterns. |
 | Base quantized checkpoint | Packed weights and its quantization configuration; adapter descriptor is separate metadata, not the factors themselves. |
 
-The writer lowercases module keys and uses:
+The writer preserves canonical, case-sensitive module keys and uses:
 
 ```text
 base_model.model.<module_key>.lora_A.weight
@@ -358,7 +358,7 @@ Saved `A` has shape `(rank, in_features)` and saved `B` has shape `(out_features
 
 `eora_save` constructs `LoraConfig` with `r=quantize_config.adapter.rank`, `lora_alpha=r`, collected terminal module names as `target_modules`, and extracted dynamic rank patterns. Matching the base alpha and rank gives unit conventional LoRA scaling for modules using the base rank; the EoRA factors already encode the required correction.
 
-For dynamically overridden ranks, the writer does **not** set `alpha_pattern`. An external PEFT runtime using conventional alpha/rank scaling can therefore rescale those modules differently: base `r=64`, `lora_alpha=64`, and a module rank of `32` imply a factor of `2`, whereas GPT-QModel's `Lora.apply` uses unit scaling. Before using a variable-rank export with PEFT, make the per-module alpha equal its effective rank using PEFT-compatible patterns, and verify matching and tensor shapes. Do not assume format compatibility alone guarantees identical outputs.
+For dynamically overridden ranks, the writer mirrors `rank_pattern` into `alpha_pattern`, keeping each module's effective alpha/rank ratio at one. Older variable-rank exports without matching alpha patterns can acquire non-unit scaling under both current GPT-QModel and PEFT; verify or regenerate their metadata rather than assuming format compatibility guarantees identical outputs.
 
 ### Saving
 
@@ -373,14 +373,15 @@ Supply a real output directory. Historical example comments mentioning a default
 1. Resolves the selected adapter source and validates remote pinning if present.
 2. Loads `LoraConfig` and the safetensors file, caching them by `(path, revision, digest)`.
 3. Adopts the saved base rank when `rank is None`; an explicitly supplied different base rank raises an error.
-4. Finds A/B keys by lowercase module-key suffix and transposes their tensors.
-5. Removes consumed tensor entries from the cache and drops the cache entry once exhausted.
-6. Applies a matching `rank_pattern` override. Matching checks the exact key, `pattern.endswith(weight_key)`, then PCRE matching against the module key; the first match wins.
-7. Moves factors to the module device. FP64 tensors are downcast to FP32; other non-FP16/BF16 dtypes produce a warning.
+4. Finds A/B keys by canonical module-key suffix and transposes their tensors; legacy lowercased exports have a fallback.
+5. Records consumed keys separately without deleting source tensors, so partial loads do not damage a later load; the cache entry is released once all its weights have been consumed.
+6. Resolves `rank_pattern` and `alpha_pattern` using PEFT's `re.match(r"(.*\.)?(pattern)$", weight_key)` rule; the first matching entry wins. Patterns retain their case and regex escapes. Legacy case-insensitive fallback does not rewrite pattern text.
+7. Validates positive rank/alpha and folds alpha/rank, or alpha/sqrt(rank) for `use_rslora=True`, once into a private B-factor clone. Positive real alpha-pattern values are accepted.
+8. Moves factors to the module device. FP64 tensors are downcast to FP32; other non-FP16/BF16 dtypes produce a warning.
 
 Passing both `lora_A` and `lora_B` directly to `post_init` is a separate early-return path: it assigns those tensors without file loading, transposition, rank checks, or device/dtype conversion. Such factors must already have runtime orientation and compatible shapes/dtypes/devices.
 
-Missing A/B tensors fail an assertion. On forward, `Lora.apply` checks A against the input's dtype/device and moves both factors to match when A differs. Keep B compatible with A; there is no independent B-only mismatch check. It returns a **new tensor** containing `out + (x @ lora_A) @ lora_B`, leaving the base output unchanged and preserving both base and adapter gradient paths. This avoids in-place writes to inference tensors or custom-autograd views. The runtime's batched-output view/restore rule still applies; incompatible broadcasting, including an update that would expand the base output shape, raises an error. The sum adds one transient output-sized tensor, not a weight cache. There is no extra multiplication by `lora_alpha / r` in this method. The `optimize` hook is currently a no-op. See the [runtime composition flow](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/docs/lora-runtime-output.md).
+Missing A/B tensors fail an assertion. On forward, `Lora.apply` checks A against the input's dtype/device and moves both factors to match when A differs. Keep B compatible with A; there is no independent B-only mismatch check. It returns a **new tensor** containing `out + (x @ lora_A) @ lora_B`, leaving the base output unchanged and preserving both base and adapter gradient paths. This avoids in-place writes to inference tensors or custom-autograd views. The runtime's batched-output view/restore rule still applies; incompatible broadcasting, including an update that would expand the base output shape, raises an error. The sum adds one transient output-sized tensor, not a weight cache. File-loaded B already includes its resolved LoRA/RSLoRA scale, so `apply` does not multiply it again. Directly supplied runtime factors bypass this scaling step. The `optimize` hook is currently a no-op. See the [runtime composition flow](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/lora-runtime-output.md).
 
 `path` must identify a directory/source, not a direct `.safetensors` file. An explicit local directory is the simplest deployment option:
 
@@ -439,8 +440,7 @@ Temporary corrected dense weights inside calibration do not mean the deployed pa
 
 | Function | Role |
 |---|---|
-| `eora_process_input(input, name, sample_size, device)` | Return `(batch_count, FP32 contribution, scale_factor)`. |
-| `merge_eora_segments(segments)` | Combine device-local totals and scale products; requires at least one segment. |
+| `eora_process_input(input, name, sample_size, device)` | Return `(batch_count, raw FP32 contribution, token_count)`. |
 | `eora_compute_lora(w_wq_delta, name, eigen_scaling_diag_matrix, rank, dtype, device)` | Return `(A, B)` from eigenspace-weighted residual SVD. |
 
 The accumulation APIs are:
@@ -451,12 +451,10 @@ def eora_process_input(
         name: str,
         sample_size: int,
         device: torch.device,
-) -> tuple[int, torch.Tensor, float]:
-
-def merge_eora_segments(segments: Sequence[tuple[torch.Tensor, float]]) -> torch.Tensor:
+) -> tuple[int, torch.Tensor, int]:
 ```
 
-Despite the `input: Tensor` annotation, the processor passes the forward-hook input tuple; the function indexes `input[0]`. Use a positive `sample_size` and compatible three-dimensional activation data (or two-dimensional data that the helper promotes to three dimensions). The helper does not validate a zero denominator or normalize arbitrary higher-dimensional inputs.
+Despite the `input: Tensor` annotation, the processor passes the forward-hook input tuple; the function indexes `input[0]`. Supply compatible three-dimensional activation data (or two-dimensional data that the helper promotes to three dimensions). `sample_size` remains in the signature but does not normalize contributions; the processor performs the single final token-count normalization.
 
 `EoraProcessor` is registered/logged as `"eora"`. Its lifecycle is:
 
@@ -551,7 +549,7 @@ Use PEFT's `examples/sft` dependencies and script, plus the documented integrati
 - At save time request `FULL_STATE_DICT`, gather the full state, and on the world-process-zero rank select LoRA A/B tensors, move them to contiguous CPU storage, and replace `.default.weight` with `.weight` before writing `adapter_model.safetensors`.
 - Keep `--use_4bit_quantization False` for an already GPTQ-quantized checkpoint: that flag enables a different bitsandbytes QLoRA path.
 
-The exact launch recipe and save snippet are maintained in [`docs/peft.md`](https://github.com/ModelCloud/GPTQModel/blob/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325/docs/peft.md). Lower sequence length when memory is limited; the documented recipe uses batch size one per GPU.
+The exact launch recipe and save snippet are maintained in [`docs/peft.md`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/peft.md). Lower sequence length when memory is limited; the documented recipe uses batch size one per GPU.
 
 ## Repository examples and evaluation
 
@@ -596,7 +594,7 @@ The evaluation script's task choices are `"mmlu"`, `"arc"`, and `"all"` (default
 - Choose a rank compatible with module dimensions. Oversized ranks do not create additional components, and saved metadata can then misrepresent effective tensor rank.
 - When loading, omit rank checking by explicitly passing `rank=None`, or supply the saved **base** rank; dynamic rank overrides are applied afterward.
 - Generated/saved A/B orientation differs from runtime orientation. Do not pass saved matrices directly to runtime `apply` without the transpose performed by normal loading.
-- EoRA export uses the base `lora_alpha=r` without per-module alpha overrides. Variable-rank exports need special attention when loading through external PEFT. GPT-QModel's minimal runtime does not reproduce arbitrary PEFT alpha/dropout/DoRA semantics merely because a JSON config contains those fields.
+- EoRA export uses base `lora_alpha=r` and mirrors dynamic ranks into per-module alpha patterns for unit correction scale. The minimal runtime supports LoRA/RSLoRA scaling, not arbitrary PEFT dropout/DoRA semantics merely because a JSON config contains those fields.
 - Saving consumes `lora_results`; do not assume a second adapter export from the same consumed result state will work.
 - Supply a directory, not `adapter_model.safetensors`, as `Lora.path`.
 - Explicit external adapters and checkpoint-relative manifests have different trust/path rules. Do not disable those restrictions to make a stale path load.
@@ -605,7 +603,7 @@ The evaluation script's task choices are `"mmlu"`, `"arc"`, and `"all"` (default
 
 ## Source files
 
-Paths are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/2b5e28eb64abb9afe2a0ac2bcd475a13d0ee8325):
+Paths are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6):
 
 - `gptqmodel/eora/__init__.py` — package exports.
 - `gptqmodel/eora/eora.py` — statistics, segment merging, eigen/SVD factorization.

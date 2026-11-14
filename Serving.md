@@ -34,7 +34,7 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`bbe3ae8`](https://github.com/ModelCloud/GPTQModel/tree/bbe3ae8d2a2f81261a4e0f1a00fcaa4d72b794c8). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`e088f0d`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -85,7 +85,7 @@ Neither adapter imposes a single global CUDA/ROCm version or hardware architectu
 
 ```python
 def serve(self,
-           host: str = "0.0.0.0",
+           host: str = "127.0.0.1",
            port: int = 80,
            async_mode: bool = False,
            api_key: Optional[Union[str, List[str]]] = None):
@@ -98,9 +98,9 @@ def serve_wait_until_ready(self, timeout: int = 30, check_interval: float = 0.1)
 `OpenAiServer` takes the key at construction and has a different asynchronous default:
 
 ```python
-def __init__(self, model, api_key: str = None):
+def __init__(self, model, api_key: str = None, allowed_hosts: list = None):
 
-def start(self, host: str = "0.0.0.0", port: int = 80, async_mode: bool = True):
+def start(self, host: str = "127.0.0.1", port: int = 80, async_mode: bool = True):
 
 def shutdown(self):
 
@@ -109,7 +109,7 @@ def wait_until_ready(self, timeout: int = 30, check_interval: float = 0.1):
 
 | Option | `model.serve()` default | Meaning |
 |---|---|---|
-| `host` | `"0.0.0.0"` | Uvicorn bind address. This exposes all interfaces unless changed. |
+| `host` | `"127.0.0.1"` | Loopback bind. Non-loopback listeners require a configured API key. |
 | `port` | `80` | Listening port; choose a non-privileged port such as 8000 when appropriate. |
 | `async_mode` | `False` | False runs Uvicorn synchronously and blocks; true starts a **non-daemon** thread. |
 | `api_key` | `None` | Bearer key or list of keys for the inference routes. `None` falls back to `GPTQMODEL_OPENAI_API_KEY`; an explicit empty list disables authentication even when the variable is set. Blank entries are dropped. |
@@ -150,7 +150,9 @@ The request's `model` field is optional and does not select a model. The server 
 
 ### Authentication, health, and shutdown policy
 
-When at least one key is configured, a pure-ASGI `AuthenticationMiddleware` requires `Authorization: Bearer <key>` on every path under `/v1`, `/v2`, and `/inference`; failures return `401` with `WWW-Authenticate: Bearer`. `/`, `/health`, and CORS `OPTIONS` preflight stay open. Keys are SHA-256 digested before a constant-work `secrets.compare_digest` loop, so neither key length nor which entry matched is exposed. `OpenAiServer.start()` warns, without refusing to start, when the bind host is non-loopback and no key is configured.
+When at least one key is configured, a pure-ASGI `AuthenticationMiddleware` requires `Authorization: Bearer <key>` on every path under `/v1`, `/v2`, and `/inference`; failures return `401` with `WWW-Authenticate: Bearer`. `/`, `/health`, and CORS `OPTIONS` preflight stay open. Keys are SHA-256 digested before a constant-work `secrets.compare_digest` loop, so neither key length nor which entry matched is exposed. `OpenAiServer.start()` **refuses** a non-loopback bind without a key, raising `ValueError` before Uvicorn starts.
+
+Loopback listeners accept only `Host` names `localhost`, `127.0.0.1`, and `::1` by default, protecting against DNS rebinding. An explicitly authenticated non-loopback bind accepts any host by default. Direct `OpenAiServer(..., allowed_hosts=[...])` construction can narrow that policy; `model.serve()` does not expose that constructor argument. Bodies larger than **1 MiB**, including chunked bodies without a declared length, receive HTTP 413.
 
 `GET /shutdown` is privileged: with keys configured it accepts only a valid bearer token; without keys it accepts loopback callers only, because any browser page open on the host could otherwise issue a cross-site GET. Other callers get HTTP 403.
 
@@ -172,25 +174,25 @@ The nested Pydantic model in `setup_routes()` is:
 ```python
 class OpenAiRequest(BaseModel):
     model: str = ""
-    messages: list = []
-    max_tokens: int = 256
+    messages: list = Field(default_factory=list, max_length=256)
+    max_tokens: int = Field(default=256, ge=1, le=4096)
     temperature: float = 0.0
     top_p: float = 1.0
-    n: int = 1
+    n: int = Field(default=1, ge=1, le=16)
     stop: list | str | None = None
 ```
 
 | Field | Default | Use |
 |---|---|---|
 | `model` | `""` | Schema field only; not used for routing. |
-| `messages` | `[]` | Passed directly to `apply_chat_template`; an empty list returns HTTP 400. No strongly typed OpenAI message/content schema is defined here. |
-| `max_tokens` | `256` | Passed to generation as `max_new_tokens`. |
+| `messages` | `[]` | At most 256 entries; passed directly to `apply_chat_template`. An empty list returns HTTP 400. No strongly typed OpenAI message/content schema is defined here. |
+| `max_tokens` | `256` | Range 1–4096; passed to generation as `max_new_tokens`. |
 | `temperature` | `0.0` | Nonzero selects `do_sample=True` and forwards `temperature`/`top_p`; zero selects greedy generation. |
 | `top_p` | `1.0` | Passed to generation only when `do_sample` is true. |
-| `n` | `1` | Passed as `num_return_sequences`; `n != 1` with `temperature=0` is rejected with HTTP 400 because Transformers refuses multiple greedy sequences. |
+| `n` | `1` | Range 1–16; passed as `num_return_sequences`. `n != 1` with `temperature=0` is rejected with HTTP 400 because Transformers refuses multiple greedy sequences. |
 | `stop` | `None` | String or list of strings; empty entries are dropped. Native generation gets `stop_strings` plus the tokenizer; runtime adapters get the OpenAI-style `stop` argument. Matched text is trimmed from the response. |
 
-There are no explicit field-range validators in this request model. Backend validation failures inside the route are caught and returned as HTTP 500 with `detail=str(exception)`. Request-schema validation happens through FastAPI/Pydantic before that route logic.
+The message-count, token-budget, and choice-count bounds are Pydantic field validators; invalid requests receive HTTP 422 before generation. Backend validation failures inside the route are caught and returned as HTTP 500 with `detail=str(exception)`.
 
 ### Response schema and compatibility
 
@@ -362,13 +364,13 @@ The engine adapter has signature `vllm_generate(model, **kwargs)` and runs under
 | `input_ids` or numeric `prompts` | Nonempty 1-D integer sequence or batch of integer sequences; tensors are detached and moved to CPU lists. |
 | Both `prompts` and `input_ids` | Error. |
 | `input_ids` containing strings | Error. |
-| `attention_mask` with token prompts | Must match rows and token lengths; false entries are removed. Removing every token from a row is an error. |
-| `attention_mask` with raw text prompts | Ignored by the vLLM input normalizer; tokenize first and pass `input_ids` when masking is required. |
+| `attention_mask` with token prompts | Must match rows and token lengths and contain booleans or 0/1 integers. Only left/right padding may be removed; interior holes and all-masked rows raise. |
+| `attention_mask` with raw text prompts | Rejected; tokenize first and pass `input_ids` when masking is required. |
 | `use_tqdm`, `lora_request`, `priority`, `tokenization_kwargs`, `mm_processor_kwargs` | Forwarded to `LLM.generate()`. Actual support depends on the installed engine. |
 
 `BaseQModel.generate(inputs=...)` translates strings to `prompts`, tensors to `input_ids`, and merges mappings before calling this adapter. Higher-rank tensor masks are normalized by the wrapper first. The wrapper also supplies its attached tokenizer's pad ID when no non-`None` `pad_token_id` was given; the adapter's fallback below applies only when that value is still `None`.
 
-Results are flattened in request/output order. Each row is `result.prompt_token_ids + output.token_ids`. Rows are right-padded to equal length using the explicit `pad_token_id`, then the engine tokenizer's pad ID, then EOS ID, then `0`. The returned tensor is CPU `torch.long`; no results gives shape `(0, 0)`. Attention-masked prompt padding is removed before engine generation, so returned prompt lengths need not equal the original padded tensor width.
+Results are flattened in request/output order. With `input_ids`, each row restores the caller's original token row, including prompt padding, then appends completion IDs. Thus `output[:, input_ids.shape[1]:]` begins at the completion for rectangular tensor inputs even though padding was removed before engine execution. Text prompts use `result.prompt_token_ids` as their prefix. Rows are right-padded to equal length using the explicit `pad_token_id`, then the engine tokenizer's pad ID, then EOS ID, then `0`. The returned tensor is CPU `torch.long`; no results gives shape `(0, 0)`.
 
 This contract supports decoding IDs, but does not return vLLM's complete `RequestOutput` metadata or promise native HF return-dict semantics.
 
@@ -452,7 +454,7 @@ These normalization rules do not invent runtime defaults for every SGLang settin
 | `max_length`, `min_length` | Rejected in the mapping or top-level kwargs. |
 | Both max-token aliases, or both min-token aliases at the same normalization stage | Rejected. |
 
-Use `sampling_seed` for per-generation sampling; the load-time `seed` alias maps to runtime `random_seed`. SGLang's adapter does not insert vLLM's default `do_sample=False` when omitted; specify it explicitly for reproducible greedy generation. Beam-search HF options are not translated into an equivalent engine operation.
+Use `sampling_seed` for per-generation sampling; the load-time `seed` alias maps to runtime `random_seed`. With no explicit `sampling_params` mapping, SGLang defaults to greedy (`temperature=0.0`) unless `do_sample=True`. A caller-supplied mapping keeps its own policy unless top-level `do_sample=False` explicitly forces greedy. Beam-search HF options are not translated into an equivalent engine operation. A requested `device="rocm"` maps to the engine's `cuda` spelling only under a HIP Torch build; NVIDIA-only builds reject it rather than silently selecting NVIDIA hardware.
 
 ### Inputs, results, and legacy restrictions
 
@@ -520,7 +522,7 @@ Legacy default-backend registration is process-global behavior; do not assume th
 - Handle return types explicitly: native/vLLM token tensors versus SGLang text.
 - Keep prompt/tokenizer/chat-template behavior identical when comparing native and engine results.
 - Do not interpret Uvicorn readiness as a model-quality or GPU warmup test.
-- Configure `api_key`/`GPTQMODEL_OPENAI_API_KEY` or bind loopback before exposing the server: without a key, generation is unauthenticated and `/shutdown` accepts any loopback caller.
+- Non-loopback serving requires `api_key`/`GPTQMODEL_OPENAI_API_KEY`. Loopback serving without a key still allows local inference and local shutdown; keep untrusted local clients out and preserve Host validation.
 - Do not assume a legacy Runtime fallback will rescue a failing Engine constructor or support Engine-only sampling/streaming features.
 
 ## Source files

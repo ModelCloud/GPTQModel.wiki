@@ -31,7 +31,7 @@ A quantized checkpoint is a **tensor layout plus a configuration contract**, not
 
 Here, **checkpoint** means a saved model artifact for loading or distribution. `model.save()` does not create the interrupted-quantization resume state managed by `CheckpointConfig`; see [Quantization Lifecycle](Quantization-Lifecycle) for that separate contract.
 
-This page describes revision [`7e63a4184`](https://github.com/ModelCloud/GPTQModel/tree/7e63a41843a41b10ded2414ed579f697381402c7). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
+This page describes revision [`e088f0d23`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). The backend declarations and loading code in this revision are authoritative; an installed Transformers/Optimum/AutoGPTQ version may implement a smaller set. See [QuantizeConfig Reference](QuantizeConfig-Reference) for every constructor field and normalization rule.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -92,7 +92,9 @@ For GGUF, FP8 and BitsAndBytes, the config's **public `format` field is a subtyp
 
 ## Tensor layouts in detail
 
-Native Tenstorrent block-float checkpoints declare `quantization_config.quant_method="tt-blockfloat"` in `config.json` and store 4/8-bit codes at their packed density, with one signed exponent per 16 input features. They can record mixed `bits_per_layer` and an 8-bit embedding/head independently of decoder precision. This is a vendor-specific encoding, not OCP MX/FP8 or NVFP4. Ordinary `quantize()` rejects the method; use `scripts/tt_quantize_blockfloat.py` with the dense source and calibration. The model loader follows its own safetensors-index route and does not map these buffers into the GPTQ TTNN/XLA kernels. See [conversion, storage, and loading](Tenstorrent#create-a-native-block-float-checkpoint).
+Native Tenstorrent block-float checkpoints declare `quantization_config.quant_method="tt-blockfloat"` in `config.json` and store 4/8-bit codes at their packed density, with one signed exponent per 16 values along `block_axis`. Absent axis means legacy `in`: stored shape `[out_features, in_features]`. With `block_axis="out"`, the stored matrix is transposed to `[in_features, out_features]`; `code_shape` follows that orientation. Axis and stored geometry are validated together. Mixed `bits_per_layer` and an 8-bit embedding/head can be recorded independently of decoder precision. This is a vendor-specific encoding, not OCP MX/FP8 or NVFP4. Ordinary `quantize()` rejects the method; use `scripts/tt_quantize_blockfloat.py` with the dense source and calibration. The special safetensors loader is separate from GPTQ TTNN/XLA kernels. Native `TTLlama` requires out-axis checkpoints; CUDA/HIP optimized emulation requires in-axis block-16 storage, otherwise Torch decodes operation-locally. See [Tenstorrent](Tenstorrent).
+
+For GPTQ **3-bit** packing, both `in_features` and `out_features` must be divisible by 32. The 10-1-10-1-10 continuous words and planar split planes cannot represent a partial trailing block. Backend validation rejects misalignment before calibration; GPU/original packers also raise rather than silently truncating qzeros. No automatic padding is added by this fix. See the [3-bit packing contract](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/3bit-zero-point-packing.md).
 
 Notation: K is in_features, N is out_features, G is the number of quantization groups, b is bits, and W is the integer packing-word width. Shapes below describe aligned/default contracts; kernel padding or a specialized format can impose stricter constraints.
 
@@ -205,7 +207,7 @@ Bits is a **derived nominal index budget per weight**, not the full checkpoint s
 
 `weight` is `[N,K]` in the selected Torch float8 dtype. `weight_scale_inv` is FP32: scalar for tensor scaling, `[N]` for row scaling, or `[N/block_rows,K/block_cols]` for block scaling. Optional bias remains dense. Block dimensions must divide the matrix shape in the quantizer.
 
-The name is important: **inverse scale is the multiplier used when quantizing** (`q = cast_fp8(weight * scale_inv)`); reconstruction divides q by scale_inv. It is not an external checkpoint's arbitrary scale tensor with a renamed key. Only `weight_scale_semantics="inverse"` is accepted. Family is FP8 but format is a subtype such as float8_e4m3fn.
+The name is important: **inverse scale is the multiplier used when quantizing** (`q = cast_fp8(weight * scale_inv)`); reconstruction divides q by scale_inv. `FP8Config` exports only `weight_scale_semantics="inverse"`. External HF/DeepSeek checkpoints can instead store a multiplier under the same historical `weight_scale_inv` key. Source loading honors declared `"inverse"`/`"multiplier"` semantics and defaults absent metadata to `"multiplier"`, consistently for forward execution and quantization-source decoding. Do not relabel tensors without matching their arithmetic. Family is FP8 but format is a subtype such as float8_e4m3fn. See [FP8 loading semantics](FP8-and-NVFP4#fp8-forward-wrapper-and-scale-conversion).
 
 Config recognizes E4M3FN, E5M2, FNUZ variants and E8M0FNU when the installed Torch exposes the dtype. The Torch quantizer explicitly rejects producing dense E8M0 weights; that subtype is for dequantization of existing checkpoints. Storing an FP8 tensor on a GPU does not imply native FP8 matmul/cast support; the Torch implementation has fallback handling, and NPU is not declared for this backend. W4A FP8/NVFP4 activation streams are **not** FP8 weight checkpoints: their weights remain GPTQ INT4.
 
@@ -511,6 +513,10 @@ An important export limitation: the dispatcher defaults unrecognized method fami
 
 ## Writer behavior and container files
 
+Checkpoint-derived tensor/shard names are validated as relative POSIX paths before resharding or module-replacement export. Absolute/drive paths, backslashes, empty components, `.`/`..`, and symlink escapes raise `CheckpointPathError` rather than writing outside the intended root. Auxiliary-file copying also rejects unsafe external symlinks; legitimate Hugging Face cache blob links have a dedicated read policy. Remote Python reconstruction/copying remains gated by `trust_remote_code`. See [checkpoint path containment](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/checkpoint-path-containment.md).
+
+Checkpoint index tensors are untrusted too: ExLlamaV2 `g_idx`, NF12 escape indices/MoE offsets, ParoQuant rotation pairs, VPTQ outlier codes, and EXL3 trellis geometry now receive load-time range/shape checks before native indexing. Invalid checkpoints raise; the loader does not repair their indices. Native op entries retain their own guards for direct callers. See [index validation by format](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/checkpoint-index-validation.md).
+
 `ModelWriter(cls)` is a class decorator, not a writer class. It installs `save_quantized()`, redirects the model wrapper's `save_pretrained()` to it, and installs the checkpoint reconstruction helpers. The installed method has this source signature:
 
 ```python
@@ -548,7 +554,7 @@ CPU GPTQ/AWQ fused, ATen, and AVX512 INT4 kernels can replace `qweight`, `qzeros
 
 A true runtime self-round-trip preserves the checkpoint snapshot for later export. Loading changed runtime values marks that snapshot non-exportable: saving, training restoration, or a move that requires checkpoint reconstruction raises rather than silently restoring stale weights. Reload checkpoint-layout weights to restore checkpoint export. A raw `module.state_dict()` taken while transformed can still expose runtime layouts; use the model's save API for a portable checkpoint. Snapshots captured inside `torch.inference_mode()` are cloned with inference mode disabled so later checkpoint loads can safely copy into the restored tensors.
 
-`clear_weight_cache()` refreshes derived CPU INT4 metadata while preserving the current packed operands; it does not restore the checkpoint snapshot over edits. For the ATen/fused implementations, moving to another device or changing the scale dtype to FP16/BF16 restores an exportable snapshot and lets the next forward build the target layout. A same-device move to FP32 keeps the live runtime layout. AWQ AVX512 keeps its FP32 affine operands across moves and clears. See the [CPU INT4 lifecycle reference](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/torch_fused_int4_transformations.md).
+`clear_weight_cache()` refreshes derived CPU INT4 metadata while preserving the current packed operands; it does not restore the checkpoint snapshot over edits. For the ATen/fused implementations, moving to another device or changing the scale dtype to FP16/BF16 restores an exportable snapshot and lets the next forward build the target layout. A same-device move to FP32 keeps the live runtime layout. AWQ AVX512 keeps its FP32 affine operands across moves and clears. See the [CPU INT4 lifecycle reference](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/torch_fused_int4_transformations.md).
 
 ### Safe repeated export and authenticated shard reuse
 

@@ -35,7 +35,7 @@ EXL3 is GPT-QModel's integration of the ExLlamaV3 trellis-quantized weight forma
 
 Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPT-QModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
 
-This page describes the implementation in [source revision 737474a4892358f244da130d90656e3bb4d6d7d9](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
+This page describes the implementation in [source revision e088f0d2309d04fd8fca90d1c381706277dd4ac6](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -325,8 +325,8 @@ Successful assignment publication removes the temporary hard-link name, leaving 
 
 Exact advanced schemas and rejection paths live in the source, rather than being stable general-purpose CLI flags:
 
-- [`exl3_projection_checkpoint.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/exl3_projection_checkpoint.py), [`exl3_capture_frontier.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/exl3_capture_frontier.py), and [`exl3_capture_batch_spool.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/exl3_capture_batch_spool.py).
-- [`exl3_error_ledger.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/exl3_error_ledger.py), [`exl3_inline_mixed.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/exl3_inline_mixed.py), and [`exl3_remote.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/exl3_remote.py).
+- [`exl3_projection_checkpoint.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/exl3_projection_checkpoint.py), [`exl3_capture_frontier.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/exl3_capture_frontier.py), and [`exl3_capture_batch_spool.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/exl3_capture_batch_spool.py).
+- [`exl3_error_ledger.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/exl3_error_ledger.py), [`exl3_inline_mixed.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/exl3_inline_mixed.py), and [`exl3_remote.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/exl3_remote.py).
 
 `gptqmodel/utils/exl3_hessian.py` also supplies the standalone `BoundedHessianAccumulator(width, *, device="cuda:0", max_rows=128)`. `add()` (alias `update`) flattens native FP16/BF16/FP32 observations into rows, computes FP32 `X.T @ X` products using at most 128 rows each, and adds those products to an FP64 running matrix. `snapshot()` returns owned FP32 **raw covariance**, without dividing by `count`. Width must be positive and `max_rows` must be in `1..128`; empty/nonfinite inputs and enabled TF32 on a CUDA-facing device are rejected. A failed partial update permanently invalidates the accumulator. This helper is not wired into the ordinary `EXL3Processor` capture path in this revision; its FP64 matrix is not a calibration-memory reduction flag.
 
@@ -376,11 +376,13 @@ The native wrapper restores unpacked Hadamard sign vectors `suh`/`svh` to FP16 a
 
 Logical dimensions remain those of the model architecture even when EXL3 stores a padded output width for its 128-channel transform. Native and Torch wrappers validate storage geometry against the logical dimensions, compute with the stored width, and crop outputs back to `out_features`; the Torch wrapper also crops explicit dequantization results. Keep padded `svh`/trellis shapes and logical bias width consistent; malformed metadata raises rather than changing the model's projection size.
 
+Generic EXL3 quantization now validates positive `in_features % 128 == 0` before calibration; input channels are not automatically padded. Any positive output width is zero-padded in stored columns to the next multiple of 128, then cropped back to the logical width at runtime and when restoring a dense source. Before **every** subset forward and post-process replay, the looper refreshes deferred runtime weights for the whole layer, not just the current subset. This prevents earlier packed projections from reaching later forwards as META tensors. Restored dense weights are current-computation state, not a persistent inference cache. See [runtime refresh and geometry](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/exl3-runtime-weights.md).
+
 For native padded outputs, the inner runtime receives a widened bias copy. In-place changes to the logical bias invalidate that copy through version tracking. A bias created under `torch.inference_mode()` is copied once outside inference mode so the first forward does not fail while reading a missing version counter; unchanged subsequent forwards reuse the inner runtime. This is bias-vector bookkeeping, not a retained dense-weight cache.
 
 Runtime signatures also track ordinary in-place edits to packed buffers and metadata. Small inference-created `suh`, `svh`, `su`, `sv`, `mcg`, and `mul1` tensors are copied once to versioned tensors before handle construction so later edits invalidate derived sign/codebook state. The packed trellis is not duplicated for this normalization; call `clear_weight_cache()` after externally mutating an unversioned inference trellis in place.
 
-BF16/FP32 activations, including non-contiguous views, bypass the native FP16 reconstruction route and use bounded Torch reconstruction/matmul, restoring the input dtype. The borrowed-buffer helper is not registered as a child module, so running a wide-input forward does not add duplicate checkpoint keys or change strict reload requirements. Cache clear and module-wide device/dtype moves discard derived helpers/handles; ordinary checkpoint-buffer updates are detected by their signatures before reuse. See [wide-activation dispatch](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/exl3-wide-activation-dispatch.md).
+BF16/FP32 activations, including non-contiguous views, bypass the native FP16 reconstruction route and use bounded Torch reconstruction/matmul, restoring the input dtype. The borrowed-buffer helper is not registered as a child module, so running a wide-input forward does not add duplicate checkpoint keys or change strict reload requirements. Cache clear and module-wide device/dtype moves discard derived helpers/handles; ordinary checkpoint-buffer updates are detected by their signatures before reuse. See [wide-activation dispatch](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/exl3-wide-activation-dispatch.md).
 
 The extension reconstruction path allocates an inner FP16 weight for the consuming multiplication; `get_inner_weight_tensor()` does not retain it on the module. The Torch fallback also reconstructs for the current operation rather than caching a dense model. Its CPU arithmetic uses FP32, with a conditional oneDNN BF16 path when the CPU and problem size qualify. That path requires AVX512 BF16 and MKLDNN support, is enabled by default through `GPTQMODEL_EXL3_CPU_BF16X3`, and uses a size threshold of either `1 << 19` weight elements or `1 << 23` multiply-accumulates. Output decoding is chunked in groups of 32 output tiles.
 
@@ -458,7 +460,7 @@ EXL3 and [VPTQ](VPTQ) both use calibration/Hessian information and nonuniform we
 
 ## MI350X quantization lifecycle measurements
 
-[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
+[`docs/exl3-mi350x-quant-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/exl3-mi350x-quant-lifecycle.md) is a profiling record for a specific ROCm run. It explicitly excludes inference kernels. Its figures are not general throughput guarantees.
 
 | Measured item | Recorded value |
 | --- | --- |
@@ -496,8 +498,8 @@ The record explains why a latency-bound trellis kernel can leave a large GPU und
 
 ## Source files
 
-- [`gptqmodel/utils/exl3_hessian.py`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/gptqmodel/utils/exl3_hessian.py) — standalone bounded FP32-product / FP64-sum covariance helper.
-- [`docs/exl3-numerical-diagnostics.md`](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/exl3-numerical-diagnostics.md) — conditioning and diagnostics flow; low-level helpers are not implicitly connected to capture/storage policies.
+- [`gptqmodel/utils/exl3_hessian.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/exl3_hessian.py) — standalone bounded FP32-product / FP64-sum covariance helper.
+- [`docs/exl3-numerical-diagnostics.md`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/exl3-numerical-diagnostics.md) — conditioning and diagnostics flow; low-level helpers are not implicitly connected to capture/storage policies.
 - `gptqmodel/quantization/config.py` — EXL3 enums, normalization, config, serialization, integer runtime width.
 - `gptqmodel/looper/exllamav3_processor.py` — capture, per-module config, quantizer dispatch, replay and replacement.
 - `gptqmodel/looper/module_looper.py` — shared head selection, injected dynamic defaults, and tied-head validation.

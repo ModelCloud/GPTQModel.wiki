@@ -63,6 +63,8 @@ For the surrounding model lifecycle, see [Quantization Lifecycle](Quantization-L
 
 For a linear layer, calibration forwards collect input activations. `QQQ.add_batch()` accumulates an input Gram matrix on each input device and counts flattened input tokens. `materialize_hessian()` merges those partials in FP32 and scales their sum by `2 / total_samples`.
 
+Materialization is repeatable: previously finalized statistics and newly captured partials merge by sample count, on the requested target device, without discarding earlier batches or renormalizing twice. Ungrouped `nn.Conv1d` and `nn.Conv2d` capture unfolds the actual convolution inputs, including numeric/`same`/`valid` padding and supported nonzero padding modes; grouped convolutions (`groups != 1`) raise before calibration. This capture support does not imply every packed linear inference backend can execute a convolution.
+
 The quantization pass:
 
 1. Copies the weight to an FP32 working matrix, transposing Transformers `Conv1D` weights and flattening `Conv2d` weights when necessary.
@@ -84,7 +86,7 @@ The quadratic objective accounts for which weight errors matter to the layer's o
 
 The scalar quantization helper distinguishes symmetric whole-row quantization from grouped quantization. `sym=True` remains the supported *runtime contract* in both cases; grouped unsigned storage does not mean `sym=False` checkpoints are supported.
 
-Grouped quantization also computes an additional whole-row 8-bit scale (`scale_extra` in the quantizer result, `s_extra` at packing). This is necessary for the QQQ W4A8 runtime. Do not drop it when implementing a packer or calling `pack()` directly. Internally, `group_size=-1` becomes `K` in the linear module, and the module treats any effective `group_size == K` as whole-row storage (empty `s_group`). In particular, `K=128, group_size=128` takes that storage branch; it is not a distinct one-group grouped layout. The quantizer likewise omits the extra scale when its resolved group size equals `K`.
+Grouped quantization also computes an additional whole-row 8-bit scale (`scale_extra` in the quantizer result, `s_extra` at packing). It is fitted to the **quantized** weight `Q`, not the original dense weight: error propagation can expand `max(abs(Q))`, and using the original range would saturate exported INT8 codes. This is necessary for the QQQ W4A8 runtime. Do not drop it when implementing a packer or calling `pack()` directly. Internally, `group_size=-1` becomes `K` in the linear module, and the module treats any effective `group_size == K` as whole-row storage (empty `s_group`). In particular, `K=128, group_size=128` takes that storage branch; it is not a distinct one-group grouped layout. The quantizer likewise omits the extra scale when its resolved group size equals `K`.
 
 ### Dynamic activation quantization
 
@@ -92,7 +94,7 @@ For each flattened input row/token, the runtime computes an absolute maximum, di
 
 This is runtime activation quantization. There is no static activation-scale calibration artifact to supply separately. Also, it does not turn `FORMAT.QQQ` into a generic GPTQ checkpoint: the QQQ packed representation must still be interpreted correctly.
 
-`QQQLinear.dynamic_quant()` computes the maximum and division by 127 in FP32, so tiny nonzero scales are not narrowed to FP16 before activation quantization. A zero row uses scale `1.0` and produces zero INT8 codes. Eligible contiguous CUDA inputs use an operation-local Triton quantizer; other inputs use the FP32 Torch implementation. Native inference still first casts activations to FP16; the Torch backend does not make that cast. The MLX runtime likewise keeps its activation scale in FP32 and guards zero rows, while retaining its FP16 activation/output-rounding semantics. Wider scale arithmetic does not make the native/MLX paths fully BF16 internally.
+`QQQLinear.dynamic_quant()` computes the maximum and division by 127 in FP32, so tiny nonzero scales are not narrowed to FP16 before activation quantization. A zero row uses scale `1.0` and produces zero INT8 codes. Eligible contiguous CUDA inputs use an operation-local Triton quantizer; other inputs use the FP32 Torch implementation. The native CUDA backend now accepts **FP16 only** and quantizes that input directly; it no longer advertises BF16 while first narrowing it to FP16. AUTO selects `QQQTorchLinear` for BF16, keeping range/quantization arithmetic in FP32. The MLX runtime retains its separate FP16 activation/output-rounding semantics.
 
 Direct callers of `gptqmodel/nn_modules/qlinear/qqq_triton.py::dynamic_quant()` may pass strided activation views: the helper makes a contiguous copy before row-wise quantization. The higher-level `QQQLinear.dynamic_quant()` dispatch still requires contiguous input for its Triton branch and otherwise uses Torch; the helper fix does not change that selection rule.
 
@@ -217,7 +219,7 @@ The remaining shared placement, offload, adapter, telemetry, and Hessian configu
 
 QQQ packed modules can be reconstructed inside a `torch.device("meta")` context during checkpoint restore. Their fixed packing/unpacking permutations are inverted as Python lists and materialized explicitly on CPU, even while checkpoint weight buffers remain meta. This avoids attempting `tolist()` or copying data from a meta permutation tensor; the runtime moves real permutation metadata to the packed weight's device when needed. The metadata is not a dense weight cache, and this fix does not widen the supported checkpoint/resume model or processor set.
 
-If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
+If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
 
 ## Rotation and QQQ
 
@@ -309,7 +311,7 @@ Grouped packing requires `s_extra`; whole-row packing does not. Both runtimes co
 | Symmetry/ordering | `sym=True`, `desc_act=False` | Same |
 | Declared devices | CUDA | All Torch device types, subject to available operations |
 | Declared platforms | Linux | All |
-| Activations/output | FP16 or BF16 input/output; native computation casts input to FP16 and converts output back | FP16 or BF16; final output follows input dtype |
+| Activations/output | FP16 only; BF16 is rejected instead of narrowed before quantization | FP16 or BF16; FP32 activation-scale arithmetic and final output follows input dtype |
 | Native dependency | QQQ `torch.ops` extension | Portable operations; optional packed CPU extension |
 | Padding | No automatic padding | No automatic padding |
 | Packing | `torch.int32` | `torch.int32` |
@@ -363,7 +365,7 @@ def qqq_gemm(
 
 Availability checks and prewarming go through the central extension registry. `prewarm_qqq_extension()` returns whether loading succeeded; `qqq_runtime_error()` is empty when available and otherwise reports the registry error or a fallback diagnostic. The native wrapper raises if the required operation is unavailable. A supported GPU plus a runtime-only PyTorch installation is not sufficient to guarantee JIT compilation: a working compiler/toolkit, headers, Ninja, and compatible device build targets are required.
 
-The source dependency baseline is Python `>=3.10` and PyTorch `>=2.14.1` on Python <3.11 or `>=2.15.0` on Python >=3.11; consult the checked-out `pyproject.toml` and `requirements.txt` rather than using an older QQQ package's installation requirements.
+The source dependency baseline is Python `>=3.10` and PyTorch `>=2.13.0,<2.14.0` on Python <3.11 or `>=2.15.0` on Python >=3.11; consult the checked-out `pyproject.toml` and `requirements.txt` rather than using an older QQQ package's installation requirements.
 
 ### Apple silicon: two distinct `mlx_qqq` components
 
@@ -408,14 +410,14 @@ See [MLX on Apple Silicon](MLX-Apple-Silicon) for installation, model conversion
 | Cholesky error or RTN fallback indexes `None` | Check module calibration coverage and `damp_percent`; fallback is threshold-dependent and the RTN failure branch is incomplete in this revision |
 | Poor MoE expert quality | Review routed-token counts and fallback logs rather than treating a calibration dataset's total token count as every expert's sample count |
 | Native kernel unavailable | Inspect `qqq_runtime_error()`, toolchain/headers, Linux/device capability, and build diagnostics; use `QQQ_TORCH` where appropriate |
-| BF16 model produces FP16-like arithmetic/overflow behavior | Native QQQ computes via FP16 before returning the original dtype; BF16 output storage does not provide BF16 internal range |
+| BF16 rejected by explicit native QQQ | Native QQQ is FP16-only; use AUTO or `QQQ_TORCH` for BF16 instead of narrowing the model to force the native path |
 | Unexpected CPU speed or memory use | The portable fallback may reconstruct INT8/FP32 values temporarily; only the packed AVX512 path avoids that whole fallback route |
 | Apple-silicon run does not enter the MLX quantizer | Check the full selector, especially MSE, matrix size, static groups, and inverse-Hessian device |
 | Generic GPTQ code expects `qweight/qzeros/g_idx` | `FORMAT.QQQ` has different buffer names, scales, and permutations; do not relabel it as GPTQ |
 
 ## Source files
 
-The behavior above follows the implementation at [3acc0e460](https://github.com/ModelCloud/GPTQModel/commit/7e63a41843a41b10ded2414ed579f697381402c7). Relevant paths in the repository:
+The behavior above follows the implementation at [e088f0d23](https://github.com/ModelCloud/GPTQModel/commit/e088f0d2309d04fd8fca90d1c381706277dd4ac6). Relevant paths in the repository:
 
 | Path | Responsibility |
 | --- | --- |

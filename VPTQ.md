@@ -284,6 +284,8 @@ The actual group/outlier sizes are resolved separately for each layer's input wi
 
 ### Quantizer APIs
 
+`materialize_hessian(target_device=None)` is cumulative and repeatable: it merges pending per-device sums with the sample-weighted finalized `H2` rather than discarding prior capture or normalizing twice. Repeated calls with no new samples preserve statistics; a different target device receives a moved result without relocating the cached matrix. This also applies to QQQ's corresponding Hessian API. See [calibration materialization](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/calibration-hessian-materialization.md).
+
 The source exposes these `VPTQ` method signatures:
 
 ```python
@@ -511,7 +513,7 @@ The dispatch counts **flattened activation rows**, so `[batch, sequence, hidden]
 
 The four-row threshold is `_VPTQ_CUDA_FUSED_MAX_ROWS = 4`; it applies across vector lengths and outlier configurations in the Python dispatcher, not just the vector-length-4 optimized native case. A dtype mismatch selects the reconstruction route instead of the fused route. Optional bias and adapter application are preserved.
 
-Both Torch and CUDA wrappers narrow stored FP32 bias to FP16/BF16 only when all current values survive exactly. Otherwise the bias is added to an FP32 reduction before a single output cast, with autocast disabled; the CUDA wrapper bypasses its fused small-row route for that call. Exactly representable bias can still use the fused kernel, whose accumulation adds bias before output rounding. The value check is not cached, so in-place bias edits are respected. Compilation or CUDA graph capture conservatively chooses the wide route instead of performing the synchronizing exactness check. These precision rules do not change codebook storage or activation/output dtype. See [low-precision bias epilogues](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/low-precision-bias-epilogue.md).
+Both Torch and CUDA wrappers narrow stored FP32 bias to FP16/BF16 only when all current values survive exactly. Otherwise the bias is added to an FP32 reduction before a single output cast, with autocast disabled; the CUDA wrapper bypasses its fused small-row route for that call. Exactly representable bias can still use the fused kernel, whose accumulation adds bias before output rounding. The value check is not cached, so in-place bias edits are respected. Compilation or CUDA graph capture conservatively chooses the wide route instead of performing the synchronizing exactness check. These precision rules do not change codebook storage or activation/output dtype. See [low-precision bias epilogues](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/low-precision-bias-epilogue.md).
 
 The fused route reads packed indices/codebooks without first materializing a persistent full weight. The larger-row route temporarily reconstructs a dense weight once for that forward so GEMM can reuse it across rows. It does **not** cache the dense result between calls. Do not describe the backend as fused for every batch size or as uniformly avoiding temporary dense allocations.
 
@@ -571,7 +573,7 @@ def vptq_cuda_linear(
 
 These are internal kernel wrappers, not codebook-learning APIs. Native validation checks CUDA placement/contiguity, int32 packed indices, consistent optional tensor pairs, dimension/index widths, and matching activation/codebook dtype for the fused op. Prefer the quantized module rather than manually assembling calls.
 
-The repository's dependency baseline is Python `>=3.10`, PyTorch `>=2.14.1` on Python <3.11 or `>=2.15.0` on Python >=3.11, and Transformers `>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11. Portable VPTQ does not require the native CUDA extension; CUDA inference additionally requires an appropriate compiler/toolkit, Ninja, and a successfully built/loaded extension. Refer to [Installation and Quickstart](Installation-and-Quickstart) for the supported installation procedure.
+The repository's dependency baseline is Python `>=3.10`, PyTorch `>=2.13.0,<2.14.0` on Python <3.11 or `>=2.15.0` on Python >=3.11, and Transformers `>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11. Portable VPTQ does not require the native CUDA extension; CUDA inference additionally requires an appropriate compiler/toolkit, Ninja, and a successfully built/loaded extension. Refer to [Installation and Quickstart](Installation-and-Quickstart) for the supported installation procedure.
 
 ## Checkpoint compatibility and limitations
 
@@ -639,7 +641,7 @@ The script reports synchronized GPU-event timing and wall-clock latency, includi
 
 ## Source files
 
-The behavior above follows the implementation at [be3852bf](https://github.com/ModelCloud/GPTQModel/commit/7e63a41843a41b10ded2414ed579f697381402c7). Key source paths:
+The behavior above follows the implementation at [be3852bf](https://github.com/ModelCloud/GPTQModel/commit/e088f0d2309d04fd8fca90d1c381706277dd4ac6). Key source paths:
 
 | Path | Responsibility |
 | --- | --- |
