@@ -82,6 +82,7 @@ Config modifiers that attach to several quantization lifecycles rather than stan
 - [Rotations, Smoothing, and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning) — Hadamard/random rotations, weight-block smoothing, FOEM, GAR, and post-quant norm refinement.
 - [EoRA (Eigenspace Low-Rank Adapter)](EoRA) — post-quantization accuracy recovery adapters.
 - [MSEConfig (`mse=`)](QuantizeConfig-Reference#mseconfig) — calibration-workspace budgets and MSE objective controls shared across methods.
+- [Automatic source storage (`auto_dtype_cast=`)](NF12#automatic-nf12-source-storage-during-quantization) — default lossless NF12 storage for eligible calibration sources; original source bits are restored before quantization, independently of the requested output format. Use `"off"` to keep dense sources.
 - [SmootherConfig / Smooth* descriptors](QuantizeConfig-Reference#every-smooth-method) — clip/smoothing methods (SmoothPercentile, SmoothPercentileAsymmetric, SmoothMAD, SmoothMSE, SmoothOutlier, SmoothSoftNorm, SmoothLog, SmoothRowCol) usable with any lifecycle that accepts preprocessors.
 
 ## Using a quantized model
@@ -115,8 +116,8 @@ Config modifiers that attach to several quantization lifecycles rather than stan
 
 ## Documentation scope
 
-These pages describe [GPT-QModel 7.11.0 at source revision `7e63a4184`](https://github.com/ModelCloud/GPTQModel/tree/7e63a41843a41b10ded2414ed579f697381402c7). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
+These pages describe [GPT-QModel 7.11.0 at source revision `daa5dae05`](https://github.com/ModelCloud/GPTQModel/tree/daa5dae058f71623391184141a4099d0b10e018b). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
 
-Release highlights are in the [repository README](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/README.md); notes for 7.5.0 and earlier are in the [changelog archive](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/changelog/archive.md).
+Release highlights are in the [repository README](https://github.com/ModelCloud/GPTQModel/blob/daa5dae058f71623391184141a4099d0b10e018b/README.md); notes for 7.5.0 and earlier are in the [changelog archive](https://github.com/ModelCloud/GPTQModel/blob/daa5dae058f71623391184141a4099d0b10e018b/docs/changelog/archive.md).
 
 The workflow diagrams are SVGs with text alternatives. Each lane follows its arrows from left to right; the caption identifies alternatives, independent concerns, or nested loops. They complement the API references rather than replacing their validation rules.

@@ -40,7 +40,7 @@ There are two distinct execution paths:
 | Calibration-based | `quantize_config.uses_weight_only_lifecycle()` returns `False` | `ModuleLooper` | Input capture, subset statistics, and post-process replay as required by the processors |
 | Weight-only | That method returns `True` | `WeightOnlyLooper` with `WeightOnlyProcessor` | None; conversion uses the source weights directly |
 
-This page follows the implementation at source revision [`737474a4892358f244da130d90656e3bb4d6d7d9`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+This page follows the implementation at source revision [`daa5dae058f71623391184141a4099d0b10e018b`](https://github.com/ModelCloud/GPTQModel/tree/daa5dae058f71623391184141a4099d0b10e018b). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -390,6 +390,16 @@ For pool examples see [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GP
 
 The TP target multiple is the least common multiple of `(2, 4, 8)` and a positive `group_size` when present. The planner annotates; its `process()` is a no-op. Source decoding is deferred until quantization hand-off rather than being repeated during post-quantization W4 replay. Processor-specific source lookup can use `quant_source_module` rather than treating every live forward wrapper as an ordinary dense source.
 
+### Packed source storage during quantization forwards
+
+`BaseQuantizeConfig.auto_dtype_cast` defaults to `AutoDtypeCast.AUTO_NF12` (`"auto_nf12"`); set it to `AutoDtypeCast.OFF` or `"off"` to retain dense sources. This policy is separate from the ordered preprocessor pipeline and the requested output quantization method/format.
+
+For an eligible aligned BF16 source (or FP16 matrix with an exact BF16 round trip) on NVIDIA SM80+ or supported RDNA4 HIP, forward-role `shell_module_materialize()` installs a packed source replacement. `ModuleLooper` restores the exact source dtype/bits on the quantization device immediately before processing and rebinds the task to that source. Linears use canonical NF12; selected embeddings use its row-major lookup layout. Unsupported cases stay dense; selected native floatx forwards take precedence, and NF12-method runs bypass this policy.
+
+Packed source buffers are released after restoration unless GPTQ + EoRA still needs them for the FP32 `w - wq` difference. That path uses fused widening decode/subtract when available and releases the packed source after the difference (including fallback/cleanup paths). EoRA's later forward captures statistics from the quantized module rather than replacing it with a freshly packed source. HookedLinear replacements preserve calibration hooks and W4A/rotation replay semantics. See [NF12 source storage](NF12#automatic-nf12-source-storage-during-quantization) for exact eligibility, diagnostics, arithmetic caveats, and source links.
+
+### Linear runtime modes
+
 `linear_mode.py` defines:
 
 ```python
@@ -467,7 +477,7 @@ Checkpointing captures **quantization execution**, not an arbitrary Python proce
 
 Qwen2 continuation covers sources with tied or untied word embeddings. The remaining restrictions above still apply; support for `qwen2` does not admit other Qwen model types automatically. An unsupported model type raises an error naming the supported set and the requested type.
 
-Dynamic per-module settings are resolved once when the module is scheduled; the winning rule, packing fields, kernel, and method-specific options are recorded with the completed packed module. This includes FP8 scales/format and BitsAndBytes block/compression settings. Resume restores those per-module values instead of applying global defaults again; runtime coverage exclusions remain dense and are restored as exclusions. Keep the original rule order and calibration inputs unchanged across attempts. See the [resolved module / checkpoint contracts](https://github.com/ModelCloud/GPTQModel/blob/737474a4892358f244da130d90656e3bb4d6d7d9/docs/quantization-lifecycle-contracts.md#per-module-settings-api).
+Dynamic per-module settings are resolved once when the module is scheduled; the winning rule, packing fields, kernel, and method-specific options are recorded with the completed packed module. This includes FP8 scales/format and BitsAndBytes block/compression settings. Resume restores those per-module values instead of applying global defaults again; runtime coverage exclusions remain dense and are restored as exclusions. Keep the original rule order and calibration inputs unchanged across attempts. See the [resolved module / checkpoint contracts](https://github.com/ModelCloud/GPTQModel/blob/daa5dae058f71623391184141a4099d0b10e018b/docs/quantization-lifecycle-contracts.md#per-module-settings-api).
 
 `QuantizationCheckpointAdapter.bind()` separately permits these **exact processor chains**:
 

@@ -45,7 +45,7 @@
 
 `QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, `ParoConfig`, `NF12Config`, or `TTBlockfloatConfig` directly.
 
-This reference describes the source API at revision [`7e63a4184`](https://github.com/ModelCloud/GPTQModel/tree/7e63a41843a41b10ded2414ed579f697381402c7). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
+This reference describes the source API at revision [`daa5dae05`](https://github.com/ModelCloud/GPTQModel/tree/daa5dae058f71623391184141a4099d0b10e018b). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
 
 Most public classes are exported from `gptqmodel.quantization`. Import `TTBlockfloatConfig`, MoE routing classes, and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
 
@@ -103,6 +103,7 @@ All concrete classes inherit these fields unless overridden below. Default facto
 | `method` | `METHOD` | `METHOD.GPTQ` | Algorithm family, normalized to METHOD. Concrete classes validate their allowed family; the factory may repair incompatible family hints. |
 | `format` | `FORMAT` | `FORMAT.GPTQ` | Authoritative serialized layout. Usually a FORMAT value; GGUF, FP8, and BitsAndBytes instead expose a subtype string and resolve their family separately. |
 | `activation` | `Optional[Union[str, Dict[str, Any]]]` | `None` | Optional W4A activation-stream policy; normalized to a canonical dictionary. Requires the strict INT4 GPTQ contract documented below. Does not change saved weight packing. |
+| `auto_dtype_cast` | `AutoDtypeCast` | `AutoDtypeCast.AUTO_NF12` | Source-storage policy for quantization forwards: `"auto_nf12"` or `"off"`. Eligible BF16/exact-round-trip FP16 matrices use packed NF12 until the quantizer needs the original source; output method/format are unchanged. Serialized as the enum string value. See [automatic source storage](#automatic-source-storage). |
 | `meta` | `Optional[Dict]` | `None` | Dictionary with string keys for provenance and non-runtime settings. None becomes {}. Values must ultimately be JSON serializable. |
 | `device` | `Optional[Union[str, torch.device]]` | `None` | Requested load/quantization device; normalized by the loading path, not by this base config hook. |
 | `telemetry` | `Union[TelemetryConfig, Dict[str, Any]]` | `TelemetryConfig()` | TelemetryConfig instance or dictionary; controls diagnostics, not quantization/resume algorithm identity. |
@@ -130,9 +131,22 @@ All concrete classes inherit these fields unless overridden below. Default facto
 
 ### Base normalization sequence and limits
 
-The base `__post_init__` normalizes method, format family, pack dtype, and bits; verifies the class's allowed method/export formats; normalizes fallback; checks bit choices; auto-routes GPTQ with any 5/6/7-bit global or positive dynamic layer to `GPTQ_P`; moves negative dynamic rules first; normalizes layer bits/group sizes; resolves `desc_act`; validates activation-stream constraints and `meta`; normalizes adapters, telemetry and MSE; disables offload for rotation; creates the offload directory; then normalizes placement strategies, GC, MoE and calibration storage devices.
+The base `__post_init__` first normalizes `auto_dtype_cast`, then method, format family, pack dtype, and bits; verifies the class's allowed method/export formats; normalizes fallback; checks bit choices; auto-routes GPTQ with any 5/6/7-bit global or positive dynamic layer to `GPTQ_P`; moves negative dynamic rules first; normalizes layer bits/group sizes; resolves `desc_act`; validates activation-stream constraints and `meta`; normalizes adapters, telemetry and MSE; disables offload for rotation; creates the offload directory; then normalizes placement strategies, GC, MoE and calibration storage devices.
 
 The declared base bit choices are `[2, 3, 4, 5, 6, 7, 8]`. Without a method-specific table, the generic bit parser recognizes 1..8 and NF12's 12; base/concrete metadata still restricts the chosen method (for example, base GPTQ rejects 1 and 12). Group-size validation is **not** a whitelist of the sizes shown in its error text: it rejects only values other than -1 that are <=0. A kernel may impose an actual whitelist or divisibility requirement. General `sym`, `pack_impl`, and `rotation` constraints are not all enforced in the base hook.
+
+### Automatic source storage
+
+```python
+from gptqmodel import AutoDtypeCast, QuantizeConfig
+
+config = QuantizeConfig(auto_dtype_cast=AutoDtypeCast.AUTO_NF12)
+dense_source_config = QuantizeConfig(auto_dtype_cast="off")
+```
+
+`AutoDtypeCast` is exported from `gptqmodel` and `gptqmodel.quantization`. Its values are `AUTO_NF12="auto_nf12"` (default) and `OFF="off"`; the base normalization hook converts exact strings to the enum and rejects unknown values. This field is distinct from `AutoModuleDecoderConfig.target_dtype` and from `METHOD.NF12`/`FORMAT.NF12`.
+
+The policy targets materialized, aligned `[N, K]` matrices (`N % 16 == 0`, `K % 64 == 0`) in exact `nn.Linear`, calibration `HookedLinear`, and selected `nn.Embedding` modules with `max_norm=None`. It requires NVIDIA SM80+ or supported AMD RDNA4 HIP execution. BF16 is lossless; FP16 qualifies only when every bit survives an FP16 → BF16 → FP16 round trip. Unsupported modules/devices/shapes/dtypes remain dense. Native floatx forward plans take precedence, and an NF12 output-method run is not repacked by this policy. The original dtype and bits are restored before source quantization; a packed calibration forward does not promise identical GEMM rounding or a lower whole-run memory peak. See [NF12 source storage](NF12#automatic-nf12-source-storage-during-quantization) for handoff, EoRA, hook preservation, diagnostics, and runtime requirements.
 
 ### Concrete defaults and lifecycle
 
