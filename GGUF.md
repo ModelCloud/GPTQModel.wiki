@@ -1,17 +1,17 @@
-# GGUF
+# 📦 GGUF
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
+- [Usage and checkpoint workflows](#usage-and-checkpoint-workflows)
 - [Concepts and configuration](#concepts-and-configuration)
 - [GGML types, aliases, and storage](#ggml-types-aliases-and-storage)
 - [Installation and requirements](#installation-and-requirements)
-- [Usage and checkpoint workflows](#usage-and-checkpoint-workflows)
 - [Packing and reader internals](#packing-and-reader-internals)
 - [Inference backends and arithmetic](#inference-backends-and-arithmetic)
 - [Runtime controls and edge cases](#runtime-controls-and-edge-cases)
@@ -20,6 +20,10 @@
 
 </details>
 <!-- navigation:end -->
+
+<a id="gguf"></a>
+
+Choose a block-quantized representation or load an existing `.gguf` model—without confusing the two workflows. **For:** readers importing GGUF artifacts or packing HF weights for GPT-QModel’s GGUF-aware runtimes.
 
 ## Overview
 
@@ -30,7 +34,30 @@ GPT-QModel supports GGUF in two related but distinct forms:
 
 These are not interchangeable file formats. `FORMAT.GGUF` identifies the quantization family; it does not mean that `model.save(...)` writes a standalone llama.cpp model file. GGUF block compatibility, model-file compatibility, architecture support, and execution-kernel support are separate checks.
 
-This page describes the implementation at [source revision 1acb30fe9](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287). Package requirements and format coverage can change; use the source for your installed revision when diagnosing differences.
+GGUF is a **model-file container**, not one dtype or one quantization algorithm. GGML tensor types such as `Q4_0` and `Q4_K` define different number/block representations; GPT-QModel also uses `METHOD.GGUF` and `FORMAT.GGUF` for its packed-checkpoint family. The distinctions here are checked against [`13ee428f`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/). See [Dtypes and formats](Dtypes-and-Formats) for the broader map and [llama.cpp](https://github.com/ggml-org/llama.cpp) for the model-file ecosystem.
+
+### 🗺️ Pick your reading depth
+
+| Your goal | Start here |
+| --- | --- |
+| Choose and understand | The route table below; compare [methods and dtypes](Choosing-a-Method-and-Dtype) |
+| Use it | [Pack an HF source](#quantize-an-hf-source-into-a-gpt-qmodel-gguf-family-checkpoint) · [Load a `.gguf` file](#load-a-gguf-file) |
+| Go deeper | [Configuration](#concepts-and-configuration) · [Layout sizes](#ggml-types-aliases-and-storage) · [Backend arithmetic](#inference-backends-and-arithmetic) |
+
+### 🧭 Which GGUF route do you need?
+
+| Choose this when… | Use this route | Consider another path when… |
+| --- | --- | --- |
+| You have dense HF weights and want no-calibration block packing | `GGUFConfig` → `quantize()` → `save()` | You need activation-aware optimization: compare [GPTQ](GPTQ), [AWQ](AWQ), or [VPTQ](VPTQ) |
+| You already have a `.gguf` file | Pass the artifact to `GPTQModel.load`; check import eligibility and profile | You assume every architecture/type combination stays packed; some imports become dense |
+| You need a standalone model file for llama.cpp | Use a real model-level GGUF conversion workflow | You only called `model.save()`: the resulting safetensors directory is not that file |
+
+### ✅ Before you start
+
+- Follow [Installation and Quickstart](Installation-and-Quickstart). The internal model-file reader needs no external `gguf` package; other packing/native-runtime routes can need optional dependencies listed below.
+- For packing, provide a supported **unquantized HF model**. No calibration corpus is required. For import, select one unambiguous `.gguf` artifact plus the model/config/tokenizer assets needed by the HF integration.
+- Pick an exact alias and runtime, not just “four-bit.” `q4_k_m` maps to uniform `Q4_K` here; its suffix does not reproduce llama.cpp’s whole-model mixed-type preset.
+- **NVIDIA CUDA**, **AMD ROCm**, CPU ggml/Torch, and Apple Silicon MLX have different qtype/shape/toolchain requirements. The Triton backend’s explicit CUDA/ROCm declaration is not a promise for every vendor or architecture.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -51,7 +78,120 @@ This page describes the implementation at [source revision 1acb30fe9](https://gi
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/gguf.svg)
 <!-- workflow:end -->
 
+## Usage and checkpoint workflows
+
+### Quantize an HF source into a GPT-QModel GGUF-family checkpoint
+
+```python
+from gptqmodel import GPTQModel
+from gptqmodel.quantization import GGUFConfig
+from gptqmodel.utils.backend import BACKEND
+
+config = GGUFConfig(bits="q4_k")  # Exact block alias, not a whole-model preset.
+model = GPTQModel.load("/models/source-hf", quantize_config=config)
+model.quantize(backend=BACKEND.GGUF_TORCH)
+model.save("/models/gguf-block-checkpoint")
+
+loaded = GPTQModel.load(
+    "/models/gguf-block-checkpoint",
+    backend=BACKEND.GGUF_TORCH,
+)
+```
+
+The source directory must contain a supported, unquantized HF model. This weight-only lifecycle ignores any supplied calibration dataset: it performs no activation capture, Hessian solve, or calibration replay. Configured preprocessing is planned without forward passes; optional smoothing acts on weight blocks. Adapter/EoRA generation, GPTAQ, and FOEM are rejected in this lifecycle. `GGUFTorchLinear.pack_original(...)` ignores GPTQ `scales`, `zeros`, and `g_idx`, applies an optional smoother, pads the source width to a complete GGML block, and packs the source weight matrix.
+
+The output is a GPT-QModel checkpoint directory, not a new llama.cpp `.gguf` artifact. Native C++ inference classes deliberately disable `pack`, `pack_block`, `pack_gpu`, and `pack_original`; use a packing-capable backend for quantization and select C++ at load time.
+
+### Load a `.gguf` file
+
+```python
+from gptqmodel import GPTQModel
+
+# Supply the artifact itself as model_id_or_path.
+model = GPTQModel.load("/models/bonsai/model.gguf", profile="low_memory")
+```
+
+The public API rejects `gguf_file=...`. Pass the local file itself, or a local directory / Hub repository with a single unambiguous `.gguf` file. Automatic single-file inference requires exactly one GGUF and no dense checkpoint files recognized by the resolver. Repositories with several GGUF choices should be downloaded/selected explicitly; do not rely on an arbitrary first file.
+
+The HF adapter resolves the file into its enclosing model location plus an internal `gguf_file` argument. Transformers still handles the model/config/tokenizer interpretation; the internal GGUF reader is not a universal model-architecture implementation.
+
+### Packed native import versus dense HF import
+
+`internal_gguf.inspect_quantized_checkpoint(...)` currently recognizes a packed native-import candidate only when:
+
+- `general.architecture` is `qwen3`;
+- the recognized attention/MLP projection tensors have exactly one common supported quantization type;
+- that type maps to a registered bits alias.
+
+It also records whether `output.weight` uses that type, so the loader can configure `lm_head`. Native name mapping additionally requires Transformers' default tensor processor. Unsupported architectures, mixed projection types, or specialized tensor processors must not be assumed to retain packed weights through this path.
+
+For a native packed candidate, the loader creates GGUF linear modules and copies the GGUF byte rows into `qweight`. It verifies packed shapes, dequantizes tensors that are not being installed as packed linear weights, and checks that required quantized modules were populated. The other HF import path produces dense weights through GGUF dequantization; it is not packed GGUF inference.
+
+| Native import case | Behavior |
+|---|---|
+| `Q1_0`, `profile="auto"` | Resolves to `PROFILE.FAST`; the source loader uses dense HF GGUF import |
+| `Q1_0`, `profile="low_memory"` | Packed/native-loader route rather than the fast dense route |
+| Native `Q1_0` backend validation | Allows `AUTO`, `GGUF_TORCH`, `GGUF_TRITON`, `MLX`; rejects native C++ backend selections |
+| Native `Q2_0` | `AUTO` becomes `GGUF_TORCH`; explicit backend must be `GGUF_TORCH` or `MLX` |
+
+These are model-file loader restrictions, separate from a class's generic bit-width capability table.
+
+### Prism/Bonsai
+
+The repository's [Prism/Bonsai guide](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/prism-bonsai-gguf.md) documents inference-only support:
+
+```python
+from gptqmodel import GPTQModel
+
+model = GPTQModel.load("prism-ml/Bonsai-1.7B-gguf")
+# To request the packed low-memory route instead:
+# model = GPTQModel.load("prism-ml/Bonsai-1.7B-gguf", profile="low_memory")
+
+tokens = model.generate(
+    "Who wrote Romeo and Juliet?",
+    max_new_tokens=128,
+)[0]
+print(model.tokenizer.decode(tokens, skip_special_tokens=True))
+```
+
+`Q1_0_g128` remains a compatibility alias for the official 128-element `Q1_0` layout. The HF compatibility code supplies internal runtime/Prism hooks when the installed Transformers lacks them. This does not add Prism model quantization support.
+
+### Conversion and llama.cpp interoperability
+
+New packed GGUF **safetensors** exports retain `method="gguf"` but publish `quant_method="gptqmodel_gguf"`. Transformers reserves `gguf` for its standalone `.gguf` loader; importing `gptqmodel` registers an actionable rejection for this packed format instead of allowing random-weight initialization. Load these artifacts with `GPTQModel.load` or a compatible external runtime, not plain Transformers GGUF loading. Historical native configs carrying `method="gguf"`, `quant_method="gguf"` still load in GPT-QModel. This naming change does not convert a safetensors artifact to a `.gguf` file.
+
+| Direction | What the implementation provides |
+|---|---|
+| Dense HF → GGUF blocks | `GGUFConfig` plus the weight-only lifecycle and normal GPT-QModel checkpoint writer |
+| `.gguf` → HF model/runtime | HF integration with internal GGUF reader/dequantizers; packed native import only under the restrictions above |
+| GGUF byte rows → Torch dense tensor | `internal_gguf.dequantize_to_torch(...)` and linear-layer `dequantize_weight()` |
+| GGUF byte rows → MLX | Exact packed-layout transcoding for the supported subset, not quantizing already-dequantized weights again |
+| GPT-QModel checkpoint → standalone llama.cpp file | No general `.gguf` writer branch in the reviewed `GPTQModel.export` implementation; a real model-level converter is required |
+| GGUF linear model → `GPTQModel.export(..., format="hf")` | Not a general GGUF export route: this branch calls the Torch GPTQ dequantizer, which rejects non-`TorchLinear` quantized modules |
+
+Do not rename a safetensors file to `.gguf`, assume every llama.cpp architecture has an HF mapping, or assume quality-suffix presets and packed bytes alone supply tokenizer and architecture metadata.
+
+The native bridge uses llama.cpp's ggml libraries through `ctypes`; it runs linear operations inside GPT-QModel, not llama.cpp's full tokenization, KV-cache, scheduler, or generation engine.
+
+### 🔎 Confirm both memory behavior and model quality
+
+Reload with an explicit intended backend and dtype, inspect whether the import stayed packed, then evaluate held-out quality against the dense baseline using [Evaluation](Evaluation). `profile="low_memory"` is an import choice, not evidence that every architecture has a packed path. Include temporary dequantization, activations, and KV cache in your runtime-memory estimate.
+
+A successful load does not prove parity with llama.cpp: model-file metadata, tokenizer mapping, mixed-type recipes, and arithmetic differ. Native ggml may quantize activations for its dot products; compare that error separately from the stored weight representation.
+
 ## Concepts and configuration
+
+### 🧮 How a block represents numbers
+
+A block shares metadata across several weight codes. For example, a `Q4_0` block stores 32 four-bit codes `qᵢ` in `0…15` plus one FP16 scale `d`. Its decoded weights are
+
+```math
+\widehat w_i=d(q_i-8),\qquad i=1,\ldots,32.
+```
+
+The scale may be signed; it is chosen by the packer, not a universal positive absolute-maximum scale. This block takes 16 code bytes plus 2 scale bytes, so its effective rate is `8 × 18 / 32 = 4.5` bits per weight—not exactly four. That calculation excludes padding, model metadata, and unquantized tensors.
+
+For `Q4_K`, a 256-weight superblock also stores quantized subblock scale/minimum metadata. Conceptually a subblock decodes as `ŵᵢ = s_g qᵢ − m_g`, where `g` identifies the subblock and `s_g, m_g` are reconstructed from shared metadata. Other IQ, ternary, and float4 layouts have their own decoding laws: there is **no single GGUF quantization objective or number system**. See the [layout registry and packers](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/gguf.py) and [reader/dequantizers](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/internal_gguf.py).
 
 ### Method, checkpoint family, and public subtype
 
@@ -238,101 +378,6 @@ The internal enum also recognizes unquantized/raw `F32`, `F16`, `BF16`, `F64`, a
 
 The portable Torch class advertises all device/platform families, but actual operators, dtypes, and optional dequantizers must be supported by the installed stack. `GGUF_TRITON` now declares and validates ROCm support, using generic/autotuned launches rather than NVIDIA capability specializations. The native `GGUF_CPP_CUDA` class remains a separate CUDA-only path; do not infer its HIP support from the Triton backend. See [Installation and Quickstart](Installation-and-Quickstart) and [Inference Backends](Inference-Backends).
 
-## Usage and checkpoint workflows
-
-### Quantize an HF source into a GPT-QModel GGUF-family checkpoint
-
-```python
-from gptqmodel import GPTQModel
-from gptqmodel.quantization import GGUFConfig
-from gptqmodel.utils.backend import BACKEND
-
-config = GGUFConfig(bits=4, format="q_k")
-model = GPTQModel.load("/models/source-hf", quantize_config=config)
-model.quantize(backend=BACKEND.GGUF_TORCH)
-model.save("/models/gguf-block-checkpoint")
-
-loaded = GPTQModel.load(
-    "/models/gguf-block-checkpoint",
-    backend=BACKEND.GGUF_TORCH,
-)
-```
-
-The source directory must contain a supported, unquantized HF model. This weight-only lifecycle ignores any supplied calibration dataset: it performs no activation capture, Hessian solve, or calibration replay. Configured preprocessing is planned without forward passes; optional smoothing acts on weight blocks. Adapter/EoRA generation, GPTAQ, and FOEM are rejected in this lifecycle. `GGUFTorchLinear.pack_original(...)` ignores GPTQ `scales`, `zeros`, and `g_idx`, applies an optional smoother, pads the source width to a complete GGML block, and packs the source weight matrix.
-
-The output is a GPT-QModel checkpoint directory, not a new llama.cpp `.gguf` artifact. Native C++ inference classes deliberately disable `pack`, `pack_block`, `pack_gpu`, and `pack_original`; use a packing-capable backend for quantization and select C++ at load time.
-
-### Load a `.gguf` file
-
-```python
-from gptqmodel import GPTQModel
-
-# Supply the artifact itself as model_id_or_path.
-model = GPTQModel.load("/models/bonsai/model.gguf", profile="low_memory")
-```
-
-The public API rejects `gguf_file=...`. Pass the local file itself, or a local directory / Hub repository with a single unambiguous `.gguf` file. Automatic single-file inference requires exactly one GGUF and no dense checkpoint files recognized by the resolver. Repositories with several GGUF choices should be downloaded/selected explicitly; do not rely on an arbitrary first file.
-
-The HF adapter resolves the file into its enclosing model location plus an internal `gguf_file` argument. Transformers still handles the model/config/tokenizer interpretation; the internal GGUF reader is not a universal model-architecture implementation.
-
-### Packed native import versus dense HF import
-
-`internal_gguf.inspect_quantized_checkpoint(...)` currently recognizes a packed native-import candidate only when:
-
-- `general.architecture` is `qwen3`;
-- the recognized attention/MLP projection tensors have exactly one common supported quantization type;
-- that type maps to a registered bits alias.
-
-It also records whether `output.weight` uses that type, so the loader can configure `lm_head`. Native name mapping additionally requires Transformers' default tensor processor. Unsupported architectures, mixed projection types, or specialized tensor processors must not be assumed to retain packed weights through this path.
-
-For a native packed candidate, the loader creates GGUF linear modules and copies the GGUF byte rows into `qweight`. It verifies packed shapes, dequantizes tensors that are not being installed as packed linear weights, and checks that required quantized modules were populated. The other HF import path produces dense weights through GGUF dequantization; it is not packed GGUF inference.
-
-| Native import case | Behavior |
-|---|---|
-| `Q1_0`, `profile="auto"` | Resolves to `PROFILE.FAST`; the source loader uses dense HF GGUF import |
-| `Q1_0`, `profile="low_memory"` | Packed/native-loader route rather than the fast dense route |
-| Native `Q1_0` backend validation | Allows `AUTO`, `GGUF_TORCH`, `GGUF_TRITON`, `MLX`; rejects native C++ backend selections |
-| Native `Q2_0` | `AUTO` becomes `GGUF_TORCH`; explicit backend must be `GGUF_TORCH` or `MLX` |
-
-These are model-file loader restrictions, separate from a class's generic bit-width capability table.
-
-### Prism/Bonsai
-
-The repository's [Prism/Bonsai guide](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/prism-bonsai-gguf.md) documents inference-only support:
-
-```python
-from gptqmodel import GPTQModel
-
-model = GPTQModel.load("prism-ml/Bonsai-1.7B-gguf")
-# To request the packed low-memory route instead:
-# model = GPTQModel.load("prism-ml/Bonsai-1.7B-gguf", profile="low_memory")
-
-tokens = model.generate(
-    "Who wrote Romeo and Juliet?",
-    max_new_tokens=128,
-)[0]
-print(model.tokenizer.decode(tokens, skip_special_tokens=True))
-```
-
-`Q1_0_g128` remains a compatibility alias for the official 128-element `Q1_0` layout. The HF compatibility code supplies internal runtime/Prism hooks when the installed Transformers lacks them. This does not add Prism model quantization support.
-
-### Conversion and llama.cpp interoperability
-
-New packed GGUF **safetensors** exports retain `method="gguf"` but publish `quant_method="gptqmodel_gguf"`. Transformers reserves `gguf` for its standalone `.gguf` loader; importing `gptqmodel` registers an actionable rejection for this packed format instead of allowing random-weight initialization. Load these artifacts with `GPTQModel.load` or a compatible external runtime, not plain Transformers GGUF loading. Historical native configs carrying `method="gguf"`, `quant_method="gguf"` still load in GPT-QModel. This naming change does not convert a safetensors artifact to a `.gguf` file.
-
-| Direction | What the implementation provides |
-|---|---|
-| Dense HF → GGUF blocks | `GGUFConfig` plus the weight-only lifecycle and normal GPT-QModel checkpoint writer |
-| `.gguf` → HF model/runtime | HF integration with internal GGUF reader/dequantizers; packed native import only under the restrictions above |
-| GGUF byte rows → Torch dense tensor | `internal_gguf.dequantize_to_torch(...)` and linear-layer `dequantize_weight()` |
-| GGUF byte rows → MLX | Exact packed-layout transcoding for the supported subset, not quantizing already-dequantized weights again |
-| GPT-QModel checkpoint → standalone llama.cpp file | No general `.gguf` writer branch in the reviewed `GPTQModel.export` implementation; a real model-level converter is required |
-| GGUF linear model → `GPTQModel.export(..., format="hf")` | Not a general GGUF export route: this branch calls the Torch GPTQ dequantizer, which rejects non-`TorchLinear` quantized modules |
-
-Do not rename a safetensors file to `.gguf`, assume every llama.cpp architecture has an HF mapping, or assume quality-suffix presets and packed bytes alone supply tokenizer and architecture metadata.
-
-The native bridge uses llama.cpp's ggml libraries through `ctypes`; it runs linear operations inside GPT-QModel, not llama.cpp's full tokenization, KV-cache, scheduler, or generation engine.
-
 ## Packing and reader internals
 
 | Component | Role |
@@ -365,6 +410,9 @@ On Darwin arm64 with `mlx.core` importable, `GGUFTorchLinear._pack_weight_tensor
 
 The source signatures are:
 
+<details>
+<summary>Developer API signatures (not a runnable example)</summary>
+
 ```python
 # GGUFTorchLinear
 def dequantize_weight(
@@ -385,6 +433,8 @@ def dequantize_to_torch(
 ) -> torch.Tensor:
     ...
 ```
+
+</details>
 
 The internal helper defaults to CPU/FP32. The linear wrapper resolves its target from the requested device/dtype and module state; on CPU it reconstructs in FP32 before the final output cast. These helpers explicitly materialize dense values for a consumer; calling one does not change the checkpoint into a dense model or authorize retaining an expanded inference cache.
 

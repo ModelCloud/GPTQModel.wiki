@@ -7,16 +7,25 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def headings(content):
+def prose_lines(content):
+    """Ignore fenced examples when extracting headings and explicit anchors."""
     fence = None
-    counts = {}
     for line in content.splitlines():
-        if re.match(r"^\s*(`{3,}|~{3,})", line):
-            char = line.lstrip()[0]
-            fence = None if fence == char else char
+        match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if match:
+            marker, info = match.groups()
+            if fence is None:
+                fence = marker
+            elif marker[0] == fence[0] and len(marker) >= len(fence) and not info.strip():
+                fence = None
             continue
-        if fence:
-            continue
+        if fence is None:
+            yield line
+
+
+def headings(content):
+    counts = {}
+    for line in prose_lines(content):
         match = re.match(r"^(#{1,6}) (.+?)\s*#*$", line)
         if not match:
             continue
@@ -29,6 +38,13 @@ def headings(content):
         yield level, title, slug + (f"-{count}" if count else "")
 
 
+def anchors(content):
+    result = {slug for _, _, slug in headings(content)}
+    for line in prose_lines(content):
+        result.update(re.findall(r'''<a\b[^>]*\b(?:id|name)=["']([^"']+)["']''', line, re.I))
+    return result
+
+
 def main():
     for path in sorted(ROOT.glob("*.md")):
         if path.stem.startswith("_"):
@@ -39,8 +55,8 @@ def main():
         nav = ["<!-- navigation:start -->"]
         if path.stem != "Home":
             nav += [
-                "[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · "
-                "[Lifecycle](Quantization-Lifecycle)",
+                "[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · "
+                "[🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)",
                 "",
             ]
         nav += [

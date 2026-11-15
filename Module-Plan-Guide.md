@@ -1,9 +1,12 @@
-# Module plans and model-definition tags
+# 🧩 Module plans and model-definition tags
 
 <!-- navigation:start -->
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
+
 <details>
 <summary>On this page</summary>
 
+- [🧭 Three ways into this guide](#-three-ways-into-this-guide)
 - [Inspect a loaded model](#inspect-a-loaded-model)
 - [What the plan represents](#what-the-plan-represents)
 - [Tag and path reference](#tag-and-path-reference)
@@ -13,6 +16,24 @@
 
 </details>
 <!-- navigation:end -->
+
+<a id="module-plans-and-model-definition-tags"></a>
+
+Inspect exactly what a model definition declares before changing quantization or loading behavior. This guide is for contributors and advanced users diagnosing weight ownership, projection roles, expert paths, or coverage failures.
+
+## 🧭 Three ways into this guide
+
+| Reading depth | Jump to | Outcome |
+| --- | --- | --- |
+| Choose / understand | [What the plan represents](#what-the-plan-represents) | Tree versus compiled plan versus actual checkpoint |
+| Practical usage | [Inspect a loaded model](#inspect-a-loaded-model) | Terminal/JSON diagnostics and precise path queries |
+| Theory / advanced | [Tags](#tag-and-path-reference), [write a definition](#write-a-definition), [validation](#add-and-validate-a-new-model) | Ownership contracts and regression coverage |
+
+**Prerequisite:** a wrapper returned by `GPTQModel.load(...)` for inspection; an explicit model definition and matching source checkout for contributor work. A plan query is structural, not proof that a tensor exists or was loaded correctly. Use pinned checkpoint keys and conversion mappings for real checkpoint coverage; runtime-created caches are not new checkpoint obligations.
+
+The target revision retains the [module-plan implementation](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/module_plan.py) and [required model-plan guidance](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/.agents/skills/gptqmodel-model-plan-tests/SKILL.md); the detailed historical evidence below remains scoped to its cited revision.
+
+**Next:** inspect your plan, then use [Debug a mismatch](#debug-a-mismatch) or the full [Model Definitions reference](Model-Definitions-and-Module-Tree).
 
 [Documentation home](Home) · [Model definitions reference](Model-Definitions-and-Module-Tree) · [Repository source](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/module-plan-guide.md)
 

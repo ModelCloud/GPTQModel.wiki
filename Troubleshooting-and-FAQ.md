@@ -1,26 +1,29 @@
-# Troubleshooting and FAQ
+# 🛠️ Troubleshooting and FAQ
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
-- [Workflow at a glance](#workflow-at-a-glance)
+- [🧭 Start with the symptom](#-start-with-the-symptom)
+- [🚑 Use it: change one boundary at a time](#-use-it-change-one-boundary-at-a-time)
 - [First checks](#first-checks)
-- [Environment-variable reference](#environment-variable-reference)
-- [Kernel build failures](#kernel-build-failures)
-- [Marlin and BitBLAS](#marlin-and-bitblas)
+- [Workflow at a glance](#workflow-at-a-glance)
 - [Why does no backend support my checkpoint?](#why-does-no-backend-support-my-checkpoint)
 - [CUDA OOM during quantization](#cuda-oom-during-quantization)
 - [Device selection problems](#device-selection-problems)
+- [Checkpoint resume and interruption recovery](#checkpoint-resume-and-interruption-recovery)
+- [Quality, tokenizer and evaluation issues](#quality-tokenizer-and-evaluation-issues)
+- [🔬 Go deeper: dependency and build diagnostics](#-go-deeper-dependency-and-build-diagnostics)
+- [Kernel build failures](#kernel-build-failures)
+- [Marlin and BitBLAS](#marlin-and-bitblas)
 - [`trust_remote_code` and Hugging Face loading](#trust_remote_code-and-hugging-face-loading)
 - [Transformers, Optimum and engine version conflicts](#transformers-optimum-and-engine-version-conflicts)
 - [Unknown or ignored quantization-config fields](#unknown-or-ignored-quantization-config-fields)
-- [Checkpoint resume and interruption recovery](#checkpoint-resume-and-interruption-recovery)
 - [Where do logs go?](#where-do-logs-go)
-- [Quality, tokenizer and evaluation issues](#quality-tokenizer-and-evaluation-issues)
+- [Environment-variable reference](#environment-variable-reference)
 - [Reporting a useful bug](#reporting-a-useful-bug)
 - [Source files](#source-files)
 - [See also](#see-also)
@@ -28,31 +31,39 @@
 </details>
 <!-- navigation:end -->
 
+<a id="troubleshooting-and-faq"></a>
+
+Locate the failing boundary before changing your recipe or clearing caches. **For:** anyone whose install, load, quantization, generation, or evaluation did not behave as expected.
+
 ## Overview
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`1acb30fe9`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287), which declares GPT-QModel `7.11.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1), which declares GPT-QModel `7.11.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
-<!-- workflow:start -->
-## Workflow at a glance
+## 🧭 Start with the symptom
 
-![Diagnose the failing boundary. Follow the lane matching the failure before changing data or metadata.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/troubleshooting-and-faq.svg)
+| Where it fails | First useful check | Do not jump straight to |
+| --- | --- | --- |
+| Import or first-use build | [Environment snapshot](#first-checks), then [JIT/compiler error](#kernel-build-failures) | Installing every optional engine or deleting all caches |
+| Loading a saved model | [Method/layout/backend compatibility](#why-does-no-backend-support-my-checkpoint) | Changing a config bit width without converting the payload |
+| Wrong GPU / unexpected parallelism | [Logical device indices](#device-selection-problems) and selected pools | Treating visibility as tensor parallelism |
+| Out of memory | [Stage-specific OOM triage](#cuda-oom-during-quantization) | Assuming a 4-bit model needs only packed-weight memory |
+| Resume fails | [Checkpoint support and identity](#checkpoint-resume-and-interruption-recovery) | `GPTQMODEL_RESUME=1`, skipping integrity checks, or using a second writer |
+| Low scores / malformed text | [Dense baseline, prompts, token IDs](#quality-tokenizer-and-evaluation-issues) | Blaming the quantizer before checking tokenization |
+| Need a useful report | [Sanitized evidence checklist](#reporting-a-useful-bug) | Posting credentials, private prompts, or full local paths |
 
-**Reading the diagram:** Lanes are independent diagnoses. Workspace budgets are not total-memory caps; an inference export is not a resume checkpoint.
+## 🚑 Use it: change one boundary at a time
 
-<details>
-<summary>Text version of the workflow</summary>
+1. Capture the **first** error plus the environment snapshot below. Save the full local log, but share only sanitized excerpts.
+2. Reproduce with one supported model, one concrete logical device, and a method-specific Torch backend where supported. Do not change dtype, layout, template, and runtime simultaneously.
+3. For generation/quality, compare the dense model on the exact rendered prompt and input IDs. For quantization, identify capture, solve, pack, offload, or save as the failing stage.
+4. Re-enable optimized kernels, fusion, offload, or multi-GPU features one at a time. A diagnostic fallback is not a benchmark result or proof of identical supported inputs.
 
-- **Import or JIT failure:** Record the environment → Identify the extension → Fix the first failure → Retry the affected path.
-- **Kernel selection failure:** Read saved metadata → Resolve the device → Check kernel contracts → Choose a valid backend.
-- **Quantization OOM:** Locate the stage → Inspect live memory → Bound relevant work → Retry and validate.
-- **Interrupted quantization:** Reload the source → Verify resume identity → Restore committed state → Finish, then export.
+NVIDIA CUDA and AMD ROCm are separate support families. On a HIP Torch build, `cuda:0` names an AMD logical device; neither that spelling nor Triton installation makes a NVIDIA-only backend available.
 
-</details>
 
-[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/troubleshooting-and-faq.svg)
-<!-- workflow:end -->
+Public source for this guide: [gptqmodel/extension/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/extension.py) · [gptqmodel/utils/importer.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/importer.py) · [gptqmodel/utils/pack.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/__init__.py) · [gptqmodel/utils/p2p.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/p2p.py). Examples and declarations target [revision `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1); older pinned citations below retain their original evidence scope.
 
 ## First checks
 
@@ -93,184 +104,252 @@ PY
 
 On ROCm, PyTorch exposes AMD devices through its `torch.cuda` API. This report's CUDA API availability is not evidence of an NVIDIA GPU; include `torch.version.hip` and actual device names. For XPU/MPS/NPU, report that platform's availability and devices separately.
 
-## Environment-variable reference
+<!-- workflow:start -->
+## Workflow at a glance
 
-### What is actually defined in `utils/env.py`?
+![Diagnose the failing boundary. Follow the lane matching the failure before changing data or metadata.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/troubleshooting-and-faq.svg)
 
-`gptqmodel/utils/env.py` defines **no named application environment variables**. It provides a generic helper used throughout the package:
+**Reading the diagram:** Lanes are independent diagnoses. Workspace budgets are not total-memory caps; an inference export is not a resume checkpoint.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Import or JIT failure:** Record the environment → Identify the extension → Fix the first failure → Retry the affected path.
+- **Kernel selection failure:** Read saved metadata → Resolve the device → Check kernel contracts → Choose a valid backend.
+- **Quantization OOM:** Locate the stage → Inspect live memory → Bound relevant work → Retry and validate.
+- **Interrupted quantization:** Reload the source → Verify resume identity → Restore committed state → Finish, then export.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/troubleshooting-and-faq.svg)
+<!-- workflow:end -->
+
+## Why does no backend support my checkpoint?
+
+### Method, format, kernel and device are different settings
+
+`METHOD` identifies the quantization family. `FORMAT` identifies the saved tensor layout. `BACKEND` selects execution. The selector normalizes legacy backend names with the method, validates candidate qlinear classes, and applies auto-selection priorities. It does not reinterpret arbitrary packed tensors as another format.
+
+For a supported device family, qlinear validation now preserves the kernel's specific rejection reason (for example compute capability or a missing kernel image) instead of replacing it with a generic device mismatch. Unsupported families retain a concise family error without repeating the same sentence. Use the detailed reason to distinguish hardware limits from build/runtime problems; the diagnostic change does not enable new devices.
+
+The following is a focused compatibility reference from class declarations, **not** a complete substitute for shape/device/dtype/packing/runtime validation:
+
+| GPTQ backend | Bits | `group_size` | `desc_act` | `sym` | Device / activation dtype |
+| --- | --- | --- | --- | --- | --- |
+| `MARLIN` | 4, 8 | -1, 32, 64, 128 | False, True | True only | NVIDIA CUDA; FP16/BF16, but FP16 only on capability 7.5; Linux and shape/capability checks. |
+| `GPTQ_EXLLAMAV2` | 4 | -1, 32, 64, 128 | False, True | False, True | CUDA; FP16/BF16/FP32 activations and outputs, FP16 scales. Source excludes ROCm because of accuracy issues. |
+| `GPTQ_TRITON` | 2, 4, 8 | -1, 16, 32, 64, 128, 256, 512, 1024 | False, True | False, True | CUDA; FP16/BF16. XPU is not declared supported by this class. |
+| `GPTQ_BITBLAS` | 2, 4, 8 | -1, 32, 64, 128 | False only | False, True | CUDA; FP16/BF16, with BitBLAS dependency/runtime checks. |
+
+All four declare GPTQ/GPTQ_V2 format support; Marlin also declares legacy MARLIN, and BitBLAS declares BITBLAS. Their declaration of a format does not mean all are valid raw quantization packers.
+
+Examples outside GPTQ:
+
+| Class / family | Bits and groups | Ordering/symmetry | Important constraints |
+| --- | --- | --- | --- |
+| `AwqGEMMLinear` / GEMM | 4; -1,16,32,64,128 | Both declared values | CUDA; FP16/BF16. |
+| `AwqGEMVLinear` / GEMV | 4; -1,64,128 | Both declared values | Native CUDA only; FP16. On ROCm explicitly choose `BACKEND.AWQ_GEMV_TRITON` for a compatible GEMV checkpoint, or use a GEMM checkpoint with AUTO/`AWQ_GEMM_TRITON`. AUTO does not switch GEMV to Triton. |
+| `AwqGEMVTritonLinear` / GEMV | 4; normalized 64,128 (`-1` only when K resolves accordingly) | Both declared values | Explicit-only Linux CUDA/ROCm; FP16 compute, INT32 storage, N divisible by 8, no auto-padding. Not a GEMV_FAST/LLM_AWQ reader. |
+| `AwqGEMVFastLinear` / GEMV_FAST | 4; -1,16,32,64,128 | Both declared values | CUDA declaration; FP16; format-specific `int16` packing. |
+| `QQQLinear` / QQQ | 4; -1,128 | `desc_act=False`, `sym=True` | Linux CUDA declaration; NVIDIA capability at least 8.0; FP16/BF16 activation declarations, with the native forward converting to FP16 internally and restoring the input dtype. On ROCm it is rejected up front and AUTO selects the portable `QQQTorchLinear`. |
+
+### What do the three common parameters change?
+
+| Parameter | Meaning and practical implication |
+| --- | --- |
+| `group_size` | Grouping of quantization parameters; `-1` is the channel-wide grouping convention. Backend support lists are discrete. `128` is not universally interchangeable with `64`, nor can a saved checkpoint be changed by editing JSON. |
+| `sym` | Symmetric versus asymmetric quantization/zero-point semantics. Marlin's GPTQ class requires symmetric weights; BitBLAS/Triton/ExLlama v2 have broader declarations. |
+| `desc_act` | GPTQ activation-order handling and associated indexing/permutation requirements. A kernel that does not support it cannot be fixed by relabeling the metadata. |
+
+Current base config defaults are `bits=4`, `group_size=128`, `sym=True`, and `desc_act=None` before concrete-class normalization. `GPTQConfig.default_desc_act()` resolves it to false. GPTQ's `act_group_aware` defaults to true and cannot be true together with `desc_act=True`; explicitly enabling `desc_act` with no explicit `act_group_aware` automatically disables the latter with a warning. Both explicitly true raises.
+
+When diagnosing selection, include dimensions, activation dtype, packing dtype, dynamic overrides, adapters/training, format, platform, and optional-package availability. “Four-bit CUDA” is insufficient. For a controlled isolation, try `BACKEND.AUTO` and then a documented compatible explicit backend without modifying checkpoint metadata. See [Inference Backends](Inference-Backends) and [Kernel Backends Reference](Kernel-Backends-Reference).
+
+## CUDA OOM during quantization
+
+### Why can a four-bit output model need much more memory to quantize?
+
+Quantization works with original weights, forward activations, method-specific statistics, temporary solver tensors, packing buffers, and sometimes multiple devices/replicas. Inference checkpoint size is not a peak-quantization-memory estimate. Identify the stage from the traceback and optional timing/Hessian/telemetry logs before choosing a remedy.
+
+For a very wide projection, a single Hessian/factor/workspace request can fail with substantial free VRAM, including `cuMemSetAccess` OOMs under expandable segments. Try `PYTORCH_ALLOC_CONF=backend:cudaMallocAsync python quantize.py` before process startup. The backend is opt-in and does not support memory snapshots/history; see [wide-layer allocator guidance](Memory-Offload-and-Multi-GPU#cuda-allocator-defaults-and-wide-layer-ooms).
+
+| Setting | Actual default | Diagnostic action |
+| --- | --- | --- |
+| `quantize(..., batch_size=...)` | `1` | Reduce a larger batch to one. Models that disallow batch quantization force one. |
+| `calibration_concat_size` | `None` | Bound calibration sequence construction deliberately; changing it changes calibration data/quality and checkpoint identity. |
+| `calibration_sort` | `"desc"` | Sort supports `asc`, `desc`, `shuffle`; ordering affects scheduling and checkpoint calibration identity. |
+| `calibration_data_min_length` | `10` | Filters short examples; not a peak-memory limit. |
+| `offload_to_disk` | `True` | Keep enabled for the supported disk-offload lifecycle; use a writable disk with sufficient capacity. Required for checkpointing. |
+| `offload_to_disk_path` | `None` before normalization | Auto-generated when offload is enabled and no path was provided. Use explicit durable paths for deliberate operational control. |
+| `calibration_data_device` | `None` | Review whether retained calibration is consuming scarce accelerator memory. |
+| `auto_forward_data_parallel` | `True` | Review multi-device forward replicas and memory use; disable for a controlled single-device diagnosis. |
+| `dense_vram_strategy` | `VramStrategy.EXCLUSIVE` | `exclusive` and `balanced` are valid strategies; choose intentionally for the dense pool rather than assuming another GPU's free memory is automatically available. |
+| `wait_for_submodule_finalizers` | `False` | Waiting for packing/offload finalizers before advancing can reduce overlap-related VRAM pressure. |
+| `HessianConfig.chunk_size`, `chunk_bytes` | `None`, `None` | Bound GPTQ Hessian **staging** chunks. They do not remove the full method's statistics/solver requirements. |
+| `HessianConfig.staging_dtype` | `torch.float32` | FP16/BF16 are accepted, but lower staging precision can change numerical results. Validate quality rather than treating it as free compression. |
+| `HessianConfig.dedup_shared_inputs` | `True` | Capture explicitly tagged shared-input Hessians once; requires correct model-tree shared-input declarations. |
+| `MSEConfig.grid_budget`, `clip_grid_budget` | `None`, `None`; each resolves to 16 MiB on CPU or 256 MiB on other devices | Chunk-sizing targets for GPTQ/QQQ MSE shrink-grid scratch and AWQ clipping scratch respectively. Accept nonnegative byte integers or strings such as `"64M"`, `"1G"`; `0` selects single-candidate chunks and, for AWQ, one-token product tiles. These are not total-memory caps: multiple scratch buffers or even a minimum tile can exceed one budget. |
+| `AWQConfig.scale_search_chunked_activations` | `True` | Stream/chunk the AWQ scale-search activation work rather than retaining full reference/reconstruction activation working sets. Separate from clip-grid workspace control. |
+
+For example, this configuration uses real fields while leaving model selection and calibration to the application:
 
 ```python
-TRUTHFUL = {"1", "true", "yes", "on", "y"}
+from gptqmodel import GPTQConfig
+from gptqmodel.quantization.config import HessianConfig, VramStrategy
 
-def env_flag(name: str, default: str | bool | None = "0") -> bool:
-    """Return ``True`` when an env var is set to a truthy value."""
-
-    value = os.getenv(name)
-    if value is None:
-        if default is None:
-            return False
-        if isinstance(default, bool):
-            return default
-        value = default
-    return str(value).strip().lower() in TRUTHFUL
+quant_config = GPTQConfig(
+    bits=4,
+    group_size=128,
+    offload_to_disk=True,
+    offload_to_disk_path="offload/my-run",
+    auto_forward_data_parallel=False,
+    dense_vram_strategy=VramStrategy.EXCLUSIVE,
+    hessian=HessianConfig(chunk_bytes=64 * 1024 * 1024),
+)
+# Load the original model with this configuration, then use:
+# model.quantize(calibration_dataset, batch_size=1)
 ```
 
-The helper returns true only for the trimmed, case-insensitive values in `TRUTHFUL`. An unset variable uses the caller's default; an explicitly empty value is false even if the default is true. `None` defaults are false. Values such as `"2"`, `"enabled"`, and `"t"` are not truthy for this helper.
+`64 MiB` here is an example staging budget, **not** a source default or a total VRAM cap. Reducing sample count/length is another resource tradeoff, but changes calibration and possibly quality. Do not silently change data when retrying a checkpointed job.
 
-The tables enumerate its named consumers, dynamic JIT controls, and related operational settings. Not every setting uses `env_flag`: integer conversions, permissive false-lists, and exact `"1"` tests are identified below. Set variables **before starting Python** unless the consumer explicitly reads them per operation. Many flags are module globals or cached capability probes; changing `os.environ` after imports may have no effect.
+For search-workspace failures, pass budgets through the config's `mse` object, for example `MSEConfig(grid_budget="64M", clip_grid_budget="64M")` from `gptqmodel.quantization.config`, rather than inventing an environment flag. Preserve the intended `norm` value: its default is `0.0`, which disables GPTQ/QQQ shrink-grid search, so replacing an existing MSE config with a default-norm object changes the algorithm as well as workspace sizing.
 
-### Build, JIT and cache controls
+Also check other processes, device visibility, host RAM/disk pressure, unexpected replicas, and stale application references. `PYTORCH_ALLOC_CONF=expandable_segments:True` may help supporting NVIDIA builds; it cannot solve an oversized live working set and is deliberately not enabled by default on ROCm because of observed corruption after cache release. `torch.cuda.empty_cache()` cannot free tensors still referenced by your program. Completed device-worker tasks and `StopForward` capture tracebacks now release their own references instead of pinning the last layer replica/intermediates.
 
-| Variable | Default / accepted value | Effect and source |
-| --- | --- | --- |
-| `GPTQMODEL_KERNEL_REBUILD` | False; `env_flag` | Global force-rebuild control for `TorchOpsJitExtension`; `utils/cpp.py`. Remove it after diagnosis to avoid rebuilding every new process. |
-| `GPTQMODEL_TORCH_EXTENSIONS_DIR` | Unset | Parent root for `default_torch_ops_build_root(subdir)`; otherwise `~/.cache/gptqmodel/torch_extensions/<subdir>`. Extension-specific build roots take precedence for those extensions. |
-| `GPTQMODEL_TORCH_OPS_LOCK_TIMEOUT` | Unset: `max(600.0, 5.0 * compile_baseline_seconds)` seconds | Cross-process JIT lock wait scales with the extension's compile baseline; a missing baseline is zero. An explicit numeric value replaces the adaptive wait; negative values clamp to zero. Invalid text falls back to `600.0`, not the adaptive baseline. |
-| `GPTQMODEL_NVCC_COMPILE_LEVEL` | Unset; common compile default is `O3` | Case-insensitive `O0`, `O1`, `O2`, `O3`, or `NONE`, `NOOPT`, `NO_OPT`, `OFF`, `DISABLE`, `0`; surrounding whitespace and one leading `-` are stripped, and an empty value also disables optimization flags. Disable spellings remove the optimization-level flag; `O0` explicitly requests it. Other values raise `ValueError`. Despite its name, the shared helper normalizes C++ and CUDA optimization flags. |
-| `NVCC_THREADS` | `"8"` unless an explicit thread argument is passed | CUDA compiler `--threads` setting; not the number of concurrent Ninja build jobs. |
-| `GPTQMODEL_EXT_VERBOSE` | False through `env_flag` | Verbose shared extension builds. The CPU helpers `load_pack_block_extension(verbose=True)` and `load_floatx_cpu_extension(verbose=True)` in `utils/cpp.py` temporarily set it and restore the prior environment. The public `extension.load()` has no `verbose` parameter; set the environment variable for that API. ExLlama v3's early module-level parser uses a false-list rather than `TRUTHFUL`. |
-| `GPTQMODEL_EXT_BUILD` | Unset | Build-root override shared by CPU pack-block, FloatX, and INT4 qzero-group-scaled extensions. Otherwise their roots are separate subdirectories under the default root. |
-| `TORCH_CUDA_ARCH_LIST` | Unset | PyTorch CUDA target override. GPT-QModel may temporarily merge visible GPU capabilities into an override, then restore it. A manual target list does not bypass hardware/kernel checks. |
-| `TORCH_EXTENSIONS_DIR` | Torch-owned | Included in failure diagnostics; distinct from GPT-QModel's own explicit build-root control. Setting it alone does not replace `GPTQMODEL_TORCH_EXTENSIONS_DIR`. |
-| `CUDA_PATH` | Unset | Explicit CUDA toolkit root considered by shared build helpers in addition to Torch's detected CUDA home. |
-| `ROCM_PATH`, `HIP_PATH`, `ROCM_HOME` | Unset | ROCm-root candidates used by shared build helpers; detection also considers the Torch-provided ROCm home and `/opt/rocm`. |
-| `GPTQMODEL_CACHE_DIR` | Unset | General GPT-QModel cache root for Machete/ParoQuant cache helpers; otherwise `$XDG_CACHE_HOME/gptqmodel`, then `~/.cache/gptqmodel`. Not the same control as the Torch extension build root. |
-| `XDG_CACHE_HOME` | Unset | Fallback parent for those general caches. |
-| `GPTQMODEL_OFFLINE` | False; `env_flag` | Suppresses Machete online precompiled-cache probing; it is **not** a global Hugging Face/dataset offline switch. |
-| `GPTQMODEL_CUTLASS_DIR` | Unset | Machete CUTLASS search override; it must contain the expected CUTLASS header tree. See `utils/machete.py`. |
-| `GPTQMODEL_MACHETE_PRECOMPILED_LIBRARY` | Unset | Explicit Machete prebuilt library path handled by `TorchOpsJitExtension`; do not point it at an incompatible binary. |
-| `GPTQMODEL_EXT_DEBUG` | Off | ExLlama v3 debug compile behavior; accepts `1`, `true`, `on`, `yes` after normalization, not the full `env_flag` truth set. |
+The loader can disable disk offload for model definitions with `support_offload_to_disk=False` and for the `xielu` activation construction path. Inspect the effective normalized config and loader warning rather than assuming an initial `offload_to_disk=True` was retained for every architecture.
 
-Each row below names the complete override variables. Build-root variables default to unset and rebuild variables default to false. Default subdirectories are beneath the root described above; fingerprinted build directories may exist within them.
+See [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU) and [Quantization Lifecycle](Quantization-Lifecycle).
 
-| Extension / source | Build-root variable | Force-rebuild variable | Default subdirectory |
-| --- | --- | --- | --- |
-| GPTQ block / `quantization/gptq_cuda.py` | `GPTQMODEL_GPTQ_BLOCK_BUILD_ROOT` | `GPTQMODEL_GPTQ_BLOCK_FORCE_REBUILD` | `gptq_block` |
-| AWQ / `utils/awq.py` | `GPTQMODEL_AWQ_BUILD_ROOT` | `GPTQMODEL_AWQ_FORCE_REBUILD` | `awq` |
-| QQQ / `utils/qqq.py` | `GPTQMODEL_QQQ_BUILD_ROOT` | `GPTQMODEL_QQQ_FORCE_REBUILD` | `qqq` |
-| VPTQ / `utils/vptq_cuda.py` | `GPTQMODEL_VPTQ_BUILD_ROOT` | `GPTQMODEL_VPTQ_FORCE_REBUILD` | `vptq` |
-| ExLlama v2 GPTQ / `utils/exllamav2.py` | `GPTQMODEL_EXLLAMAV2_BUILD_ROOT` | `GPTQMODEL_EXLLAMAV2_FORCE_REBUILD` | `exllamav2` |
-| ExLlama v2 AWQ / same source | `GPTQMODEL_EXLLAMAV2_AWQ_BUILD_ROOT` | `GPTQMODEL_EXLLAMAV2_AWQ_FORCE_REBUILD` | `exllamav2_awq` |
-| ExLlama v3 / `exllamav3/ext.py` | `GPTQMODEL_EXLLAMAV3_BUILD_ROOT` | `GPTQMODEL_EXLLAMAV3_FORCE_REBUILD` | `exllamav3` |
-| Marlin FP16 / `utils/marlin.py` | `GPTQMODEL_MARLIN_FP16_BUILD_ROOT` | `GPTQMODEL_MARLIN_FORCE_REBUILD` | `marlin_fp16` |
-| Marlin BF16 / same source | `GPTQMODEL_MARLIN_BF16_BUILD_ROOT` | `GPTQMODEL_MARLIN_FORCE_REBUILD` | `marlin_bf16` |
-| Machete / `utils/machete.py` | `GPTQMODEL_MACHETE_BUILD_ROOT` | `GPTQMODEL_MACHETE_FORCE_REBUILD` | `machete` |
-| Swordfish / `utils/swordfish.py` | `GPTQMODEL_SWORDFISH_BUILD_ROOT` | `GPTQMODEL_SWORDFISH_FORCE_REBUILD` | `swordfish` |
-| ParoQuant rotation / `utils/paroquant.py` | `GPTQMODEL_PAROQUANT_BUILD_ROOT` | `GPTQMODEL_PAROQUANT_FORCE_REBUILD` | `paroquant` |
-| Hadamard / `utils/hadamard.py` | `GPTQMODEL_HADAMARD_BUILD_ROOT` | `GPTQMODEL_HADAMARD_FORCE_REBUILD` | `hadamard` |
+## Device selection problems
 
-### Diagnostics, quantization and process behavior
+Set visibility before importing Torch/GPT-QModel. After `CUDA_VISIBLE_DEVICES=2`, the visible physical GPU is generally logical `cuda:0`, not `cuda:2`. Use the logical device indices visible inside the process when constructing maps. Avoid changing visibility midway through a job or between checkpoint attempts.
 
-| Variable | Default / parser | Behavior and consumer |
-| --- | --- | --- |
-| `DEBUG` | False; `env_flag` | Package debug mode and importer support-map diagnostics; `__init__.py`, `utils/importer.py`. Not a promise of a global file log. |
-| `GPTQMODEL_LOG_TIMES` | False; `env_flag` | Opt-in block/region timing messages; does not gate aggregate `QuantizationRegionTimer` recording/flushing. `utils/logger.py`. |
-| `GPTQMODEL_LOG_HESSIAN` | False; `env_flag` | Additional GPTQ Hessian diagnostics; `quantization/gptq.py`. |
-| `GPTQMODEL_LOG_QUANT_STATS` | `"0"`; enabled unless empty, `0`, `false`, or `False` | Extra quantization statistics logging; `looper/loop_processor.py`. This parser is not case-normalized `env_flag`. |
-| `GPTQMODEL_LOG_CALIBRATION_SAMPLES` | `0`; integer, lower-bounded at zero | Preview that many prepared calibration samples; `utils/calibration.py`. Invalid non-integer text can raise. Use with care if calibration contains private text. |
-| `GPTQMODEL_PRINT_MODULE_TREE` | False | Opt-in model-tree dump; accepts `1`, `true`, `yes`, `on`, `y`, `t`; `models/loader.py`. |
-| `GPTQMODEL_DISABLE_GPTQ_CUDA` | False; `env_flag` | Skip the optional GPTQ block CUDA fast path in GPTQ/QQQ when otherwise eligible; not a global CUDA disable. |
-| `GPTQMODEL_DISABLE_BITBLAS` | False; `env_flag` | Skip BitBLAS import/version probing; useful when TVM import is unstable. Set before qlinear modules import. |
-| `GPTQMODEL_MARLIN_USE_FP32` | True; `env_flag` | GPTQ Marlin FP32 reduction setting, captured by the linear instance. |
-| `GPTQMODEL_FP32_ACCUM` | True; `env_flag` | FP32 accumulation selection in AWQ CUDA/Triton and ParoQuant Triton GEMM paths. Turning it off is a numerical change, not just a logging/performance change. |
-| `GPTQMODEL_USE_TORCH_REPLICATE` | True; `env_flag` | Chooses Torch replication support in looper helpers; module-global setting. |
-| `GPTQMODEL_POOL_PREWARM` | True; `env_flag` | Best-effort prewarm of the device worker pool during model entry-point setup. |
-| `GPTQMODEL_LINEAR_PREWARM` | True; `env_flag` | Best-effort background linear-library prewarm; `utils/linalg_warmup.py`. |
-| `GPTQMODEL_QUANTIZE_PREWARM` | True; `env_flag` | Best-effort quantization-library prewarm; same source. Unsupported devices/dtypes and failures are skipped/debug-logged. |
-| `GPTQMODEL_CPU_WORKERS` | Auto; integer override clamped to at least one | CPU device-pool workers. Default is `min(8, max(2, cpu_count // 16))` without the GIL and `min(12, max(1, (cpu_count + 1) // 2))` with it; unavailable CPU count is treated as one. Invalid overrides fall back. |
-| `GPTQMODEL_MAX_PACKERS` | GIL: `1`; free-threaded: `min(8, max(2, cpu.count * cpu.cores))` | Parallel module packing; integer override at least one; invalid values fall back; `utils/model.py`. |
-| `GPTQMODEL_DISABLE_PACK_EXT` | False; `env_flag` | Skip native block pack extension and use the Python path. |
-| `GPTQMODEL_FORCE_PACK_EXT` | False; `env_flag` | Re-raise an eligible native pack attempt's error rather than falling back. Does not override `DISABLE_PACK_EXT` or make unsupported bit widths eligible. |
-| `GPTQMODEL_PACK_THREADS` | Packer's positive `workers` argument, otherwise `1` | Native pack-block threads; valid integer overrides clamp to at least one. Invalid text warns and retains the existing count. |
-| `GPTQMODEL_PACK_PY_THREADS` | `1` | Python fallback pack workers; clamped to `1..total_blocks`, invalid text warns and remains sequential. Separate from native packing threads. |
-| `GPTQMODEL_RESUME` | Unset | Exact value `"1"` raises: legacy resume is retired. Use `CheckpointConfig`, not marker/offload files. |
-| `GPTQMODEL_USE_MODELSCOPE` | False; `env_flag` | Enable ModelScope repository resolution; missing ModelScope produces an installation error. See `utils/modelscope.py`. |
-| `GPTQMODEL_DISABLE_GIL_WARNING` | Unset | Exact `"1"` suppresses GIL diagnostic messages; does not change the interpreter's GIL. |
-| `PYTHON_GIL` | Interpreter-owned | `0` requests disabled GIL on a supporting free-threaded Python build. Not a switch that makes ordinary Python free-threaded. |
-| `GPTQMODEL_ROCM_QUANT_BLAS` | `"rocblas"` | Scoped quantization BLAS override when ROCm is using hipBLASLt; maps `rocblas` to Torch's `hipblas` name and restores the previous backend afterward. Empty/`0`/`off`/`default`/`hipblaslt`/`cublaslt` opt out. Unsupported platforms/API failures are skipped. rocBLAS is the default on CDNA and RDNA4 alike; `hipblaslt` remains an explicit experiment on RDNA4 (its Tensile libraries exist but are untuned). |
-| `GPTQMODEL_IMAGE_FETCH_MAX_BYTES` | `33554432` (32 MiB) | Download cap for `load_image_from_url()` remote calibration images, enforced on `Content-Length` and while streaming; non-integer text warns and uses the default, resolved value must be positive. |
-| `GPTQMODEL_IMAGE_FETCH_MAX_PIXELS` | `67108864` (64 Mpx) | Decode cap checked from declared dimensions before `Image.load()` allocates; same env parsing as the byte cap. Fetch failures raise `ImageFetchError` with the URL and reason. |
-| `GPTQMODEL_NPU_CHOLESKY_BLOCK_SIZE` | `64`; direct integer conversion | NPU Cholesky block size; `quantization/npu_linalg.py`. |
-| `AWQ_BATCH_SIZE` | `1` in the utility's fallback | Set from AWQ/ParoQuant quantization `batch_size` and read for post-init sizing. Prefer the public `batch_size` argument to manual environment changes. |
-| `BITBLAS_ENABLE_TUNING` | Unset: enabled for non-repack, disabled for GPTQ repack | If set, values other than trimmed case-insensitive `0`, `false`, `no`, `off` enable tuning; `utils/bitblas.py`. |
-| `TVM_TARGET` | Set by BitBLAS initialization | Receives the normalized detected CUDA target. A user value is not a supported replacement for GPT-QModel's target-selection checks. |
-| `GPTQMODEL_AWQ_TRITON_SCHEDULE` | `"auto"`, lowercased | AWQ Triton scheduler mode: `auto` or `legacy`; other values raise in the scheduling entry point. `quantization/awq/modules/triton/scheduler.py`. |
+The selector accepts device information through normalization helpers, including `torch.device`, strings, the project's `DEVICE` values, integer indices, and device-map values. Integer values refer to the active accelerator namespace (CUDA/ROCm, XPU, or NPU), **not always CUDA**; without an active accelerator they raise. An automatic/unspecified hint is not a fixed physical-GPU assignment. Invalid, unavailable, out-of-range, mixed-family, or backend-incompatible devices must be diagnosed from the actual normalized map.
 
-### ParoQuant flags
-
-These are implementation diagnostics/tuning controls, not substitutes for [ParoQuant](ParoQuant) configuration. The `env_flag` rules apply except where indicated.
-
-| Variable | Default | Behavior / source |
-| --- | --- | --- |
-| `GPTQMODEL_PAROQUANT_ROTATE_AUTOTUNE` | True | Fused rotation launch tuning. Uses a permissive parser: only `0`, `false`, `no`, `off` are false after trimming/lowercasing; even an empty value enables it. `utils/paroquant.py`. |
-| `GPTQMODEL_PAROQUANT_AUTOTUNE_CACHE` | True | Persistent rotation autotune cache; hardware/driver/Torch-specific identity. |
-| `GPTQMODEL_PAROQUANT_ROTATE_CTA_M` | Unset; `4`, `8`, `16` | Explicit fused-rotation launch override. Invalid/non-integer values are ignored. |
-| `GPTQMODEL_PAROQUANT_ROTATE_ROW_PAD` | Unset; `0`, `2` | Explicit row-padding launch override. Invalid values are ignored; either valid launch override takes precedence over autotuning. |
-| `GPTQMODEL_PAROQUANT_CACHE_RUNTIME_DTYPE` | False | Allow typed runtime metadata caching in the qlinear path. |
-| `GPTQMODEL_PAROQUANT_AUTO_CACHE_BF16_RUNTIME_DTYPE` | True | Automatically cache runtime metadata for BF16. |
-| `GPTQMODEL_PAROQUANT_CACHE_ROTATION_DTYPE` | False | Allow typed rotation metadata caching. |
-| `GPTQMODEL_PAROQUANT_AUTO_CACHE_BF16_ROTATION_DTYPE` | True | Automatically cache BF16 rotation metadata. |
-| `GPTQMODEL_PAROQUANT_CPU_AVX512` | True | Permit the eligible CPU AVX512 packed INT4 path; actual CPU/kernel checks still apply. |
-| `GPTQMODEL_PAROQUANT_AFFINE_STE_TRITON` | True | Enable eligible Triton affine straight-through-estimator forward path. |
-| `GPTQMODEL_PAROQUANT_AFFINE_STE_TRITON_BACKWARD` | False | Enable its optional Triton backward path. |
-| `GPTQMODEL_PAROQUANT_SYM_STE_TRITON` | True | Enable eligible Triton symmetric STE path. |
-| `GPTQMODEL_PAROQUANT_OPT_FUSED_ROTATION` | True | Permit fused optimizer rotation when other eligibility checks pass. |
-| `GPTQMODEL_PAROQUANT_OPT_LARGE_TRAIN_QUANT_COMPILE` | True | Permit compilation of the eligible large training quantization path. |
-| `GPTQMODEL_PAROQUANT_OPT_STAGE_CUDAGRAPH` | True | Permit eligible stage CUDA-graph execution. |
-| `GPTQMODEL_PAROQUANT_TRITON_AUTOTUNE` | `"1"`; only exact `"0"` disables | Triton qlinear autotune; not `env_flag`. |
-| `GPTQMODEL_PAROQUANT_TRITON_AUTOTUNE_WARMUP` | `2`, clamped `>=0` | Triton tune warmup count. |
-| `GPTQMODEL_PAROQUANT_TRITON_AUTOTUNE_ITERS` | `4`, clamped `>=1` | Timed tune iterations. |
-| `GPTQMODEL_PAROQUANT_TRITON_AUTOTUNE_MARGIN` | `0.05`, clamped `>=0` | Relative tuning selection margin. |
-| `GPTQMODEL_PAROQUANT_TRITON_DECODE_MAX_ROWS` | `8`, clamped `>=1` | Decode-path row bound. |
-
-The final four numeric controls use direct `int`/`float` conversion during module initialization; invalid text can prevent import. Runtime metadata caches do not authorize persistent dense or expanded weight caches. `AGENTS.md` requires quantized persistent weight storage for every backend and fallback.
-
-### CPU, Torch and GGUF diagnostics
-
-| Variable | Default / parsing | Behavior |
-| --- | --- | --- |
-| `GPTQMODEL_CPU_BF16X3` | True; `env_flag` | Allow eligible oneDNN BF16x3 FP32 matmul; requires the checked CPU ISA and API; `utils/cpu_features.py`. |
-| `GPTQMODEL_EXL3_CPU_BF16X3` | True; `env_flag` | EXL3-specific BF16x3 eligibility; `nn_modules/exllamav3_torch.py`. |
-| `GPTQMODEL_BITSANDBYTES_CPU_PACKED` | False; `env_flag` | Opt-in CPU packed BitsAndBytes implementation eligibility. |
-| `GPTQMODEL_BNB_TRITON` | False; `env_flag` | Force the fused four-bit Triton path for A/B use on a registered family (Ada/RDNA4), still requiring at least 16 flattened rows and FP16/BF16 compute. RDNA4 is enabled by default on ROCm; setting `0` does not disable that default. See [BitsAndBytes](BitsAndBytes). |
-| `GPTQMODEL_BITSANDBYTES_CPU_INT8_DENSE` | True; `env_flag` | Named CPU INT8 fallback eligibility in `qlinear/bitsandbytes.py`; this name is an implementation switch, not an exception to the quantized-storage rule. |
-| `GPTQMODEL_FLOATX_CPU_THREADS` | Usually `8`; `32` for eligible large calls with at least `64*1024*1024` elements | Thread count capped to `1..min(32, os.cpu_count() or 1)`; invalid text uses auto default; `quantization/dtype.py`. |
-| `GPTQMODEL_FLOATX_CPU_FORCE_NATIVE_FP8` | Off; accepts `1`, `true`, `yes`, `on` | Force the native CPU FP8 conversion candidate before normal size-based eligibility; not `env_flag`. |
-| `GPTQ_TORCH_STREAMING` | `0`; `bool(int(...))` | Torch qlinear streaming mode. |
-| `GPTQ_TORCH_STREAM_TILE` | `512`; integer | Output-column streaming tile size. |
-| `GPTQ_TORCH_TRITON_DEQUANT` | Auto | If unset, follows Triton availability; explicit `0`, `false`, `False` disable, other values permit it only if Triton dequant is available. |
-| `GPTQ_TORCH_ROCM_GEMV`, `GPTQ_TORCH_ROCM_GEMM` | `1`; `bool(int(...))` | Permit eligible ROCm **and Ada (SM 8.9)** Torch-backend fused GEMV/GEMM paths. Ada small-M GEMM additionally needs 2–16 rows, K/N <= 2048, FP16/BF16, and the common packed/alignment checks; RDNA4 keeps its FP16-only GEMM gate. Both depend on Triton dequant eligibility. |
-| `GPTQ_TORCH_CACHE_WEIGHTS`, `GPTQ_TORCH_LOOKAHEAD` | `0`; `bool(int(...))` | Retired compatibility switches in `qlinear/torch.py`. A nonzero value calls a shim that emits `FutureWarning` and leaves caching/lookahead disabled. They do not enable dense weight reuse or speculative dense prefetch in this revision. |
-| `GPTQMODEL_GGUF_CPP_THREADS` | Torch thread count | GGML CPU thread override, clamped to at least one; invalid text falls back. |
-| `GPTQMODEL_GGUF_CPP_NATIVE_MATMUL` | Auto benchmarks GGML versus Torch per shape/dtype/qtype | Explicit values other than `0`, `false`, `off` enable native candidate; unsupported qtypes remain excluded. Failures fall back to Torch. |
-| `GPTQMODEL_GGUF_FUSED_CUDA_MAX_ROWS` | `32`, `>=0` | CUDA fused-path row threshold. |
-| `GPTQMODEL_GGUF_FUSED_CUDA_MIN_MATRIX_ELEMENTS` | `8388608`, `>=0` | CUDA fused-path matrix-size threshold. |
-| `GPTQMODEL_GGUF_FUSED_CPU_MAX_ROWS` | `64`, `>=0` | CPU fused-path row threshold. |
-| `GPTQMODEL_GGUF_FUSED_CPU_MIN_MATRIX_ELEMENTS` | `0`, `>=0` | CPU fused-path matrix-size threshold. |
-| `GPTQMODEL_GGUF_FUSED_CHUNK_BLOCKS` | `0`, `>=0` | Zero selects byte-budgeted fused chunks; positive values override the block count. |
-| `GPTQMODEL_GGUF_FUSED_CHUNK_BYTES` | `33554432` (32 MiB), `>=1` | FP32 reconstructed-weight chunk budget when block override is zero; at least one complete block, not a total-memory cap. |
-| `GPTQMODEL_GGUF_FUSED_AUTOTUNE_WARMUP` | `1`, `>=0` | Fused-path tuning warmups. |
-| `GPTQMODEL_GGUF_FUSED_AUTOTUNE_ITERS` | `2`, `>=1` | Tuning iterations. |
-| `GPTQMODEL_GGUF_FUSED_AUTOTUNE_MARGIN` | `0.05`, `>=0` | Tuning margin. |
-| `GPTQMODEL_INTERNAL_GGUF_QUANTIZED_LOADER` | True; false-list includes empty/`0`/`false`/`off`/`no` | Internal quantized GGUF loader; `utils/internal_gguf.py`. |
-| `GPTQMODEL_INTERNAL_GGUF_TORCH_LOADER` | Unset: enabled when dequant-device override is nonempty | Internal Torch GGUF loader selection; explicit false-list empty/`0`/`false`/`off`/`no` disables; `utils/hf.py`. |
-| `GPTQMODEL_INTERNAL_GGUF_DEQUANT_DEVICE` | Unset | Internal GGUF dequant device; accepts available CUDA ordinals or CPU; invalid/unsupported devices return no override. |
-| `GPTQMODEL_INTERNAL_GGUF_DEQUANT_MAX_BYTES` | `268435456` bytes (256 MiB) | Chunked Torch GGUF dequant staging budget; invalid integer text falls back. This is an internal loader control, not a general quantization VRAM cap. |
-
-Integer-based Torch flags accept numeric strings, not `true`/`false`. GGUF fused numeric controls use direct conversions; avoid invalid text. For user-facing GGUF loading and format requirements, use [GGUF](GGUF), not internal loader switches as a public configuration API.
-
-### Visibility, allocator and logging environment
-
-| Variable | Role |
+| Problem | Explanation / action |
 | --- | --- |
-| `CUDA_VISIBLE_DEVICES` | CUDA visibility/logical indexing. Set before Python/Torch initialization; `optimize/_common.py` also writes and verifies it for its CLI. |
-| `ROCR_VISIBLE_DEVICES` | ROCm visibility variable considered by optimizer GPU setup. `models/auto.py` deletes it when both it and `CUDA_VISIBLE_DEVICES` are present, preferring the CUDA visibility setting to avoid the ROCm conflict. |
-| `CUDA_DEVICE_ORDER` | `models/auto.py` sets `PCI_BUS_ID` if the current value is missing or empty, preserving a nonempty explicit value. CI also selects PCI bus ordering. |
-| `PYTORCH_ALLOC_CONF`, `PYTORCH_CUDA_ALLOC_CONF` | Defaults are installed before submodule imports only when no recognized caller setting is nonempty. NVIDIA: `expandable_segments:True,max_split_size_mb:256,garbage_collection_threshold:0.7`; ROCm: `max_split_size_mb:256,garbage_collection_threshold:0.7` (no expandable segments). On ROCm, `PYTORCH_HIP_ALLOC_CONF` also prevents default installation. Already-initialized native allocation gets a best-effort update; non-native backends remain unchanged. The opt-in `backend:cudaMallocAsync` wide-Hessian remedy is for affected NVIDIA runs, not a ROCm P2P fix. See [allocator defaults and caveats](Memory-Offload-and-Multi-GPU#cuda-allocator-defaults-and-wide-layer-ooms). |
-| `ROCBLAS_USE_HIPBLASLT` | On HIP builds, defaults to `0` before first BLAS use to avoid observed cross-process kernel-selection drift. Any caller value (even empty) wins. Set before Python starts; importing after a BLAS call is too late to change its initialized choice. |
-| `LOGBAR_ANIMATION` | LogBar's animation control; CI sets `0`. It is not the logger's sole pytest-capture detection mechanism. |
-| `PYTEST_CURRENT_TEST` | Pytest-owned signal used with non-TTY stdout to suppress live redraw during test capture. |
-| `GPU_ALLOCATOR_URL` | CI/optimization GPU-allocation service setting, not a qlinear backend or local device-selection API. |
+| Several GPU families in one map | Importer validation rejects maps spanning different accelerator families. CPU offload plus one accelerator family is not equivalent to combining CUDA/XPU/MPS/NPU families. |
+| Different GPU compute capabilities in one map | The selector rejects heterogeneous probed capability tuples, including NVIDIA SM versions. HIP's synthetic SM tuple is excluded; AMD-specific kernels must validate each target's supported architecture instead. For AllSpark, every selected GPU must be gfx1200/gfx1201; on a mixed AMD host, explicitly select eligible indexed devices. |
+| ROCm shown as CUDA in Torch | Expected API convention. `normalize_device()` maps HIP `cuda` strings/Torch devices/ordinals and `DEVICE.CUDA` to `DEVICE.ROCM`; AMD stays explicit in config/kernel support, then resolves back to Torch `cuda` at runtime boundaries. Do not select `GPTQ_TRITON`, native EXL3 inference, or W4A FP8/NVFP4 from CUDA availability or HIP's synthetic SM version; use the matching portable backend. |
+| ROCm exit 139 inside `hipMemcpyPeerAsync`, or unexpected host staging | Check directed peer capability **and** `torch.cuda.get_allocator_backend()`. On the native allocator, GPT-QModel delegates peer enablement to PyTorch and validates direct `Tensor.copy_`; raw runtime copies are withheld, even when expandable segments are disabled. Non-native ROCm (`cudaMallocAsync`) degrades every cross-device pair and stages covered moves through pinned host memory because even a same-device copy failed in the tested configuration. Configure `P2PConfig` through `QuantizeConfig(p2p=...)` or `GPTQModel.load(..., p2p=...)`; `mode="on"` cannot override allocator safety or make denied directions safe. `NCCL_P2P_DISABLE=1` does not disable ordinary Torch copies. Accelerate's sharded inference hooks remain outside this routing: use single-device inference on affected topologies. See [P2P safety and probe controls](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p). |
+| CPU fallback unexpectedly used | Inspect requested versus AUTO backend, optional import failures, actual tensor placement and device validation. |
+| Wrong ordinal after masking | Report original visibility variables and in-process enumerated names/capabilities. |
+| Explicit GPU list still uses excluded devices | For source quantization, use a list/tuple such as `device=("cuda:1", "cuda:2")` and leave `quantize_config.device` and `compute_device_filter` unset for automatic filtering. Existing filters are preserved. Older revisions expanded the list to all visible GPUs; see [specific GPU selection](Memory-Offload-and-Multi-GPU#selecting-specific-gpus-at-load-time). |
+| Native QQQ fails on a non-current CUDA device | Current dispatch guards the activation tensor's CUDA context and restores the caller's device. Upgrade older revisions that could produce NaNs/illegal accesses in sharded inference; this does not relax QQQ's kernel requirements. See [QQQ](QQQ#native-extension-utilsqqqpy). |
+| Unsupported NPU or XPU operation | Check the selected qlinear class and platform API support. `hw/ascend_npu.md` lists missing CUDA-equivalent capability/memory APIs. |
+| Optimizer CLI waits for GPU | `optimize/_common.py` has GPU allocation/idle-gate behavior beyond normal model loading. Check CLI arguments and allocator availability. |
+
+`CUDA_DEVICE_ORDER` and allocator defaults preserve existing nonempty user values. Allocator defaults are now installed before package submodule imports, with a best-effort runtime update if native CUDA was already initialized. Explicit process-start environment remains more reliable than import side effects, especially when choosing a different allocator backend.
+
+## Checkpoint resume and interruption recovery
+
+### Use `CheckpointConfig`, not `GPTQMODEL_RESUME=1`
+
+The current checkpoint config is a frozen dataclass with these public fields/defaults:
+
+```python
+@dataclass(frozen=True)
+class CheckpointConfig:
+    path: str | Path = "auto"
+    resume: str = "auto"
+    interval: str = "layer:1"
+    keep_last: int = 2
+    strict_device_check: bool = True
+```
+
+The implementation additionally maintains an internal non-init `_resolved_path`; the fields above are the public initialization fields. Do not assign to fields after construction; create a new config for changed settings. Changing settings can still invalidate an existing checkpoint's identity.
+
+| Field | Validation / meaning |
+| --- | --- |
+| `path` | Nonempty path or `"auto"`. Automatic location is derived from the existing offload path and retained on that config; use an explicit durable root across freshly loaded model/config objects. |
+| `resume="auto"` | Start if no published checkpoint exists; resume compatible progress; incompatible/corrupt published progress is an error, not silent restart. |
+| `resume="required"` | Require a compatible published checkpoint. |
+| `resume="never"` | Refuse a published checkpoint; use a new path for a deliberate fresh run. |
+| `interval` | `layer:<positive integer>` only, not seconds or arbitrary strings. |
+| `keep_last` | Integer at least two; retained published generations, not a cap on all attempt directories. |
+| `strict_device_check` | Boolean; false relaxes physical UUID/serial matching only, not GPU count/order/type, algorithm/data, or other identity checks. |
+
+### Minimal recovery pattern
+
+This pattern follows the repository's `checkpoint.md`; `model_id` and `calibration_dataset` must be the same original source/data on every attempt:
+
+```python
+from gptqmodel import CheckpointConfig, CheckpointStopped, GPTQConfig, GPTQModel
+
+quant_config = GPTQConfig(bits=4, group_size=128, offload_to_disk=True)
+model = GPTQModel.load(model_id, quant_config)
+try:
+    model.quantize(
+        calibration_dataset,
+        batch_size=1,
+        checkpoint=CheckpointConfig(
+            path="checkpoints/my-run",
+            resume="auto",
+            interval="layer:1",
+            keep_last=2,
+        ),
+    )
+except CheckpointStopped:
+    raise SystemExit(75)
+model.save("quantized-output")
+```
+
+Do not save a final model from the stop handler. Reload the original model and resume, then save only after normal completion. A checkpoint directory is not an exported model and an `attempt-*` directory is not the original source.
+
+For QQQ restore failures involving `QQQLinear._get_perms()`, `tolist()`, or a meta permutation tensor, current source constructs fixed permutation metadata on CPU before loading packed weights. Upgrade older revisions; do not change checkpoint codes or scales to work around missing metadata. See [QQQ checkpoint restore](QQQ#checkpoint-restore).
+
+### Current support and identity restrictions
+
+`looper/gptq_checkpoint.py` lists model types `llama`, `qwen2`, and `qwen3_moe` in `CHECKPOINT_MODEL_TYPES`; Qwen2 sources may have tied or untied word embeddings. Unsupported model types raise an error listing the supported set and the requested type. Exact processor chains are GPTQ, AWQ, QQQ, or ParoQuant, each alone or followed by EoRA; weight-only alone; and EXL3's own processor alone. A method enum alone does not guarantee that its chosen processor chain has a continuation adapter.
+
+Checkpointing requires:
+
+- `offload_to_disk=True`, sequential quantization, Python main thread for signals, and a local safetensors source model.
+- No GPTAQ/FOEM, rotation preprocessing, embedding/lm-head quantization, or unsupported adapter types. Supported adapter handling is specifically the checked LoRA type and processor chains. Ordered `dynamic` overrides/exclusions are supported, provided the same configuration and calibration are supplied on resume: each packed module retains its resolved settings and winning rule, and runtime exclusions are restored rather than reinterpreted as a different run.
+- The same source/configuration/calibration/runtime/packing/execution topology identity on resume.
+
+Source safetensors and config are hashed. Calibration is prepared again and checked; completed transformer layers are not replayed merely to validate identity. Physical GPU checks are only one portion of identity. Using `strict_device_check=False` is not a general “ignore compatibility” flag.
+
+### Stops, crashes and storage
+
+| Event / artifact | Behavior |
+| --- | --- |
+| `SIGINT` / Ctrl+C or `SIGTERM` | Request a safe stop; finish current layer/finalizers, publish checkpoint, raise `CheckpointStopped`. Not immediate cancellation. |
+| `SIGKILL`, crash, host failure | Only the previously published generation survives; later work is repeated. |
+| Partial layer/subset | Re-run the uncommitted layer; partial Hessians are not resumed. |
+| Ordinary exception | No partial-layer checkpoint is synthesized. |
+| `CURRENT` | Atomically publishes retained generations; recovery does not scan unpublished directories and guess. |
+| `objects/` | Content-addressed continuation/tensor objects, SHA-256 verified on recovery. |
+| `writer.lock` | One writer per root; separate concurrent jobs need separate roots. |
+| Damaged newest generation | Try retained generations newest to oldest; fail if none is complete. |
+
+Use a local filesystem supporting file locks, atomic rename and file/directory `fsync`. Object stores or network filesystems lacking those semantics do not provide the documented durability. Do not edit source weights, `CURRENT`, manifests, objects or attempts during a run.
+
+For an incompatible-checkpoint error, restore the accidental difference or use a new checkpoint path for an intentional change. For corruption, preserve the root and restore a backup or start elsewhere if no retained complete generation exists. `keep_last` does not remove every private offload attempt; storage can remain large across retries. Remove the root only after a successful final save and when live quantization objects no longer need it.
+
+For extra diagnostics, `TelemetryConfig(device=True)` records checkpoint preparation/validation/capture/commit/restore/failure metadata without tensor contents. Telemetry is excluded from algorithm identity, so it can be enabled just for a resume diagnosis. See `checkpoint.md` for the complete operational guide.
+
+## Quality, tokenizer and evaluation issues
+
+For recent fixes, regenerate affected quantization artifacts rather than expecting old packed weights to change on reload: AWQ retunes nondivisible group sizes and stabilizes offset-gain folds; QQQ's default damping is now 0.05; staged GSQ widens sensitive arithmetic; GPTAQ/FOEM stop pairing mismatched routed-expert activations. For cross-process ROCm variation, import GPT-QModel before the first BLAS call and check the explicit BLAS/allocator settings above. See the method pages for scope and exact defaults.
+
+Before changing quantization settings, run the original dense model with the same tokenizer, template, calibration/evaluation tasks, sequence lengths, generation settings and dependency versions. Compare exact rendered prompt text, input IDs, attention masks, special tokens and template behavior as well as scores.
+
+Reusable tokenizer/chat-template corrections belong in Tokenicer. `AGENTS.md` explicitly rejects accumulating GPT-QModel loader workarounds to avoid fixing that dependency. Task-specific few-shot/evaluation formatting belongs to the evaluator rather than a tokenizer normalization shim.
+
+For kernel numerical reports, distinguish arithmetic error from final FP16/BF16 rounding, and identify both the kernel actually executed and the independent reference. A low perplexity score alone does not validate packing, every activation dtype, or fallback correctness. See [Evaluation](Evaluation) and [Developer Guide](Developer-Guide).
+
+### GPTQ scales cannot be stored as FP16
+
+The shared GPTQ `PackableQuantLinear.pack_block()`, `pack_gpu()`, and `pack_original()` paths reject scales that cannot survive their FP16 checkpoint cast. A `ValueError` such as `layer.q_proj.scales: ... scale value(s) cannot be stored as fp16` identifies the tensor and reports separate `source nonfinite`, `cast overflow`, and `cast underflow` counts. This prevents silently saving nonfinite scales or erasing weights with a nonzero scale rounded to zero.
+
+Inspect the named module's source weights and scales first. BF16/FP32 source weights can legitimately span a wider range, but changing the model dtype does not widen these stored scales. The check uses the cast result: FP32 `65505` still rounds to finite FP16 `65504`, while `65520` overflows; `2**-25` rounds to zero, while the next higher FP32 value survives as `2**-24`. Ordinary finite rounding and exact zero are not rejected by this storage guard.
+
+Do not suppress the error, clamp a scale, or edit checkpoint scale tensors without recomputing matching codes. This is a representation limit, not an OOM or kernel-build failure, and the same guard applies to all three shared pack paths. It is not a universal rule for every method's scale dtype; Torch AWQ preserves source scale precision separately. See [GPTQ's scale-storage contract](GPTQ#fp16-checkpoint-scale-range) and the [source guide](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/gptq-scale-storage-range.md).
+
+## 🔬 Go deeper: dependency and build diagnostics
+
+Use these references after locating the failure stage. Preserve the original logs; cache deletion and broad dependency upgrades can erase the evidence you need.
 
 ## Kernel build failures
 
@@ -395,123 +474,6 @@ Initialization writes `TVM_TARGET` from its normalized detection and uses a data
 
 GPTQ checkpoint repacking disables expensive tuning by default unless `BITBLAS_ENABLE_TUNING` explicitly enables it. A native serialized/non-repack load defaults differently. Distinguish import, compilation, target selection, repack, database access, and tuning time when reporting an apparent hang.
 
-## Why does no backend support my checkpoint?
-
-### Method, format, kernel and device are different settings
-
-`METHOD` identifies the quantization family. `FORMAT` identifies the saved tensor layout. `BACKEND` selects execution. The selector normalizes legacy backend names with the method, validates candidate qlinear classes, and applies auto-selection priorities. It does not reinterpret arbitrary packed tensors as another format.
-
-For a supported device family, qlinear validation now preserves the kernel's specific rejection reason (for example compute capability or a missing kernel image) instead of replacing it with a generic device mismatch. Unsupported families retain a concise family error without repeating the same sentence. Use the detailed reason to distinguish hardware limits from build/runtime problems; the diagnostic change does not enable new devices.
-
-The following is a focused compatibility reference from class declarations, **not** a complete substitute for shape/device/dtype/packing/runtime validation:
-
-| GPTQ backend | Bits | `group_size` | `desc_act` | `sym` | Device / activation dtype |
-| --- | --- | --- | --- | --- | --- |
-| `MARLIN` | 4, 8 | -1, 32, 64, 128 | False, True | True only | NVIDIA CUDA; FP16/BF16, but FP16 only on capability 7.5; Linux and shape/capability checks. |
-| `GPTQ_EXLLAMAV2` | 4 | -1, 32, 64, 128 | False, True | False, True | CUDA; FP16/BF16/FP32 activations and outputs, FP16 scales. Source excludes ROCm because of accuracy issues. |
-| `GPTQ_TRITON` | 2, 4, 8 | -1, 16, 32, 64, 128, 256, 512, 1024 | False, True | False, True | CUDA; FP16/BF16. XPU is not declared supported by this class. |
-| `GPTQ_BITBLAS` | 2, 4, 8 | -1, 32, 64, 128 | False only | False, True | CUDA; FP16/BF16, with BitBLAS dependency/runtime checks. |
-
-All four declare GPTQ/GPTQ_V2 format support; Marlin also declares legacy MARLIN, and BitBLAS declares BITBLAS. Their declaration of a format does not mean all are valid raw quantization packers.
-
-Examples outside GPTQ:
-
-| Class / family | Bits and groups | Ordering/symmetry | Important constraints |
-| --- | --- | --- | --- |
-| `AwqGEMMLinear` / GEMM | 4; -1,16,32,64,128 | Both declared values | CUDA; FP16/BF16. |
-| `AwqGEMVLinear` / GEMV | 4; -1,64,128 | Both declared values | Native CUDA only; FP16. On ROCm explicitly choose `BACKEND.AWQ_GEMV_TRITON` for a compatible GEMV checkpoint, or use a GEMM checkpoint with AUTO/`AWQ_GEMM_TRITON`. AUTO does not switch GEMV to Triton. |
-| `AwqGEMVTritonLinear` / GEMV | 4; normalized 64,128 (`-1` only when K resolves accordingly) | Both declared values | Explicit-only Linux CUDA/ROCm; FP16 compute, INT32 storage, N divisible by 8, no auto-padding. Not a GEMV_FAST/LLM_AWQ reader. |
-| `AwqGEMVFastLinear` / GEMV_FAST | 4; -1,16,32,64,128 | Both declared values | CUDA declaration; FP16; format-specific `int16` packing. |
-| `QQQLinear` / QQQ | 4; -1,128 | `desc_act=False`, `sym=True` | Linux CUDA declaration; NVIDIA capability at least 8.0; FP16/BF16 activation declarations, with the native forward converting to FP16 internally and restoring the input dtype. On ROCm it is rejected up front and AUTO selects the portable `QQQTorchLinear`. |
-
-### What do the three common parameters change?
-
-| Parameter | Meaning and practical implication |
-| --- | --- |
-| `group_size` | Grouping of quantization parameters; `-1` is the channel-wide grouping convention. Backend support lists are discrete. `128` is not universally interchangeable with `64`, nor can a saved checkpoint be changed by editing JSON. |
-| `sym` | Symmetric versus asymmetric quantization/zero-point semantics. Marlin's GPTQ class requires symmetric weights; BitBLAS/Triton/ExLlama v2 have broader declarations. |
-| `desc_act` | GPTQ activation-order handling and associated indexing/permutation requirements. A kernel that does not support it cannot be fixed by relabeling the metadata. |
-
-Current base config defaults are `bits=4`, `group_size=128`, `sym=True`, and `desc_act=None` before concrete-class normalization. `GPTQConfig.default_desc_act()` resolves it to false. GPTQ's `act_group_aware` defaults to true and cannot be true together with `desc_act=True`; explicitly enabling `desc_act` with no explicit `act_group_aware` automatically disables the latter with a warning. Both explicitly true raises.
-
-When diagnosing selection, include dimensions, activation dtype, packing dtype, dynamic overrides, adapters/training, format, platform, and optional-package availability. “Four-bit CUDA” is insufficient. For a controlled isolation, try `BACKEND.AUTO` and then a documented compatible explicit backend without modifying checkpoint metadata. See [Inference Backends](Inference-Backends) and [Kernel Backends Reference](Kernel-Backends-Reference).
-
-## CUDA OOM during quantization
-
-### Why can a four-bit output model need much more memory to quantize?
-
-Quantization works with original weights, forward activations, method-specific statistics, temporary solver tensors, packing buffers, and sometimes multiple devices/replicas. Inference checkpoint size is not a peak-quantization-memory estimate. Identify the stage from the traceback and optional timing/Hessian/telemetry logs before choosing a remedy.
-
-For a very wide projection, a single Hessian/factor/workspace request can fail with substantial free VRAM, including `cuMemSetAccess` OOMs under expandable segments. Try `PYTORCH_ALLOC_CONF=backend:cudaMallocAsync python quantize.py` before process startup. The backend is opt-in and does not support memory snapshots/history; see [wide-layer allocator guidance](Memory-Offload-and-Multi-GPU#cuda-allocator-defaults-and-wide-layer-ooms).
-
-| Setting | Actual default | Diagnostic action |
-| --- | --- | --- |
-| `quantize(..., batch_size=...)` | `1` | Reduce a larger batch to one. Models that disallow batch quantization force one. |
-| `calibration_concat_size` | `None` | Bound calibration sequence construction deliberately; changing it changes calibration data/quality and checkpoint identity. |
-| `calibration_sort` | `"desc"` | Sort supports `asc`, `desc`, `shuffle`; ordering affects scheduling and checkpoint calibration identity. |
-| `calibration_data_min_length` | `10` | Filters short examples; not a peak-memory limit. |
-| `offload_to_disk` | `True` | Keep enabled for the supported disk-offload lifecycle; use a writable disk with sufficient capacity. Required for checkpointing. |
-| `offload_to_disk_path` | `None` before normalization | Auto-generated when offload is enabled and no path was provided. Use explicit durable paths for deliberate operational control. |
-| `calibration_data_device` | `None` | Review whether retained calibration is consuming scarce accelerator memory. |
-| `auto_forward_data_parallel` | `True` | Review multi-device forward replicas and memory use; disable for a controlled single-device diagnosis. |
-| `dense_vram_strategy` | `VramStrategy.EXCLUSIVE` | `exclusive` and `balanced` are valid strategies; choose intentionally for the dense pool rather than assuming another GPU's free memory is automatically available. |
-| `wait_for_submodule_finalizers` | `False` | Waiting for packing/offload finalizers before advancing can reduce overlap-related VRAM pressure. |
-| `HessianConfig.chunk_size`, `chunk_bytes` | `None`, `None` | Bound GPTQ Hessian **staging** chunks. They do not remove the full method's statistics/solver requirements. |
-| `HessianConfig.staging_dtype` | `torch.float32` | FP16/BF16 are accepted, but lower staging precision can change numerical results. Validate quality rather than treating it as free compression. |
-| `HessianConfig.dedup_shared_inputs` | `True` | Capture explicitly tagged shared-input Hessians once; requires correct model-tree shared-input declarations. |
-| `MSEConfig.grid_budget`, `clip_grid_budget` | `None`, `None`; each resolves to 16 MiB on CPU or 256 MiB on other devices | Chunk-sizing targets for GPTQ/QQQ MSE shrink-grid scratch and AWQ clipping scratch respectively. Accept nonnegative byte integers or strings such as `"64M"`, `"1G"`; `0` selects single-candidate chunks and, for AWQ, one-token product tiles. These are not total-memory caps: multiple scratch buffers or even a minimum tile can exceed one budget. |
-| `AWQConfig.scale_search_chunked_activations` | `True` | Stream/chunk the AWQ scale-search activation work rather than retaining full reference/reconstruction activation working sets. Separate from clip-grid workspace control. |
-
-For example, this configuration uses real fields while leaving model selection and calibration to the application:
-
-```python
-from gptqmodel import GPTQConfig
-from gptqmodel.quantization.config import HessianConfig, VramStrategy
-
-quant_config = GPTQConfig(
-    bits=4,
-    group_size=128,
-    offload_to_disk=True,
-    offload_to_disk_path="offload/my-run",
-    auto_forward_data_parallel=False,
-    dense_vram_strategy=VramStrategy.EXCLUSIVE,
-    hessian=HessianConfig(chunk_bytes=64 * 1024 * 1024),
-)
-# Load the original model with this configuration, then use:
-# model.quantize(calibration_dataset, batch_size=1)
-```
-
-`64 MiB` here is an example staging budget, **not** a source default or a total VRAM cap. Reducing sample count/length is another resource tradeoff, but changes calibration and possibly quality. Do not silently change data when retrying a checkpointed job.
-
-For search-workspace failures, pass budgets through the config's `mse` object, for example `MSEConfig(grid_budget="64M", clip_grid_budget="64M")` from `gptqmodel.quantization.config`, rather than inventing an environment flag. Preserve the intended `norm` value: its default is `0.0`, which disables GPTQ/QQQ shrink-grid search, so replacing an existing MSE config with a default-norm object changes the algorithm as well as workspace sizing.
-
-Also check other processes, device visibility, host RAM/disk pressure, unexpected replicas, and stale application references. `PYTORCH_ALLOC_CONF=expandable_segments:True` may help supporting NVIDIA builds; it cannot solve an oversized live working set and is deliberately not enabled by default on ROCm because of observed corruption after cache release. `torch.cuda.empty_cache()` cannot free tensors still referenced by your program. Completed device-worker tasks and `StopForward` capture tracebacks now release their own references instead of pinning the last layer replica/intermediates.
-
-The loader can disable disk offload for model definitions with `support_offload_to_disk=False` and for the `xielu` activation construction path. Inspect the effective normalized config and loader warning rather than assuming an initial `offload_to_disk=True` was retained for every architecture.
-
-See [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU) and [Quantization Lifecycle](Quantization-Lifecycle).
-
-## Device selection problems
-
-Set visibility before importing Torch/GPT-QModel. After `CUDA_VISIBLE_DEVICES=2`, the visible physical GPU is generally logical `cuda:0`, not `cuda:2`. Use the logical device indices visible inside the process when constructing maps. Avoid changing visibility midway through a job or between checkpoint attempts.
-
-The selector accepts device information through normalization helpers, including `torch.device`, strings, the project's `DEVICE` values, integer indices, and device-map values. Integer values refer to the active accelerator namespace (CUDA/ROCm, XPU, or NPU), **not always CUDA**; without an active accelerator they raise. An automatic/unspecified hint is not a fixed physical-GPU assignment. Invalid, unavailable, out-of-range, mixed-family, or backend-incompatible devices must be diagnosed from the actual normalized map.
-
-| Problem | Explanation / action |
-| --- | --- |
-| Several GPU families in one map | Importer validation rejects maps spanning different accelerator families. CPU offload plus one accelerator family is not equivalent to combining CUDA/XPU/MPS/NPU families. |
-| Different GPU compute capabilities in one map | The selector rejects heterogeneous probed capability tuples, including NVIDIA SM versions. HIP's synthetic SM tuple is excluded; AMD-specific kernels must validate each target's supported architecture instead. For AllSpark, every selected GPU must be gfx1200/gfx1201; on a mixed AMD host, explicitly select eligible indexed devices. |
-| ROCm shown as CUDA in Torch | Expected API convention. `normalize_device()` maps HIP `cuda` strings/Torch devices/ordinals and `DEVICE.CUDA` to `DEVICE.ROCM`; AMD stays explicit in config/kernel support, then resolves back to Torch `cuda` at runtime boundaries. Do not select `GPTQ_TRITON`, native EXL3 inference, or W4A FP8/NVFP4 from CUDA availability or HIP's synthetic SM version; use the matching portable backend. |
-| ROCm exit 139 inside `hipMemcpyPeerAsync`, or unexpected host staging | Check directed peer capability **and** `torch.cuda.get_allocator_backend()`. On the native allocator, GPT-QModel delegates peer enablement to PyTorch and validates direct `Tensor.copy_`; raw runtime copies are withheld, even when expandable segments are disabled. Non-native ROCm (`cudaMallocAsync`) degrades every cross-device pair and stages covered moves through pinned host memory because even a same-device copy failed in the tested configuration. Configure `P2PConfig` through `QuantizeConfig(p2p=...)` or `GPTQModel.load(..., p2p=...)`; `mode="on"` cannot override allocator safety or make denied directions safe. `NCCL_P2P_DISABLE=1` does not disable ordinary Torch copies. Accelerate's sharded inference hooks remain outside this routing: use single-device inference on affected topologies. See [P2P safety and probe controls](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p). |
-| CPU fallback unexpectedly used | Inspect requested versus AUTO backend, optional import failures, actual tensor placement and device validation. |
-| Wrong ordinal after masking | Report original visibility variables and in-process enumerated names/capabilities. |
-| Explicit GPU list still uses excluded devices | For source quantization, use a list/tuple such as `device=("cuda:1", "cuda:2")` and leave `quantize_config.device` and `compute_device_filter` unset for automatic filtering. Existing filters are preserved. Older revisions expanded the list to all visible GPUs; see [specific GPU selection](Memory-Offload-and-Multi-GPU#selecting-specific-gpus-at-load-time). |
-| Native QQQ fails on a non-current CUDA device | Current dispatch guards the activation tensor's CUDA context and restores the caller's device. Upgrade older revisions that could produce NaNs/illegal accesses in sharded inference; this does not relax QQQ's kernel requirements. See [QQQ](QQQ#native-extension-utilsqqqpy). |
-| Unsupported NPU or XPU operation | Check the selected qlinear class and platform API support. `hw/ascend_npu.md` lists missing CUDA-equivalent capability/memory APIs. |
-| Optimizer CLI waits for GPU | `optimize/_common.py` has GPU allocation/idle-gate behavior beyond normal model loading. Check CLI arguments and allocator availability. |
-
-`CUDA_DEVICE_ORDER` and allocator defaults preserve existing nonempty user values. Allocator defaults are now installed before package submodule imports, with a best-effort runtime update if native CUDA was already initialized. Explicit process-start environment remains more reliable than import side effects, especially when choosing a different allocator backend.
-
 ## `trust_remote_code` and Hugging Face loading
 
 Remote code executes code supplied by a model repository. Enable it only after reviewing and trusting that repository/revision; do not automatically retry every failure with trust enabled.
@@ -583,94 +545,6 @@ The serialized method field is `quant_method`; the public dataclass attribute is
 
 The concrete config methods `allowed_quant_methods()` and `supported_export_formats()` are part of validation. Use [QuantizeConfig Reference](QuantizeConfig-Reference) for supported fields and [Packing Formats and Compatibility](Packing-Formats-and-Compatibility) for layout conversion.
 
-## Checkpoint resume and interruption recovery
-
-### Use `CheckpointConfig`, not `GPTQMODEL_RESUME=1`
-
-The current checkpoint config is a frozen dataclass with these public fields/defaults:
-
-```python
-@dataclass(frozen=True)
-class CheckpointConfig:
-    path: str | Path = "auto"
-    resume: str = "auto"
-    interval: str = "layer:1"
-    keep_last: int = 2
-    strict_device_check: bool = True
-```
-
-The implementation additionally maintains an internal non-init `_resolved_path`; the fields above are the public initialization fields. Do not assign to fields after construction; create a new config for changed settings. Changing settings can still invalidate an existing checkpoint's identity.
-
-| Field | Validation / meaning |
-| --- | --- |
-| `path` | Nonempty path or `"auto"`. Automatic location is derived from the existing offload path and retained on that config; use an explicit durable root across freshly loaded model/config objects. |
-| `resume="auto"` | Start if no published checkpoint exists; resume compatible progress; incompatible/corrupt published progress is an error, not silent restart. |
-| `resume="required"` | Require a compatible published checkpoint. |
-| `resume="never"` | Refuse a published checkpoint; use a new path for a deliberate fresh run. |
-| `interval` | `layer:<positive integer>` only, not seconds or arbitrary strings. |
-| `keep_last` | Integer at least two; retained published generations, not a cap on all attempt directories. |
-| `strict_device_check` | Boolean; false relaxes physical UUID/serial matching only, not GPU count/order/type, algorithm/data, or other identity checks. |
-
-### Minimal recovery pattern
-
-This pattern follows the repository's `checkpoint.md`; `model_id` and `calibration_dataset` must be the same original source/data on every attempt:
-
-```python
-from gptqmodel import CheckpointConfig, CheckpointStopped, GPTQConfig, GPTQModel
-
-quant_config = GPTQConfig(bits=4, group_size=128, offload_to_disk=True)
-model = GPTQModel.load(model_id, quant_config)
-try:
-    model.quantize(
-        calibration_dataset,
-        batch_size=1,
-        checkpoint=CheckpointConfig(
-            path="checkpoints/my-run",
-            resume="auto",
-            interval="layer:1",
-            keep_last=2,
-        ),
-    )
-except CheckpointStopped:
-    raise SystemExit(75)
-model.save("quantized-output")
-```
-
-Do not save a final model from the stop handler. Reload the original model and resume, then save only after normal completion. A checkpoint directory is not an exported model and an `attempt-*` directory is not the original source.
-
-For QQQ restore failures involving `QQQLinear._get_perms()`, `tolist()`, or a meta permutation tensor, current source constructs fixed permutation metadata on CPU before loading packed weights. Upgrade older revisions; do not change checkpoint codes or scales to work around missing metadata. See [QQQ checkpoint restore](QQQ#checkpoint-restore).
-
-### Current support and identity restrictions
-
-`looper/gptq_checkpoint.py` lists model types `llama`, `qwen2`, and `qwen3_moe` in `CHECKPOINT_MODEL_TYPES`; Qwen2 sources may have tied or untied word embeddings. Unsupported model types raise an error listing the supported set and the requested type. Exact processor chains are GPTQ, AWQ, QQQ, or ParoQuant, each alone or followed by EoRA; weight-only alone; and EXL3's own processor alone. A method enum alone does not guarantee that its chosen processor chain has a continuation adapter.
-
-Checkpointing requires:
-
-- `offload_to_disk=True`, sequential quantization, Python main thread for signals, and a local safetensors source model.
-- No GPTAQ/FOEM, rotation preprocessing, embedding/lm-head quantization, or unsupported adapter types. Supported adapter handling is specifically the checked LoRA type and processor chains. Ordered `dynamic` overrides/exclusions are supported, provided the same configuration and calibration are supplied on resume: each packed module retains its resolved settings and winning rule, and runtime exclusions are restored rather than reinterpreted as a different run.
-- The same source/configuration/calibration/runtime/packing/execution topology identity on resume.
-
-Source safetensors and config are hashed. Calibration is prepared again and checked; completed transformer layers are not replayed merely to validate identity. Physical GPU checks are only one portion of identity. Using `strict_device_check=False` is not a general “ignore compatibility” flag.
-
-### Stops, crashes and storage
-
-| Event / artifact | Behavior |
-| --- | --- |
-| `SIGINT` / Ctrl+C or `SIGTERM` | Request a safe stop; finish current layer/finalizers, publish checkpoint, raise `CheckpointStopped`. Not immediate cancellation. |
-| `SIGKILL`, crash, host failure | Only the previously published generation survives; later work is repeated. |
-| Partial layer/subset | Re-run the uncommitted layer; partial Hessians are not resumed. |
-| Ordinary exception | No partial-layer checkpoint is synthesized. |
-| `CURRENT` | Atomically publishes retained generations; recovery does not scan unpublished directories and guess. |
-| `objects/` | Content-addressed continuation/tensor objects, SHA-256 verified on recovery. |
-| `writer.lock` | One writer per root; separate concurrent jobs need separate roots. |
-| Damaged newest generation | Try retained generations newest to oldest; fail if none is complete. |
-
-Use a local filesystem supporting file locks, atomic rename and file/directory `fsync`. Object stores or network filesystems lacking those semantics do not provide the documented durability. Do not edit source weights, `CURRENT`, manifests, objects or attempts during a run.
-
-For an incompatible-checkpoint error, restore the accidental difference or use a new checkpoint path for an intentional change. For corruption, preserve the root and restore a backup or start elsewhere if no retained complete generation exists. `keep_last` does not remove every private offload attempt; storage can remain large across retries. Remove the root only after a successful final save and when live quantization objects no longer need it.
-
-For extra diagnostics, `TelemetryConfig(device=True)` records checkpoint preparation/validation/capture/commit/restore/failure metadata without tensor contents. Telemetry is excluded from algorithm identity, so it can be enabled just for a resume diagnosis. See `checkpoint.md` for the complete operational guide.
-
 ## Where do logs go?
 
 | Log / artifact | Location and behavior |
@@ -692,23 +566,193 @@ GPTQMODEL_LOG_TIMES=1 GPTQMODEL_EXT_VERBOSE=1 python -u reproduce.py 2>&1 | tee 
 
 This is a Bash example; `pipefail` preserves failure status through `tee`. Keep complete output, not only the final progress bar. Pytest capture suppression checks `PYTEST_CURRENT_TEST` and non-TTY stdout. `LOGBAR_ANIMATION=0` can simplify CI output, but missing redraws are not evidence that no work ran.
 
-## Quality, tokenizer and evaluation issues
+## Environment-variable reference
 
-For recent fixes, regenerate affected quantization artifacts rather than expecting old packed weights to change on reload: AWQ retunes nondivisible group sizes and stabilizes offset-gain folds; QQQ's default damping is now 0.05; staged GSQ widens sensitive arithmetic; GPTAQ/FOEM stop pairing mismatched routed-expert activations. For cross-process ROCm variation, import GPT-QModel before the first BLAS call and check the explicit BLAS/allocator settings above. See the method pages for scope and exact defaults.
+Use explicit config/API controls for runtime policy. This table is a **revision-specific inventory of existing readers**, not a recommendation to add new behavior switches. Set import-time build/log diagnostics before importing; do not assume changing a variable mid-run reconfigures cached module state.
 
-Before changing quantization settings, run the original dense model with the same tokenizer, template, calibration/evaluation tasks, sequence lengths, generation settings and dependency versions. Compare exact rendered prompt text, input IDs, attention masks, special tokens and template behavior as well as scores.
+### 🧹 Retired switches: use the API instead
 
-Reusable tokenizer/chat-template corrections belong in Tokenicer. `AGENTS.md` explicitly rejects accumulating GPT-QModel loader workarounds to avoid fixing that dependency. Task-specific few-shot/evaluation formatting belongs to the evaluator rather than a tokenizer normalization shim.
+| Retired control | Current control at the pinned source |
+| --- | --- |
+| `GPTQMODEL_USE_TORCH_REPLICATE` | `P2PConfig(use_torch_replicate=...)`; defaults to `False`, still gated by allocator/topology/GIL safety |
+| `GPTQMODEL_DISABLE_PACK_EXT`, `GPTQMODEL_FORCE_PACK_EXT` | Removed: the Python packer is the implementation, not an environment-selected native fallback |
+| `GPTQMODEL_PACK_THREADS`, `GPTQMODEL_PACK_PY_THREADS` | `pack_block(..., workers=...)` is the direct thread-count control |
+| `GPTQMODEL_RESUME=1` | Rejected as retired; pass a supported `CheckpointConfig` to `quantize(...)` |
+| `GPTQMODEL_P2P*` policy switches | `QuantizeConfig(p2p=P2PConfig(...))` or `GPTQModel.load(..., p2p=...)` |
 
-For kernel numerical reports, distinguish arithmetic error from final FP16/BF16 rounding, and identify both the kernel actually executed and the independent reference. A low perplexity score alone does not validate packing, every activation dtype, or fallback correctness. See [Evaluation](Evaluation) and [Developer Guide](Developer-Guide).
+The remaining environment readers below are legacy/external diagnostic/build controls in this revision. Their presence does not override the project's config/API design rule.
 
-### GPTQ scales cannot be stored as FP16
+### What is actually defined in `utils/env.py`?
 
-The shared GPTQ `PackableQuantLinear.pack_block()`, `pack_gpu()`, and `pack_original()` paths reject scales that cannot survive their FP16 checkpoint cast. A `ValueError` such as `layer.q_proj.scales: ... scale value(s) cannot be stored as fp16` identifies the tensor and reports separate `source nonfinite`, `cast overflow`, and `cast underflow` counts. This prevents silently saving nonfinite scales or erasing weights with a nonzero scale rounded to zero.
+`gptqmodel/utils/env.py` defines **no named application environment variables**. It provides a generic helper used throughout the package:
 
-Inspect the named module's source weights and scales first. BF16/FP32 source weights can legitimately span a wider range, but changing the model dtype does not widen these stored scales. The check uses the cast result: FP32 `65505` still rounds to finite FP16 `65504`, while `65520` overflows; `2**-25` rounds to zero, while the next higher FP32 value survives as `2**-24`. Ordinary finite rounding and exact zero are not rejected by this storage guard.
+```python
+TRUTHFUL = {"1", "true", "yes", "on", "y"}
 
-Do not suppress the error, clamp a scale, or edit checkpoint scale tensors without recomputing matching codes. This is a representation limit, not an OOM or kernel-build failure, and the same guard applies to all three shared pack paths. It is not a universal rule for every method's scale dtype; Torch AWQ preserves source scale precision separately. See [GPTQ's scale-storage contract](GPTQ#fp16-checkpoint-scale-range) and the [source guide](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/gptq-scale-storage-range.md).
+def env_flag(name: str, default: str | bool | None = "0") -> bool:
+    """Return ``True`` when an env var is set to a truthy value."""
+
+    value = os.getenv(name)
+    if value is None:
+        if default is None:
+            return False
+        if isinstance(default, bool):
+            return default
+        value = default
+    return str(value).strip().lower() in TRUTHFUL
+```
+
+The helper returns true only for the trimmed, case-insensitive values in `TRUTHFUL`. An unset variable uses the caller's default; an explicitly empty value is false even if the default is true. `None` defaults are false. Values such as `"2"`, `"enabled"`, and `"t"` are not truthy for this helper.
+
+The tables enumerate its named consumers, dynamic JIT controls, and related operational settings. Not every setting uses `env_flag`: integer conversions, permissive false-lists, and exact `"1"` tests are identified below. Set variables **before starting Python** unless the consumer explicitly reads them per operation. Many flags are module globals or cached capability probes; changing `os.environ` after imports may have no effect.
+
+### Build, JIT and cache controls
+
+| Variable | Default / accepted value | Effect and source |
+| --- | --- | --- |
+| `GPTQMODEL_KERNEL_REBUILD` | False; `env_flag` | Global force-rebuild control for `TorchOpsJitExtension`; `utils/cpp.py`. Remove it after diagnosis to avoid rebuilding every new process. |
+| `GPTQMODEL_TORCH_EXTENSIONS_DIR` | Unset | Parent root for `default_torch_ops_build_root(subdir)`; otherwise `~/.cache/gptqmodel/torch_extensions/<subdir>`. Extension-specific build roots take precedence for those extensions. |
+| `GPTQMODEL_TORCH_OPS_LOCK_TIMEOUT` | Unset: `max(600.0, 5.0 * compile_baseline_seconds)` seconds | Cross-process JIT lock wait scales with the extension's compile baseline; a missing baseline is zero. An explicit numeric value replaces the adaptive wait; negative values clamp to zero. Invalid text falls back to `600.0`, not the adaptive baseline. |
+| `GPTQMODEL_NVCC_COMPILE_LEVEL` | Unset; common compile default is `O3` | Case-insensitive `O0`, `O1`, `O2`, `O3`, or `NONE`, `NOOPT`, `NO_OPT`, `OFF`, `DISABLE`, `0`; surrounding whitespace and one leading `-` are stripped, and an empty value also disables optimization flags. Disable spellings remove the optimization-level flag; `O0` explicitly requests it. Other values raise `ValueError`. Despite its name, the shared helper normalizes C++ and CUDA optimization flags. |
+| `NVCC_THREADS` | `"8"` unless an explicit thread argument is passed | CUDA compiler `--threads` setting; not the number of concurrent Ninja build jobs. |
+| `GPTQMODEL_EXT_VERBOSE` | False through `env_flag` | Verbose shared extension builds. The CPU helpers `load_pack_block_extension(verbose=True)` and `load_floatx_cpu_extension(verbose=True)` in `utils/cpp.py` temporarily set it and restore the prior environment. The public `extension.load()` has no `verbose` parameter; set the environment variable for that API. ExLlama v3's early module-level parser uses a false-list rather than `TRUTHFUL`. |
+| `GPTQMODEL_EXT_BUILD` | Unset | Build-root override shared by CPU pack-block, FloatX, and INT4 qzero-group-scaled extensions. Otherwise their roots are separate subdirectories under the default root. |
+| `TORCH_CUDA_ARCH_LIST` | Unset | PyTorch CUDA target override. GPT-QModel may temporarily merge visible GPU capabilities into an override, then restore it. A manual target list does not bypass hardware/kernel checks. |
+| `TORCH_EXTENSIONS_DIR` | Torch-owned | Included in failure diagnostics; distinct from GPT-QModel's own explicit build-root control. Setting it alone does not replace `GPTQMODEL_TORCH_EXTENSIONS_DIR`. |
+| `CUDA_PATH` | Unset | Explicit CUDA toolkit root considered by shared build helpers in addition to Torch's detected CUDA home. |
+| `ROCM_PATH`, `HIP_PATH`, `ROCM_HOME` | Unset | ROCm-root candidates used by shared build helpers; detection also considers the Torch-provided ROCm home and `/opt/rocm`. |
+| `GPTQMODEL_CACHE_DIR` | Unset | General GPT-QModel cache root for Machete/ParoQuant cache helpers; otherwise `$XDG_CACHE_HOME/gptqmodel`, then `~/.cache/gptqmodel`. Not the same control as the Torch extension build root. |
+| `XDG_CACHE_HOME` | Unset | Fallback parent for those general caches. |
+| `GPTQMODEL_OFFLINE` | False; `env_flag` | Suppresses Machete online precompiled-cache probing; it is **not** a global Hugging Face/dataset offline switch. |
+| `GPTQMODEL_CUTLASS_DIR` | Unset | Machete CUTLASS search override; it must contain the expected CUTLASS header tree. See `utils/machete.py`. |
+| `GPTQMODEL_MACHETE_PRECOMPILED_LIBRARY` | Unset | Explicit Machete prebuilt library path handled by `TorchOpsJitExtension`; do not point it at an incompatible binary. |
+| `GPTQMODEL_EXT_DEBUG` | Off | ExLlama v3 debug compile behavior; accepts `1`, `true`, `on`, `yes` after normalization, not the full `env_flag` truth set. |
+
+Each row below names the complete override variables. Build-root variables default to unset and rebuild variables default to false. Default subdirectories are beneath the root described above; fingerprinted build directories may exist within them.
+
+| Extension / source | Build-root variable | Force-rebuild variable | Default subdirectory |
+| --- | --- | --- | --- |
+| GPTQ block / `quantization/gptq_cuda.py` | `GPTQMODEL_GPTQ_BLOCK_BUILD_ROOT` | `GPTQMODEL_GPTQ_BLOCK_FORCE_REBUILD` | `gptq_block` |
+| AWQ / `utils/awq.py` | `GPTQMODEL_AWQ_BUILD_ROOT` | `GPTQMODEL_AWQ_FORCE_REBUILD` | `awq` |
+| QQQ / `utils/qqq.py` | `GPTQMODEL_QQQ_BUILD_ROOT` | `GPTQMODEL_QQQ_FORCE_REBUILD` | `qqq` |
+| VPTQ / `utils/vptq_cuda.py` | `GPTQMODEL_VPTQ_BUILD_ROOT` | `GPTQMODEL_VPTQ_FORCE_REBUILD` | `vptq` |
+| ExLlama v2 GPTQ / `utils/exllamav2.py` | `GPTQMODEL_EXLLAMAV2_BUILD_ROOT` | `GPTQMODEL_EXLLAMAV2_FORCE_REBUILD` | `exllamav2` |
+| ExLlama v2 AWQ / same source | `GPTQMODEL_EXLLAMAV2_AWQ_BUILD_ROOT` | `GPTQMODEL_EXLLAMAV2_AWQ_FORCE_REBUILD` | `exllamav2_awq` |
+| ExLlama v3 / `exllamav3/ext.py` | `GPTQMODEL_EXLLAMAV3_BUILD_ROOT` | `GPTQMODEL_EXLLAMAV3_FORCE_REBUILD` | `exllamav3` |
+| Marlin FP16 / `utils/marlin.py` | `GPTQMODEL_MARLIN_FP16_BUILD_ROOT` | `GPTQMODEL_MARLIN_FORCE_REBUILD` | `marlin_fp16` |
+| Marlin BF16 / same source | `GPTQMODEL_MARLIN_BF16_BUILD_ROOT` | `GPTQMODEL_MARLIN_FORCE_REBUILD` | `marlin_bf16` |
+| Machete / `utils/machete.py` | `GPTQMODEL_MACHETE_BUILD_ROOT` | `GPTQMODEL_MACHETE_FORCE_REBUILD` | `machete` |
+| Swordfish / `utils/swordfish.py` | `GPTQMODEL_SWORDFISH_BUILD_ROOT` | `GPTQMODEL_SWORDFISH_FORCE_REBUILD` | `swordfish` |
+| ParoQuant rotation / `utils/paroquant.py` | `GPTQMODEL_PAROQUANT_BUILD_ROOT` | `GPTQMODEL_PAROQUANT_FORCE_REBUILD` | `paroquant` |
+| Hadamard / `utils/hadamard.py` | `GPTQMODEL_HADAMARD_BUILD_ROOT` | `GPTQMODEL_HADAMARD_FORCE_REBUILD` | `hadamard` |
+
+### Diagnostics, quantization and process behavior
+
+| Variable | Default / parser | Behavior and consumer |
+| --- | --- | --- |
+| `DEBUG` | False; `env_flag` | Package debug mode and importer support-map diagnostics; `__init__.py`, `utils/importer.py`. Not a promise of a global file log. |
+| `GPTQMODEL_LOG_TIMES` | False; `env_flag` | Opt-in block/region timing messages; does not gate aggregate `QuantizationRegionTimer` recording/flushing. `utils/logger.py`. |
+| `GPTQMODEL_LOG_HESSIAN` | False; `env_flag` | Additional GPTQ Hessian diagnostics; `quantization/gptq.py`. |
+| `GPTQMODEL_LOG_QUANT_STATS` | `"0"`; enabled unless empty, `0`, `false`, or `False` | Extra quantization statistics logging; `looper/loop_processor.py`. This parser is not case-normalized `env_flag`. |
+| `GPTQMODEL_LOG_CALIBRATION_SAMPLES` | `0`; integer, lower-bounded at zero | Preview that many prepared calibration samples; `utils/calibration.py`. Invalid non-integer text can raise. Use with care if calibration contains private text. |
+| `GPTQMODEL_PRINT_MODULE_TREE` | False | Opt-in model-tree dump; accepts `1`, `true`, `yes`, `on`, `y`, `t`; `models/loader.py`. |
+| `GPTQMODEL_DISABLE_GPTQ_CUDA` | False; `env_flag` | Skip the optional GPTQ block CUDA fast path in GPTQ/QQQ when otherwise eligible; not a global CUDA disable. |
+| `GPTQMODEL_DISABLE_BITBLAS` | False; `env_flag` | Skip BitBLAS import/version probing; useful when TVM import is unstable. Set before qlinear modules import. |
+| `GPTQMODEL_MARLIN_USE_FP32` | True; `env_flag` | GPTQ Marlin FP32 reduction setting, captured by the linear instance. |
+| `GPTQMODEL_FP32_ACCUM` | True; `env_flag` | FP32 accumulation selection in AWQ CUDA/Triton and ParoQuant Triton GEMM paths. Turning it off is a numerical change, not just a logging/performance change. |
+| `GPTQMODEL_POOL_PREWARM` | True; `env_flag` | Best-effort prewarm of the device worker pool during model entry-point setup. |
+| `GPTQMODEL_LINEAR_PREWARM` | True; `env_flag` | Best-effort background linear-library prewarm; `utils/linalg_warmup.py`. |
+| `GPTQMODEL_QUANTIZE_PREWARM` | True; `env_flag` | Best-effort quantization-library prewarm; same source. Unsupported devices/dtypes and failures are skipped/debug-logged. |
+| `GPTQMODEL_CPU_WORKERS` | Auto; integer override clamped to at least one | CPU device-pool workers. Default is `min(8, max(2, cpu_count // 16))` without the GIL and `min(12, max(1, (cpu_count + 1) // 2))` with it; unavailable CPU count is treated as one. Invalid overrides fall back. |
+| `GPTQMODEL_MAX_PACKERS` | GIL: `1`; free-threaded: `min(8, max(2, cpu.count * cpu.cores))` | Parallel module packing; integer override at least one; invalid values fall back; `utils/model.py`. |
+| `GPTQMODEL_RESUME` | Unset | Exact value `"1"` raises: legacy resume is retired. Use `CheckpointConfig`, not marker/offload files. |
+| `GPTQMODEL_USE_MODELSCOPE` | False; `env_flag` | Enable ModelScope repository resolution; missing ModelScope produces an installation error. See `utils/modelscope.py`. |
+| `GPTQMODEL_DISABLE_GIL_WARNING` | Unset | Exact `"1"` suppresses GIL diagnostic messages; does not change the interpreter's GIL. |
+| `PYTHON_GIL` | Interpreter-owned | `0` requests disabled GIL on a supporting free-threaded Python build. Not a switch that makes ordinary Python free-threaded. |
+| `GPTQMODEL_ROCM_QUANT_BLAS` | `"rocblas"` | Scoped quantization BLAS override when ROCm is using hipBLASLt; maps `rocblas` to Torch's `hipblas` name and restores the previous backend afterward. Empty/`0`/`off`/`default`/`hipblaslt`/`cublaslt` opt out. Unsupported platforms/API failures are skipped. rocBLAS is the default on CDNA and RDNA4 alike; `hipblaslt` remains an explicit experiment on RDNA4 (its Tensile libraries exist but are untuned). |
+| `GPTQMODEL_IMAGE_FETCH_MAX_BYTES` | `33554432` (32 MiB) | Download cap for `load_image_from_url()` remote calibration images, enforced on `Content-Length` and while streaming; non-integer text warns and uses the default, resolved value must be positive. |
+| `GPTQMODEL_IMAGE_FETCH_MAX_PIXELS` | `67108864` (64 Mpx) | Decode cap checked from declared dimensions before `Image.load()` allocates; same env parsing as the byte cap. Fetch failures raise `ImageFetchError` with the URL and reason. |
+| `GPTQMODEL_NPU_CHOLESKY_BLOCK_SIZE` | `64`; direct integer conversion | NPU Cholesky block size; `quantization/npu_linalg.py`. |
+| `AWQ_BATCH_SIZE` | `1` in the utility's fallback | Set from AWQ/ParoQuant quantization `batch_size` and read for post-init sizing. Prefer the public `batch_size` argument to manual environment changes. |
+| `BITBLAS_ENABLE_TUNING` | Unset: enabled for non-repack, disabled for GPTQ repack | If set, values other than trimmed case-insensitive `0`, `false`, `no`, `off` enable tuning; `utils/bitblas.py`. |
+| `TVM_TARGET` | Set by BitBLAS initialization | Receives the normalized detected CUDA target. A user value is not a supported replacement for GPT-QModel's target-selection checks. |
+| `GPTQMODEL_AWQ_TRITON_SCHEDULE` | `"auto"`, lowercased | AWQ Triton scheduler mode: `auto` or `legacy`; other values raise in the scheduling entry point. `quantization/awq/modules/triton/scheduler.py`. |
+
+### ParoQuant flags
+
+These are implementation diagnostics/tuning controls, not substitutes for [ParoQuant](ParoQuant) configuration. The `env_flag` rules apply except where indicated.
+
+| Variable | Default | Behavior / source |
+| --- | --- | --- |
+| `GPTQMODEL_PAROQUANT_ROTATE_AUTOTUNE` | True | Fused rotation launch tuning. Uses a permissive parser: only `0`, `false`, `no`, `off` are false after trimming/lowercasing; even an empty value enables it. `utils/paroquant.py`. |
+| `GPTQMODEL_PAROQUANT_AUTOTUNE_CACHE` | True | Persistent rotation autotune cache; hardware/driver/Torch-specific identity. |
+| `GPTQMODEL_PAROQUANT_ROTATE_CTA_M` | Unset; `4`, `8`, `16` | Explicit fused-rotation launch override. Invalid/non-integer values are ignored. |
+| `GPTQMODEL_PAROQUANT_ROTATE_ROW_PAD` | Unset; `0`, `2` | Explicit row-padding launch override. Invalid values are ignored; either valid launch override takes precedence over autotuning. |
+| `GPTQMODEL_PAROQUANT_CACHE_RUNTIME_DTYPE` | False | Allow typed runtime metadata caching in the qlinear path. |
+| `GPTQMODEL_PAROQUANT_AUTO_CACHE_BF16_RUNTIME_DTYPE` | True | Automatically cache runtime metadata for BF16. |
+| `GPTQMODEL_PAROQUANT_CACHE_ROTATION_DTYPE` | False | Allow typed rotation metadata caching. |
+| `GPTQMODEL_PAROQUANT_AUTO_CACHE_BF16_ROTATION_DTYPE` | True | Automatically cache BF16 rotation metadata. |
+| `GPTQMODEL_PAROQUANT_CPU_AVX512` | True | Permit the eligible CPU AVX512 packed INT4 path; actual CPU/kernel checks still apply. |
+| `GPTQMODEL_PAROQUANT_AFFINE_STE_TRITON` | True | Enable eligible Triton affine straight-through-estimator forward path. |
+| `GPTQMODEL_PAROQUANT_AFFINE_STE_TRITON_BACKWARD` | False | Enable its optional Triton backward path. |
+| `GPTQMODEL_PAROQUANT_SYM_STE_TRITON` | True | Enable eligible Triton symmetric STE path. |
+| `GPTQMODEL_PAROQUANT_OPT_FUSED_ROTATION` | True | Permit fused optimizer rotation when other eligibility checks pass. |
+| `GPTQMODEL_PAROQUANT_OPT_LARGE_TRAIN_QUANT_COMPILE` | True | Permit compilation of the eligible large training quantization path. |
+| `GPTQMODEL_PAROQUANT_OPT_STAGE_CUDAGRAPH` | True | Permit eligible stage CUDA-graph execution. |
+| `GPTQMODEL_PAROQUANT_TRITON_AUTOTUNE` | `"1"`; only exact `"0"` disables | Triton qlinear autotune; not `env_flag`. |
+| `GPTQMODEL_PAROQUANT_TRITON_AUTOTUNE_WARMUP` | `2`, clamped `>=0` | Triton tune warmup count. |
+| `GPTQMODEL_PAROQUANT_TRITON_AUTOTUNE_ITERS` | `4`, clamped `>=1` | Timed tune iterations. |
+| `GPTQMODEL_PAROQUANT_TRITON_AUTOTUNE_MARGIN` | `0.05`, clamped `>=0` | Relative tuning selection margin. |
+| `GPTQMODEL_PAROQUANT_TRITON_DECODE_MAX_ROWS` | `8`, clamped `>=1` | Decode-path row bound. |
+
+The final four numeric controls use direct `int`/`float` conversion during module initialization; invalid text can prevent import. Runtime metadata caches do not authorize persistent dense or expanded weight caches. `AGENTS.md` requires quantized persistent weight storage for every backend and fallback.
+
+### CPU, Torch and GGUF diagnostics
+
+| Variable | Default / parsing | Behavior |
+| --- | --- | --- |
+| `GPTQMODEL_CPU_BF16X3` | True; `env_flag` | Allow eligible oneDNN BF16x3 FP32 matmul; requires the checked CPU ISA and API; `utils/cpu_features.py`. |
+| `GPTQMODEL_EXL3_CPU_BF16X3` | True; `env_flag` | EXL3-specific BF16x3 eligibility; `nn_modules/exllamav3_torch.py`. |
+| `GPTQMODEL_BITSANDBYTES_CPU_PACKED` | False; `env_flag` | Opt-in CPU packed BitsAndBytes implementation eligibility. |
+| `GPTQMODEL_BNB_TRITON` | False; `env_flag` | Force the fused four-bit Triton path for A/B use on a registered family (Ada/RDNA4), still requiring at least 16 flattened rows and FP16/BF16 compute. RDNA4 is enabled by default on ROCm; setting `0` does not disable that default. See [BitsAndBytes](BitsAndBytes). |
+| `GPTQMODEL_BITSANDBYTES_CPU_INT8_DENSE` | True; `env_flag` | Named CPU INT8 fallback eligibility in `qlinear/bitsandbytes.py`; this name is an implementation switch, not an exception to the quantized-storage rule. |
+| `GPTQMODEL_FLOATX_CPU_THREADS` | Usually `8`; `32` for eligible large calls with at least `64*1024*1024` elements | Thread count capped to `1..min(32, os.cpu_count() or 1)`; invalid text uses auto default; `quantization/dtype.py`. |
+| `GPTQMODEL_FLOATX_CPU_FORCE_NATIVE_FP8` | Off; accepts `1`, `true`, `yes`, `on` | Force the native CPU FP8 conversion candidate before normal size-based eligibility; not `env_flag`. |
+| `GPTQ_TORCH_STREAMING` | `0`; `bool(int(...))` | Torch qlinear streaming mode. |
+| `GPTQ_TORCH_STREAM_TILE` | `512`; integer | Output-column streaming tile size. |
+| `GPTQ_TORCH_TRITON_DEQUANT` | Auto | If unset, follows Triton availability; explicit `0`, `false`, `False` disable, other values permit it only if Triton dequant is available. |
+| `GPTQ_TORCH_ROCM_GEMV`, `GPTQ_TORCH_ROCM_GEMM` | `1`; `bool(int(...))` | Permit eligible ROCm **and Ada (SM 8.9)** Torch-backend fused GEMV/GEMM paths. Ada small-M GEMM additionally needs 2–16 rows, K/N <= 2048, FP16/BF16, and the common packed/alignment checks; RDNA4 keeps its FP16-only GEMM gate. Both depend on Triton dequant eligibility. |
+| `GPTQ_TORCH_CACHE_WEIGHTS`, `GPTQ_TORCH_LOOKAHEAD` | `0`; `bool(int(...))` | Retired compatibility switches in `qlinear/torch.py`. A nonzero value calls a shim that emits `FutureWarning` and leaves caching/lookahead disabled. They do not enable dense weight reuse or speculative dense prefetch in this revision. |
+| `GPTQMODEL_GGUF_CPP_THREADS` | Torch thread count | GGML CPU thread override, clamped to at least one; invalid text falls back. |
+| `GPTQMODEL_GGUF_CPP_NATIVE_MATMUL` | Auto benchmarks GGML versus Torch per shape/dtype/qtype | Explicit values other than `0`, `false`, `off` enable native candidate; unsupported qtypes remain excluded. Failures fall back to Torch. |
+| `GPTQMODEL_GGUF_FUSED_CUDA_MAX_ROWS` | `32`, `>=0` | CUDA fused-path row threshold. |
+| `GPTQMODEL_GGUF_FUSED_CUDA_MIN_MATRIX_ELEMENTS` | `8388608`, `>=0` | CUDA fused-path matrix-size threshold. |
+| `GPTQMODEL_GGUF_FUSED_CPU_MAX_ROWS` | `64`, `>=0` | CPU fused-path row threshold. |
+| `GPTQMODEL_GGUF_FUSED_CPU_MIN_MATRIX_ELEMENTS` | `0`, `>=0` | CPU fused-path matrix-size threshold. |
+| `GPTQMODEL_GGUF_FUSED_CHUNK_BLOCKS` | `0`, `>=0` | Zero selects byte-budgeted fused chunks; positive values override the block count. |
+| `GPTQMODEL_GGUF_FUSED_CHUNK_BYTES` | `33554432` (32 MiB), `>=1` | FP32 reconstructed-weight chunk budget when block override is zero; at least one complete block, not a total-memory cap. |
+| `GPTQMODEL_GGUF_FUSED_AUTOTUNE_WARMUP` | `1`, `>=0` | Fused-path tuning warmups. |
+| `GPTQMODEL_GGUF_FUSED_AUTOTUNE_ITERS` | `2`, `>=1` | Tuning iterations. |
+| `GPTQMODEL_GGUF_FUSED_AUTOTUNE_MARGIN` | `0.05`, `>=0` | Tuning margin. |
+| `GPTQMODEL_INTERNAL_GGUF_QUANTIZED_LOADER` | True; false-list includes empty/`0`/`false`/`off`/`no` | Internal quantized GGUF loader; `utils/internal_gguf.py`. |
+| `GPTQMODEL_INTERNAL_GGUF_TORCH_LOADER` | Unset: enabled when dequant-device override is nonempty | Internal Torch GGUF loader selection; explicit false-list empty/`0`/`false`/`off`/`no` disables; `utils/hf.py`. |
+| `GPTQMODEL_INTERNAL_GGUF_DEQUANT_DEVICE` | Unset | Internal GGUF dequant device; accepts available CUDA ordinals or CPU; invalid/unsupported devices return no override. |
+| `GPTQMODEL_INTERNAL_GGUF_DEQUANT_MAX_BYTES` | `268435456` bytes (256 MiB) | Chunked Torch GGUF dequant staging budget; invalid integer text falls back. This is an internal loader control, not a general quantization VRAM cap. |
+
+Integer-based Torch flags accept numeric strings, not `true`/`false`. GGUF fused numeric controls use direct conversions; avoid invalid text. For user-facing GGUF loading and format requirements, use [GGUF](GGUF), not internal loader switches as a public configuration API.
+
+### Visibility, allocator and logging environment
+
+| Variable | Role |
+| --- | --- |
+| `CUDA_VISIBLE_DEVICES` | CUDA visibility/logical indexing. Set before Python/Torch initialization; `optimize/_common.py` also writes and verifies it for its CLI. |
+| `ROCR_VISIBLE_DEVICES` | ROCm visibility variable considered by optimizer GPU setup. `models/auto.py` deletes it when both it and `CUDA_VISIBLE_DEVICES` are present, preferring the CUDA visibility setting to avoid the ROCm conflict. |
+| `CUDA_DEVICE_ORDER` | `models/auto.py` sets `PCI_BUS_ID` if the current value is missing or empty, preserving a nonempty explicit value. CI also selects PCI bus ordering. |
+| `PYTORCH_ALLOC_CONF`, `PYTORCH_CUDA_ALLOC_CONF` | Defaults are installed before submodule imports only when no recognized caller setting is nonempty. NVIDIA: `expandable_segments:True,max_split_size_mb:256,garbage_collection_threshold:0.7`; ROCm: `max_split_size_mb:256,garbage_collection_threshold:0.7` (no expandable segments). On ROCm, `PYTORCH_HIP_ALLOC_CONF` also prevents default installation. Already-initialized native allocation gets a best-effort update; non-native backends remain unchanged. The opt-in `backend:cudaMallocAsync` wide-Hessian remedy is for affected NVIDIA runs, not a ROCm P2P fix. See [allocator defaults and caveats](Memory-Offload-and-Multi-GPU#cuda-allocator-defaults-and-wide-layer-ooms). |
+| `ROCBLAS_USE_HIPBLASLT` | On HIP builds, defaults to `0` before first BLAS use to avoid observed cross-process kernel-selection drift. Any caller value (even empty) wins. Set before Python starts; importing after a BLAS call is too late to change its initialized choice. |
+| `LOGBAR_ANIMATION` | LogBar's animation control; CI sets `0`. It is not the logger's sole pytest-capture detection mechanism. |
+| `PYTEST_CURRENT_TEST` | Pytest-owned signal used with non-TTY stdout to suppress live redraw during test capture. |
+| `GPU_ALLOCATOR_URL` | CI/optimization GPU-allocation service setting, not a qlinear backend or local device-selection API. |
 
 ## Reporting a useful bug
 

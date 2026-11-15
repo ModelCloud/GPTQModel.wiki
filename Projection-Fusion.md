@@ -1,23 +1,23 @@
-# Post-quantization Projection Fusion
+# ⚡ Projection fusion: fewer sibling linear calls
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
-- [Enable, inspect, and disable](#enable-inspect-and-disable)
-- [What the plan reports](#what-the-plan-reports)
-- [Overrides and selection](#overrides-and-selection)
-- [Model qualification](#model-qualification)
-- [Native backends and limits](#native-backends-and-limits)
-- [Storage, fallback, and saving](#storage-fallback-and-saving)
-- [Extending a definition](#extending-a-definition)
-- [Source files](#source-files)
-- [See also](#see-also)
+- [🧭 Choose the optimization, not a new format](#-choose-the-optimization-not-a-new-format)
+- [🚀 Use it: enable, verify, and control](#-use-it-enable-verify-and-control)
+- [🧠 Go deeper: mechanism and reference](#-go-deeper-mechanism-and-reference)
 
 </details>
 <!-- navigation:end -->
+
+<a id="post-quantization-projection-fusion"></a>
+
+Projection fusion is an opt-in inference optimization: run compatible Q/K/V or gate/up projections together while keeping the quantized checkpoint and the parent's attention/MLP math intact.
+
+**For:** users who already have a working quantized model and want to test an execution optimization—not choose a new quantization method or dtype.
 
 GPT-QModel can combine compatible Q/K/V or gate/up projections into one wider
 quantized linear operation for inference. Fusion is **disabled by default** and
@@ -25,28 +25,61 @@ requires an explicitly qualified model definition. It does not change the
 quantization method, checkpoint keys, or selected backend.
 
 This page describes source revision
-[`7e63a4184`](https://github.com/ModelCloud/GPTQModel/tree/7e63a41843a41b10ded2414ed579f697381402c7),
+[`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1),
 with projection fusion originally introduced in [PR #3567](https://github.com/ModelCloud/GPTQModel/pull/3567).
 Use an installation containing the documented fixes; the release number alone
 does not establish that these APIs and behaviors are available.
 
-## Enable, inspect, and disable
+## 🧭 Choose the optimization, not a new format
 
-Start from a quantized model returned by the GPT-QModel wrapper:
+| Choose fusion when… | Consider another path when… |
+| --- | --- |
+| A qualified definition declares compatible sibling projections for your already-selected native backend. | You only need basic model support: [Supported Models](Supported-Models) is not the fusion qualification matrix. |
+| You can measure an inference workload in eval mode with stable packed weights. | You need training, compiled fused execution, projection hooks, or adapters: those paths are excluded or fall back. |
+| You want to reduce separate linear launches and can verify actual fused calls. | You need a guaranteed speedup: eligibility is not a latency result. |
+| You want the same checkpoint keys and quantized storage. | You need a different compression method or runtime: start with [Choosing a Method and Dtype](Choosing-a-Method-and-Dtype). |
+
+**Prerequisites for the first example:** a locally loadable, qualified quantized model; compatible dtype/device and native layout; no adapter, online projection rotation, projection hooks, or parent offload hook. The code below assumes a single-device causal-LM checkpoint with its tokenizer. Multi-device deployments must place inputs for their actual entry module.
+
+**Read in three passes:** [enable and verify](#enable-inspect-and-disable) → [inspect decisions and overrides](#what-the-plan-reports) → [qualification, storage, and extension reference](#model-qualification).
+
+> Fusion leaves AUTO's native kernel choice intact. A rejected backend is not silently replaced by Torch just to make fusion appear supported. Keep NVIDIA CUDA and AMD ROCm architecture requirements separate.
+
+
+## 🚀 Use it: enable, verify, and control
+
+### Enable, inspect, and disable
+
+Start from a quantized model returned by the GPT-QModel wrapper. This is an API/numerical smoke check, not a latency benchmark or an accuracy recipe:
 
 ```python
-from gptqmodel import GPTQModel
-from gptqmodel.utils.backend import BACKEND
+import torch
+from gptqmodel import BACKEND, GPTQModel
 
-model = GPTQModel.load("/path/to/quantized-llama", backend=BACKEND.AUTO)
+model = GPTQModel.load("path/to/quantized-llama", backend=BACKEND.AUTO)
 model.eval()
+inputs = model.tokenizer(
+    "Explain why the sky appears blue.", return_tensors="pt"
+).to(model.model.device)
+
+# Baseline first, then enable and run the same workload.
+with torch.inference_mode():
+    baseline = model.model(**inputs).logits.float()
+
 plan = model.fuse()
 plan.print()
-text = plan.render()
+
+with torch.inference_mode():
+    fused = model.model(**inputs).logits.float()
+
+print("maximum absolute logit drift:", (fused - baseline).abs().max().item())
+print("actual fused calls:", plan.to_dict()["fused_calls"])
 decisions = plan.to_dict()
 
 model.fuse(False)
 ```
+
+**Success means:** the plan contains eligible groups **and** `fused_calls` grows after the forward. Inspect the measured logit drift using tolerances appropriate to your dtype/backend; do not assume bitwise identity. Evaluate held-out quality separately. A plan with zero eligible groups or zero calls is not evidence of an optimization.
 
 `model.fuse()` applies fusion and returns a `FusionPlanner`, not the model.
 Each enabled call rebuilds the plan; retain its return value for inspection
@@ -76,6 +109,7 @@ model = GPTQModel.load(
     quantize_config=QuantizeConfig(bits=4, group_size=128, sym=True, desc_act=False),
 )
 # calibration_dataset is a representative dataset prepared by the caller.
+# A few short strings would be an API demo only, not an accuracy recipe.
 logs = model.quantize(calibration_dataset, fuse=True)
 plan = model.fuse()
 plan.print()
@@ -87,7 +121,7 @@ rather than silently enabling nothing; quantization validates the requested
 definition before calibration. Disabling remains valid for unqualified models.
 A qualified model can still return a plan with no eligible groups.
 
-## What the plan reports
+### What the plan reports
 
 `plan.print(file=...)` writes the terminal summary; `plan.render()` returns
 the same text. `plan.to_dict()` includes:
@@ -103,7 +137,7 @@ subsequent forward uses it. Runtime input, training, hooks, and compiler state
 can cause separate execution. Excluded MoE parents are not enumerated as
 fusion candidates in the first place.
 
-## Overrides and selection
+### Overrides and selection
 
 Built-in role profiles are `qkv` (`q`, `k`, `v`) and `gate_up` (`gate`, `up`).
 Paths resolve from the compiled [module plan](Module-Plan-Guide), not a name
@@ -135,15 +169,48 @@ instance-overridden forwards, and unavailable source fail closed. The parent
 retains its native RoPE, cache updates, attention dispatch, activation,
 multiplication, and output projection. A preamble runs once even on fallback.
 
-## Model qualification
+## 🧠 Go deeper: mechanism and reference
+
+### 🔎 What is being combined?
+
+For the Q/K/V example, let `X ∈ R[T, d_in]` be the shared input and `W_q`, `W_k`, `W_v` have output widths `d_q`, `d_k`, `d_v`. Conceptually,
+
+```math
+W_{\mathrm{cat}}=
+\begin{bmatrix}W_q\\W_k\\W_v\end{bmatrix},\qquad
+Y_{\mathrm{cat}}=XW_{\mathrm{cat}}^T+b_{\mathrm{cat}}.
+```
+
+Splitting its last dimension at widths `d_q`, `d_k`, and `d_v` gives the three projection outputs. The widths need not be mathematically equal; each native backend still imposes its own tile/shape limits.
+
+This is a **shape explanation, not a dense implementation**: the executor combines compatible packed quantized operands, not a persistent dequantized `W_cat`. Q/K/V still flow through the native parent's RoPE, KV-cache, and attention code. Gate/up follows the same concatenation/splitting idea; the activation, product, and down projection remain in their native order.
+
+Fusion is not quantization-aware training or a new reconstruction objective. Its numerical checks compare combined execution against separate native calls, and its performance must be measured for the actual workload.
+
+### 🛠️ Troubleshooting and measurement
+
+| What you observe | What to check next |
+| --- | --- |
+| `Fusion requires a post-quantized model` | Quantize first, or reload a quantized checkpoint. |
+| Opt-in rejects the model definition | Consult the exact [model qualification](#model-qualification), not just ordinary model support. A model name or matching shapes cannot substitute for a declaration. |
+| `effective quantization configurations differ or exclude a projection` | Check per-module `dynamic` overrides for every sibling, including exclusions, not only global settings. |
+| `native forward cannot be safely rewritten from declared projection calls` | The live parent/source shape is unsupported; do not bypass the fail-closed inspection. |
+| Eligible groups, but `fused_calls` does not grow | Keep the **same plan** before/after inference. Check eval/inference mode, input dtype/device, hooks, compile capture, and runtime operands. Repeated `fuse()` calls rebuild the counters. |
+| Calls grow, but latency does not improve | Compare warmed-up runs with the same prompts, batch, dtype, and prefill/decode lengths. Separate launch overhead from end-to-end generation work. |
+| Saved checkpoint does not auto-enable fusion | Expected: opt in again on load. Fusion is runtime state, not a new storage format. |
+
+Start with a numerical baseline, then benchmark only after actual fused use is confirmed. Keep results scoped to the measured model/backend/device. The published CPU, NVIDIA CUDA, and AMD ROCm reports below are evidence for those environments, not tests performed by this wiki edit.
+
+
+### Model qualification
 
 The checked-in inventory covers **205 registered model types**, of which
 **102 have qualified profiles**. The remaining 103 record explicit gaps.
 These are tiny native-model topology and projection checks, not full-model
 quality/performance results for every type.
 The exact, version-pinned
-[model matrix](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/fusion-model-coverage.md)
-and [fixture](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/tests/module_tree/fixtures/fusable_models.json)
+[model matrix](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/fusion-model-coverage.md)
+and [fixture](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/tests/module_tree/fixtures/fusable_models.json)
 list profiles and explicit qualification gaps.
 
 `granite_swa` and `granitemoe_swa` are registered for ordinary quantization but explicitly set `fusable=None`. The current fusion executor does not model their per-layer full/sliding-window attention dispatch and post-attention sink scaling; inheritance from a Llama-like definition does not qualify them for fusion.
@@ -162,7 +229,7 @@ list profiles and explicit qualification gaps.
 Ordinary [model support](Supported-Models) does not imply fusion support.
 Multimodal profiles cover only the declared decoder text stack.
 
-## Native backends and limits
+### Native backends and limits
 
 Backend selection happens **before** fusion. AUTO keeps the selected native
 class; the planner does not switch an unsupported backend to a portable one
@@ -180,12 +247,12 @@ shape requirements still apply.
 | GPTQ W4AFP8 | Ordinary tensor inputs only; encoded W4A activation streams are rejected. |
 
 The repository's
-[device report](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/fusion-device-validation.md)
+[device report](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/fusion-device-validation.md)
 records validation on Zen 5 CPU, RTX 4090 NVIDIA CUDA, and R9700 AMD ROCm.
 Its observed AUTO choices are CPU ATen/AVX512, NVIDIA Marlin, and eligible AMD
 Torch/Triton paths; these are measured environments, not a universal priority
 override. Refer to the
-[complete kernel inventory](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/fusion-kernel-inventory.md)
+[complete kernel inventory](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/fusion-kernel-inventory.md)
 for exact classes, tested dtypes, and architecture/dependency exclusions.
 
 Standalone GGUF, EXL3, FP8/FP4, BitsAndBytes, ParoQuant, QQQ, VPTQ, MLX,
@@ -193,7 +260,7 @@ BitBLAS, Machete, Swordfish, and W4A-NVFP4 inference support does not grant
 projection-fusion eligibility in this revision. Adapters, online projection
 rotation, projection hooks, and parent offload hooks are also excluded.
 
-## Storage, fallback, and saving
+### Storage, fallback, and saving
 
 Original projection modules remain checkpoint owners. Their packed tensors
 become disjoint views into one combined packed allocation. CPU INT4 sources
@@ -229,7 +296,7 @@ independent source operands before releasing combined storage. Raw checkpoint
 loads detach fused views before copying. GPTQ runtime `state_dict()` layout
 metadata and AWQ runtime shapes distinguish finalized words from checkpoints;
 after AWQ finalization, raw checkpoint `qweight` and `qzeros` must be loaded
-together. See the [ExLlamaV2 descriptor lifecycle](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/exllamav2-descriptor-lifecycle.md).
+together. See the [ExLlamaV2 descriptor lifecycle](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/exllamav2-descriptor-lifecycle.md).
 
 Use inference/evaluation mode with compatible input device/dtype. Training,
 gradient-requiring inputs, `torch.compile` capture, incompatible runtime
@@ -247,10 +314,10 @@ Do not assume an earlier eligible decision still proves runtime use; inspect
 
 Performance depends on method, kernel, dtype, device, and workload. Use the
 repository's pinned
-[Llama 3.2 1B latency and accuracy tables](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/fusion-planner.md#measured-llama-32-1b-results)
+[Llama 3.2 1B latency and accuracy tables](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/fusion-planner.md#measured-llama-32-1b-results)
 rather than extrapolating a speedup to every qualified architecture.
 
-## Extending a definition
+### Extending a definition
 
 `BaseQModel.fusable` defaults to `None`. `FusableConfig`, `FusableProfile`, and
 `LlamaFusableConfig` are public `gptqmodel` exports. Composition is immutable
@@ -273,20 +340,20 @@ Identical contributions deduplicate. Inherited profile conflicts require
 Incomplete or conflicting contracts cannot execute. Adding a profile is not
 evidence that the model or a new packed backend is numerically qualified.
 See the pinned
-[composition reference](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/docs/fusion-planner.md#merge-extend-and-override)
+[composition reference](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/fusion-planner.md#merge-extend-and-override)
 and the required real-model qualification tests in the
-[model-plan skill](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/.agents/skills/gptqmodel-model-plan-tests/SKILL.md).
+[model-plan skill](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/.agents/skills/gptqmodel-model-plan-tests/SKILL.md).
 
-## Source files
+### Source files
 
-- [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/models/base.py) — `fuse()` and quantization finalization.
-- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/models/auto.py) and [`loader.py`](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/models/loader.py) — loader opt-in and defaults.
-- [`gptqmodel/models/fusable.py`](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/models/fusable.py) — definition contracts, composition, and scoped policy.
-- [`gptqmodel/models/fusion.py`](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/models/fusion.py) — decisions, native-forward compilation, packed ownership, and fallback.
-- [`gptqmodel/models/fusion_kernels.py`](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/models/fusion_kernels.py) — exact native layout contracts.
-- [`gptqmodel/nn_modules/qlinear/_fused_train_state.py`](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/nn_modules/qlinear/_fused_train_state.py) and [`gptqmodel/utils/model.py`](https://github.com/ModelCloud/GPTQModel/blob/7e63a41843a41b10ded2414ed579f697381402c7/gptqmodel/utils/model.py) — packed checkpoint snapshots and export restoration.
+- [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/base.py) — `fuse()` and quantization finalization.
+- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/auto.py) and [`loader.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/loader.py) — loader opt-in and defaults.
+- [`gptqmodel/models/fusable.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/fusable.py) — definition contracts, composition, and scoped policy.
+- [`gptqmodel/models/fusion.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/fusion.py) — decisions, native-forward compilation, packed ownership, and fallback.
+- [`gptqmodel/models/fusion_kernels.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/fusion_kernels.py) — exact native layout contracts.
+- [`gptqmodel/nn_modules/qlinear/_fused_train_state.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/_fused_train_state.py) and [`gptqmodel/utils/model.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/model.py) — packed checkpoint snapshots and export restoration.
 
-## See also
+### See also
 
 - [Loading and Inference](Loading-and-Inference)
 - [Quantization Lifecycle](Quantization-Lifecycle)

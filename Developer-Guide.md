@@ -1,11 +1,12 @@
-# Developer Guide
+# 🛠️ Developer Guide
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
+- [🧭 Pick a contributor path](#-pick-a-contributor-path)
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Concepts and ownership boundaries](#concepts-and-ownership-boundaries)
@@ -26,6 +27,23 @@
 
 </details>
 <!-- navigation:end -->
+
+<a id="developer-guide"></a>
+
+Extend GPT-QModel without guessing where a change belongs. This guide is for contributors adding a model, method, or backend, and for maintainers tracing a bug to its owning subsystem.
+
+## 🧭 Pick a contributor path
+
+| Choose and understand | Practical work | Theory / advanced reference |
+| --- | --- | --- |
+| [Ownership boundaries](#concepts-and-ownership-boundaries) | [Development environment](#set-up-a-development-environment) | [Repository layout](#repository-layout) |
+| A new quantization recipe | [Add a method](#add-a-quantization-method) | [Looper Processors](Looper-Processors) · [Quantization Lifecycle](Quantization-Lifecycle) |
+| A new packed execution path | [Add a backend](#add-an-inference-backend) | [Kernel contracts](Kernel-Backends-Reference) · [Packing](Packing-Formats-and-Compatibility) |
+| A new architecture | [Add a definition](#add-a-model-definition) | [Module plans and tests](Module-Plan-Guide) |
+
+**Before editing:** read the [public AGENTS.md at the target revision](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/AGENTS.md) and the skills relevant to your subsystem. This page retains detailed historical references; the pinned source and its current rules govern implementation. Keep NVIDIA CUDA and AMD ROCm contracts explicit; declarations and mocked dispatch do not qualify numerical behavior on actual hardware.
+
+**Next:** choose one focused path above, preserve its invariants, and use [Running tests](#running-tests) plus the [review checklist](#pitfalls-and-review-checklist). End users can skip this page and start at [Quickstart](Installation-and-Quickstart).
 
 ## Overview
 

@@ -1,52 +1,54 @@
-**[Home](Home)**
+**[🏠 GPT-QModel docs](Home)**
 
-**Getting started**
+**🧭 1 · Choose and understand**
 - [What is Quantization?](What-Is-Quantization)
+- [Choose a Method and Dtype](Choosing-a-Method-and-Dtype)
+- [Dtypes and Formats](Dtypes-and-Formats)
+- [Supported Models](Supported-Models)
+
+**🚀 2 · Use it**
 - [Installation and Quickstart](Installation-and-Quickstart)
+- [Loading and Inference](Loading-and-Inference)
+- [Evaluation](Evaluation)
+- [Serving](Serving)
+- [Troubleshooting and FAQ](Troubleshooting-and-FAQ)
+- [Memory, Offload, Multi-GPU](Memory-Offload-and-Multi-GPU)
+- [MLX / Apple Silicon](MLX-Apple-Silicon)
+- [Tenstorrent / Block Floats](Tenstorrent)
+- [Hugging Face Integration](HuggingFace-Integration)
+- [Multimodal and MoE Models](Multimodal-and-MoE-Models)
+
+**🎛️ Methods and representations**
+
+*Each guide: choose → examples → math / advanced*
+- [GPTQ / GPTAQ / RTN](GPTQ)
+- [AWQ](AWQ)
+- [QQQ](QQQ)
+- [MACaQ / MXFP4](MACaQ)
+- [EXL3](EXL3)
+- [VPTQ](VPTQ)
+- [ParoQuant](ParoQuant)
+- [FP8 and NVFP4](FP8-and-NVFP4)
+- [NF12: lossless BF16 storage](NF12)
+- [GGUF families](GGUF)
+- [BitsAndBytes: NF4 / FP4 / INT8](BitsAndBytes)
+
+**🧰 Refinement and execution**
+- [GSQ refinement / allocation](GSQ)
+- [EoRA adapters](EoRA)
+- [Rotation, Smoothing, Norm Tuning](Rotation-Smoothing-and-Norm-Tuning)
+- [Projection Fusion](Projection-Fusion)
+
+**🧠 3 · Theory and advanced reference**
 - [Quantization Lifecycle](Quantization-Lifecycle)
 - [QuantizeConfig Reference](QuantizeConfig-Reference)
 - [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
-
-**Quantization methods**
-- [MACaQ (MXFP4 W4A4)](MACaQ)
-- [GPTQ, GPTAQ, RTN](GPTQ)
-- [AWQ](AWQ)
-- [QQQ](QQQ)
-- [VPTQ](VPTQ)
-- [ParoQuant](ParoQuant)
-- [EXL3](EXL3)
-- [FP8 and NVFP4](FP8-and-NVFP4)
-- [NF12](NF12)
-- [Tenstorrent / Block Float](Tenstorrent)
-- [GGUF](GGUF)
-- [BitsAndBytes](BitsAndBytes)
-- [GSQ](GSQ)
-
-**Complementary configs**
-- [Rotations, Smoothing, Norm Tuning](Rotation-Smoothing-and-Norm-Tuning)
-- [EoRA adapter](EoRA)
-- [MSEConfig (`mse=`)](QuantizeConfig-Reference#mseconfig)
-- [SmootherConfig / Smooth*](QuantizeConfig-Reference#every-smooth-method)
-
-**Using a model**
-- [Loading and Inference](Loading-and-Inference)
-- [Projection Fusion](Projection-Fusion)
 - [Inference Backends](Inference-Backends)
 - [Kernel Backends Reference](Kernel-Backends-Reference)
-- [Serving](Serving)
-- [Evaluation](Evaluation)
-- [Troubleshooting and FAQ](Troubleshooting-and-FAQ)
-
-**Platforms**
-- [Memory, Offload, Multi-GPU](Memory-Offload-and-Multi-GPU)
-- [MLX (Apple Silicon)](MLX-Apple-Silicon)
-- [Hugging Face Integration](HuggingFace-Integration)
-- [Supported Models](Supported-Models)
-- [Multimodal and MoE Models](Multimodal-and-MoE-Models)
-
-**Internals**
 - [Looper Processors](Looper-Processors)
 - [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree)
-- [Module Plans: API, Tags, and New Models](Module-Plan-Guide)
+- [Module Plans, Tags, New Models](Module-Plan-Guide)
 - [DeepSeek V4.1 Flash Inventory](DeepSeek-V4.1-Flash-Module-Inventory)
 - [Developer Guide](Developer-Guide)
+
+[Version scope](Home#documentation-scope) · [Public repository](https://github.com/ModelCloud/GPTQModel)

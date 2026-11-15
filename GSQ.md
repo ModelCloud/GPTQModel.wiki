@@ -1,83 +1,85 @@
-# GSQ (Gumbel-Softmax refinement and staged training)
+# 🎲 GSQ: refine quantized weights, keep the format
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
-- [Concepts](#concepts)
-- [Local scalar refinement](#local-scalar-refinement)
-- [Per-method adapter constraints](#per-method-adapter-constraints)
-- [Staged Llama block training](#staged-llama-block-training)
-- [Non-uniform bit allocation (RCO)](#non-uniform-bit-allocation-rco)
-- [Format-aware allocation for AWQ, EXL3, and GGUF](#format-aware-allocation-for-awq-exl3-and-gguf)
-- [Configuration reference](#configuration-reference)
-- [Serialization, diagnostics, and saved metadata](#serialization-diagnostics-and-saved-metadata)
-- [Paper reproduction scripts and measured results](#paper-reproduction-scripts-and-measured-results)
-- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
-- [Source files](#source-files)
-- [See also](#see-also)
+- [🚀 Use it: start local, then consider staged training](#-use-it-start-local-then-consider-staged-training)
+- [🧠 Go deeper: objectives, constraints, and advanced workflows](#-go-deeper-objectives-constraints-and-advanced-workflows)
 
 </details>
 <!-- navigation:end -->
 
+<a id="gsq-gumbel-softmax-refinement-and-staged-training"></a>
+
+GSQ spends extra quantization time searching for weight codes that better reproduce the original layer or block. It can improve a local reconstruction objective without introducing a new checkpoint format.
+
+**For:** readers who already have a working quantization baseline and want to explore quality recovery. New to quantization? Start with [Choosing a Method and Dtype](Choosing-a-Method-and-Dtype).
+
 ## Overview
 
-GSQ adapts the Gumbel-Softmax quantization ideas from the [IST-DASLab GSQ paper](https://arxiv.org/abs/2604.18556) (Dadgarnia et al.) and its [reference implementation](https://github.com/IST-DASLab/GSQ) into two opt-in features that run during quantization:
+GSQ adapts the Gumbel-Softmax quantization ideas from the [IST-DASLab GSQ paper](https://arxiv.org/abs/2604.18556) (Dadgarnia et al.) and its [reference implementation](https://github.com/IST-DASLab/GSQ) into two opt-in refinement/training features plus related allocation tooling that run during quantization:
 
 * **Local scalar refinement** (`GSQConfig`): after a supported method's ordinary quantizer produces an initial quantized layer, candidate code assignments are sampled through a Gumbel-Softmax relaxation and scored against a method-specific local reconstruction objective. The initializer is retained unless a hard, export-aware candidate improves that objective.
-* **Staged block training** (`GSQTrainingConfig`): for a materialized dense Llama or Qwen3 model, decoder blocks are trained in reconstruction stages and each block is packed through an existing GPTQ or AWQ checkpoint format before the next block's inputs are captured.
+* **Staged block training** (`GSQTrainingConfig`): for a materialized dense Llama or Qwen3 model, decoder blocks are trained in reconstruction stages. The GPTQ shortcut packs each block before the next block's inputs are captured; AWQ integrates staged fitting at its scaled-teacher/packing boundary.
 * **Non-uniform bit allocation** (RCO): the staged GPTQ pipeline can select widths per block or projection from pre-trained arms. A separate reconstruction-error runner allocates AWQ, EXL3, or GGUF options under packed-weight budgets; it does not run GSQ training or the paper's differentiable KL search. Both pipelines export existing method formats.
 
 GSQ is **not a new runtime format**: every path saves each method's existing scales, zero points, packing, and checkpoint layout. External runtimes and training integrations keep supporting only the formats they already accept. All options are off by default, they increase quantization time, and they are experimental adaptations: the paper's reported quality gains do not transfer automatically to any path. Measure downstream quality on your own workload before adopting GSQ broadly.
 
-This page documents source revision [`1acb30fe920ce097a0a04686f1ba2dee84416287`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287). Constraint details are version-dependent; use the source matching your installed GPT-QModel version.
+The API guidance here was checked against public source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). Older pinned research/measurement links below remain historical evidence, not measurements of every installation. Use the source matching your installed GPT-QModel version.
+
+### 🧭 Choose your starting point
+
+| Choose this when… | Start here | Consider another path when… |
+| --- | --- | --- |
+| You want an incremental experiment on an existing supported quantizer. | [Local scalar refinement](#local-scalar-refinement), usually the smallest change. | Quantization time or candidate/optimizer memory is already tight: keep the base method first. |
+| You can afford a longer dense Llama/Qwen3 reconstruction job. | [Staged Llama block training](#staged-llama-block-training). | Your model, transforms, or export do not pass the staged path's strict gates. |
+| You have pre-trained width arms and want mixed precision. | [Staged RCO allocation](#non-uniform-bit-allocation-rco). | You have no arms: this is not a one-flag replacement for training them. |
+| You want AWQ/EXL3/GGUF allocation from measured reconstruction errors. | [Format-aware allocation](#format-aware-allocation-for-awq-exl3-and-gguf). | You need teacher-KL GSQ training: this is a different search. |
+
+**Before you start:** retain a baseline checkpoint, use representative calibration and separate held-out evaluation, check the [per-method limits](#per-method-adapter-constraints), and budget for extra tensors beyond `max_candidate_bytes`. Keep NVIDIA CUDA and AMD ROCm backend requirements separate; a config accepting a method is not hardware qualification.
+
+**Read in three passes:** [use a small local experiment](#local-scalar-refinement) → [understand the objective](#concepts) → [advanced allocation and controls](#non-uniform-bit-allocation-rco).
+
+### 🧱 Choose a baseline before adding GSQ
+
+| Baseline | What it does | Relationship to GSQ |
+| --- | --- | --- |
+| **GPTQ** (`GPTQConfig`) | Uses calibration-derived second-order information to compensate weight-rounding error. | Local scalar GSQ can refine its result under the constraints below. |
+| **GPTAQ** (`GPTQConfig(gptaq=...)`) | Adds correction informed by the difference between teacher and quantized-path inputs. | A distinct correction choice, **not** another name for GSQ. This local GPTQ GSQ adapter and the public staged GPTQ shortcut reject `gptaq`/`foem`. |
+| **RTN** (`RTNConfig`) | Weight-only round-to-nearest baseline without the Hessian solve. | Supports its own scalar GSQ adapter; staged training can also use `initializer="rtn"` under the GPTQ shortcut's separate gates. |
+
+See [GPTQ, GPTAQ, and RTN](GPTQ) for the base-method decision. First establish a baseline, then measure whether refinement is worth its extra quantization cost.
+
 
 <!-- workflow:start -->
 ## Workflow at a glance
 
-![Refine or retrain code assignments inside existing formats. Two opt-in paths: per-linear scalar refinement and staged Llama block training.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/gsq.svg)
+![Refinement, staged training, and budget allocation. Choose an optional quality workflow; keep the base method's checkpoint format.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/gsq.svg)
 
-**Reading the diagram:** The two lanes are alternatives selected by different config fields; `gsq` refines per-linear outputs of an existing quantizer, while `gsq_training` replaces the ordinary quantize loop for a dense Llama or Qwen3 model. Both lanes end at the base method's existing checkpoint format.
+**Reading the diagram:** These are alternative workflows, not a new dtype or universal accuracy guarantee. Check the page for each path's model, format, and configuration limits.
 
 <details>
 <summary>Text version of the workflow</summary>
 
-- **Local scalar refinement:** Calibrate and solve with the base method → Sample hard code candidates via Gumbel-Softmax → Keep improved codes → Pack as usual.
-- **Staged Llama block training:** Load a materialized dense Llama or Qwen3 → Train each block's stages (Q/K, then V/O, then MLP) → Pack each block through GPTQ or AWQ → Save config and run metadata.
+- **Local scalar refinement:** Run the base quantizer → Refine candidates → Keep a winning export → Pack normally.
+- **Staged dense-model training:** Start with dense weights → Reconstruct each block → Pack before continuing → Evaluate and save.
+- **Format-aware reconstruction allocation:** Measure candidate options → Apply a packed budget → Export selected options.
 
 </details>
 
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/gsq.svg)
 <!-- workflow:end -->
 
-## Concepts
+## 🚀 Use it: start local, then consider staged training
 
-### What the two paths change
+### Local scalar refinement
 
-`gsq` and `gsq_training` are mutually exclusive on one config: validation raises when both are enabled. Local refinement still runs the base quantizer first and then perturbs the resulting hard assignments, so the base method's solve remains the initializer. Staged training is a separate loop inside `quantize()` — it dispatches before the ordinary looper pipeline, so ordinary processors (rotation, smoothing, GPTAQ, FOEM, adapters, preprocessors) are not silently applied on that path.
-
-### Local objective, not end-to-end training
-
-Per-linear refinement optimizes each calibrated `nn.Linear` independently against its captured calibration statistics — a calibration Hessian for GPTQ, captured moments for QQQ, native weight-only or calibration-aware objectives for FP8. It is not the paper's full block-training schedule and not a claim that downstream perplexity improves; it changes only the stored hard codes (and optionally stored scales where `learn_scales` is allowed).
-
-### Module selection
-
-`GSQConfig.modules` is an optional tuple of regular expressions matched with `pcre.search` against the module's full name; a `None` value refines every eligible module. On the GPTQ processor path a `dynamic` override can also set `gsq` per module pattern (see [QuantizeConfig reference](QuantizeConfig-Reference#dynamic-per-layer-overrides)):
-
-```python
-dynamic={
-    r".*self_attn\.(q_proj|k_proj)$": {"gsq": {"enabled": True, "steps": 50}},
-    r"-:lm_head": {},                      # excluded entirely
-}
-```
-
-## Local scalar refinement
-
-Enable it on the method's config. Every method accepts either a `GSQConfig` or a dictionary:
+Enable it on the method's config. The supported method configs below accept either a `GSQConfig` or a dictionary:
 
 ```python
 from gptqmodel.quantization import GSQConfig, QuantizeConfig
@@ -89,26 +91,26 @@ quant_config = QuantizeConfig(
 )
 ```
 
+
+Apply that config to an unquantized model using the ordinary API:
+
+```python
+from gptqmodel import BACKEND, GPTQModel
+
+# calibration_texts: representative texts prepared by the caller.
+# A handful of tiny strings is only an API demo, not an accuracy recipe.
+model = GPTQModel.load("path/to/unquantized-model", quantize_config=quant_config)
+logs = model.quantize(calibration_texts, backend=BACKEND.GPTQ_TORCH)
+model.save("model-gptq-gsq")
+```
+
+Evaluate the saved model against an otherwise matched run with `gsq=None`. A lower diagnostic `after` score only proves a better local objective. [Evaluation](Evaluation) covers held-out quality checks; [Loading and Inference](Loading-and-Inference) covers runtime selection.
+
 For GPTQ, local GSQ applies to calibrated `nn.Linear` layers in the scalar `FORMAT.GPTQ`, `FORMAT.GPTQ_V2`, and `FORMAT.GPTQ_P` exports, at 2–8 bits and all GPTQ group sizes. The GPTQ path requires calibration activations and rejects tensor-parallel padded projections; when the data-independent fallback policy triggers, refinement is skipped and `gsq_diagnostics` records `{"status": "skipped", "reason": "data_independent_fallback"}`.
 
 `max_candidate_bytes` bounds the code-candidate bank per output-row chunk (64 MiB by default); the optimizer and temporary tensors need additional memory beyond that bound. `learn_scales=True` tunes stored scales where the method supports it — currently the GPTQ/AWQ affine paths; QQQ, FP8, and ParoQuant validation rejects it.
 
-## Per-method adapter constraints
-
-| Config | Where refinement applies | Validation constraints when `gsq.enabled` |
-| --- | --- | --- |
-| `GPTQConfig` | Calibrated `nn.Linear` layers | `format` in GPTQ, GPTQ_V2, GPTQ_P; `mock_quantization` off; no `gptaq`/`foem`. |
-| `AWQConfig` | AWQ scalar export | `format` in GEMM, GEMV, GEMV_FAST, LLM_AWQ; `bits` must be 4; non-GEMM formats also require `group_size` in -1, 32, 64, 128. |
-| `RTNConfig` | Scalar GPTQ or AWQ export | `format` in GPTQ, GPTQ_V2, GEMM, GEMV, GEMV_FAST, LLM_AWQ; AWQ-family formats require `bits` 4. |
-| `QQQConfig` | QQQ packing | `format` must be FORMAT.QQQ and `learn_scales` must stay `False`. Staged `gsq_training` is unsupported. Non-`nn.Linear` or TP-padded modules skip refinement. |
-| `FP8Config` | FP8 weight export | `learn_scales` unsupported (fixed inverse scales required); `float8_e8m0fnu` is rejected — GSQ needs finite E4M3/E5M2 weight storage. `gsq_calibration=True` requires enabled GSQ and `weight_scale_method` row or block, and runs the calibration-aware looper path instead of the weight-only lifecycle. |
-| `ParoConfig` | 4-bit module-scope optimization | `bits` 4, `opt_scope` `"module"`, and `opt_train_on_noisy_inputs` `False`. |
-
-Each adapter keeps its method's native scales, zero points, packing, and format constraints; refinement records `gsq_diagnostics` (objective value before/after, or a skip reason) into the module state for writer-side provenance.
-
-## Staged Llama block training
-
-Half-precision staged training keeps every projection's sampling logits in FP32, widens half-precision softmax exponent/gradient arithmetic, and reduces reconstruction MSE in FP32 while leaving the model forward in its configured dtype. This avoids overflow from large sampling multipliers or squared residuals. A nonfinite objective/gradient raises a Python `RuntimeError` before `optimizer.step()` rather than poisoning the CUDA context with a device assert; distributed ranks agree on the finite check. These are numerical fixes, not new configuration switches.
+### Staged Llama block training
 
 `gsq_training` selects a staged reconstruction recipe instead of the ordinary loop. On `GPTQConfig` the initializer must be `"gptq"` or `"rtn"`; on `AWQConfig` pass `{"initializer": "awq"}` (the dict form fills it in automatically) and export must be 4-bit GEMM.
 
@@ -129,10 +131,10 @@ awq_config = AWQConfig(
 )
 ```
 
-The public staged path — `quantize_llama_gsq_public` for `METHOD.GPTQ` — enforces all of the following at this revision:
+The **GPTQ** public staged path — `quantize_llama_gsq_public` for `METHOD.GPTQ` — enforces all of the following at this revision:
 
-* A fully materialized, unquantized dense Llama or Qwen3 in eval mode on **one** CPU or CUDA device, with `attn_implementation="eager"`.
-* Symmetric W2/W3/W4 GPTQ scalar export (`format` GPTQ or GPTQ_V2) with `desc_act` and `act_group_aware` off, or AWQ W4 GEMM export using AWQ's scaled weights, integer zero points, and packer.
+* A fully materialized, unquantized dense Llama or Qwen3 in eval mode on **one** CPU or Torch CUDA-namespace device (NVIDIA CUDA, or the HIP-backed namespace on AMD ROCm), with `attn_implementation="eager"`.
+* Symmetric W2/W3/W4 GPTQ scalar export (`format` GPTQ or GPTQ_V2) with `desc_act` and `act_group_aware` off. AWQ's W4 GEMM fitting uses the separate processor path described below, not this GPTQ shortcut.
 * `pack_dtype` int32 and the Torch packing backend (`AUTO`/`GPTQ_TORCH`).
 * No `rotation`, `adapter`, `gptaq`, `foem`, `mock_quantization`, `static_groups`, `adjacent_model`, `adaptive_clipping`, `lm_head`, `preprocessors`, `smoother`, `offload_to_disk`, or adaptive damping, and no `adapter`/`adapter_calibration_dataset`/`embed_quant_config`/`checkpoint` arguments to `quantize()`. Unsupported options raise rather than being ignored. `dynamic` is the single exception — it is accepted only as a per-block width assignment, described in [Non-uniform bit allocation (RCO)](#non-uniform-bit-allocation-rco).
 
@@ -148,9 +150,78 @@ The staged recipe trains all seven projections of every decoder block without dy
 
 Held-out validation uses validation documents supplied through the training capture path; ordinary `calibration=` alone does not create a held-out split for this guard.
 
-The public `quantize()` staged path keeps the model on one CPU or CUDA device. Multi-rank execution is available only through the runtime entry point; see [Distributed execution and activation reuse](#distributed-execution-and-activation-reuse).
+The GPTQ public `quantize()` staged path keeps the model on one CPU or CUDA-namespace device. This runtime spelling does not qualify every NVIDIA or AMD architecture. Multi-rank execution is available only through the runtime entry point; see [Distributed execution and activation reuse](#distributed-execution-and-activation-reuse).
 
-### Kernel acceleration
+> **AWQ is not the GPTQ shortcut.** AWQ staged fitting runs inside `AWQProcessor`, after capturing the scaled pre-clipping teacher. It requires every declared projection, eager attention, no fallback targets, and no tensor-parallel padding. See [the public AWQ boundary implementation](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/gsq_training_awq.py). Do not assume the GPTQ-only `dynamic`, resume, or looper-bypass behavior applies to AWQ.
+
+
+## 🧠 Go deeper: objectives, constraints, and advanced workflows
+
+### Concepts
+
+#### What the two paths change
+
+`gsq` and `gsq_training` are mutually exclusive on one config: validation raises when both are enabled. Local refinement still runs the base quantizer first and then perturbs the resulting hard assignments, so the base method's solve remains the initializer. GPTQ staged training is a separate loop inside `quantize()` — it dispatches before the ordinary looper pipeline, so ordinary processors (rotation, smoothing, GPTAQ, FOEM, adapters, preprocessors) are not silently applied on that shortcut. AWQ staged fitting instead uses AWQ's processor boundaries.
+
+#### Local objective, not end-to-end training
+
+Per-linear refinement optimizes each calibrated `nn.Linear` independently against its captured calibration statistics — a calibration Hessian for GPTQ, captured moments for QQQ, native weight-only or calibration-aware objectives for FP8. It is not the paper's full block-training schedule and not a claim that downstream perplexity improves; it changes only the stored hard codes (and optionally stored scales where `learn_scales` is allowed).
+
+#### Module selection
+
+`GSQConfig.modules` is an optional tuple of regular expressions matched with `pcre.search` against the module's full name; a `None` value refines every eligible module. On the GPTQ processor path a `dynamic` override can also set `gsq` per module pattern (see [QuantizeConfig reference](QuantizeConfig-Reference#dynamic-per-layer-overrides)):
+
+```python
+dynamic={
+    r".*self_attn\.(q_proj|k_proj)$": {"gsq": {"enabled": True, "steps": 50}},
+    r"-:lm_head": {},                      # excluded entirely
+}
+```
+
+#### 🔬 What is being minimized?
+
+For the GPTQ local path, let `W` be the original weight matrix with shape `[out, in]`, `Q` its reconstructed quantized candidate, and `X` calibration inputs with shape `[tokens, in]`. The calibration Gram `H` is proportional to `XᵀX`; write `H = LLᵀ`. The code scores a normalized reconstruction loss:
+
+```math
+\mathcal{L}(Q)
+=\frac{\|(Q-W)L\|_F^2}{\|WL\|_F^2}.
+```
+
+The denominator becomes `1` when its energy is below the implementation's FP32 epsilon guard. Up to a common positive normalization of `H`, the numerator measures `‖X(Q-W)ᵀ‖²_F`: output error on the calibration directions, not language-model loss.
+
+Each weight has valid candidate codes `c_j`, trainable logits `ℓ_j`, Gumbel noise `g_j`, and temperature `τ > 0`. The relaxed code is
+
+```math
+p_j=\frac{\exp((\ell_j+g_j)/\tau)}
+          {\sum_k\exp((\ell_k+g_k)/\tau)},
+\qquad
+\widetilde c=\sum_j p_jc_j,
+\qquad
+\widetilde w=s(\widetilde c-z).
+```
+
+Here `s` and `z` are the group's scale and zero point. Adam updates logits (and optionally allowed scales); export chooses hard codes and evaluates them again using the target packer's arithmetic and stored-scale dtype. Only a **strictly better hard export** replaces the initializer. The saved checkpoint does not contain the soft probabilities or an optimizer.
+
+Other adapters use their own local metric; staged fitting reconstructs projection/attention/block targets instead. This equation is not a claim that FP8, QQQ, AWQ, or staged GSQ all optimize an identical objective. See [`gsq_scalar.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_scalar.py#L87-L260).
+
+
+### Per-method adapter constraints
+
+| Config | Where refinement applies | Validation constraints when `gsq.enabled` |
+| --- | --- | --- |
+| `GPTQConfig` | Calibrated `nn.Linear` layers | `format` in GPTQ, GPTQ_V2, GPTQ_P; `mock_quantization` off; no `gptaq`/`foem`. |
+| `AWQConfig` | AWQ scalar export | `format` in GEMM, GEMV, GEMV_FAST, LLM_AWQ; `bits` must be 4; non-GEMM formats also require `group_size` in -1, 32, 64, 128. |
+| `RTNConfig` | Scalar GPTQ or AWQ export | `format` in GPTQ, GPTQ_V2, GEMM, GEMV, GEMV_FAST, LLM_AWQ; AWQ-family formats require `bits` 4. |
+| `QQQConfig` | QQQ packing | `format` must be FORMAT.QQQ and `learn_scales` must stay `False`. Staged `gsq_training` is unsupported. Non-`nn.Linear` or TP-padded modules skip refinement. |
+| `FP8Config` | FP8 weight export | `learn_scales` unsupported (fixed inverse scales required); `float8_e8m0fnu` is rejected — GSQ needs finite E4M3/E5M2 weight storage. `gsq_calibration=True` requires enabled GSQ and `weight_scale_method` row or block, and runs the calibration-aware looper path instead of the weight-only lifecycle. |
+| `ParoConfig` | 4-bit module-scope optimization | `bits` 4, `opt_scope` `"module"`, and `opt_train_on_noisy_inputs` `False`. |
+
+Each adapter keeps its method's native scales, zero points, packing, and format constraints; refinement records `gsq_diagnostics` (objective value before/after, or a skip reason) into the module state for writer-side provenance.
+
+### ⚙️ Staged numerical behavior and execution
+Half-precision staged training keeps every projection's sampling logits in FP32, widens half-precision softmax exponent/gradient arithmetic, and reduces reconstruction MSE in FP32 while leaving the model forward in its configured dtype. This avoids overflow from large sampling multipliers or squared residuals. A nonfinite objective/gradient raises a Python `RuntimeError` before `optimizer.step()` rather than poisoning the CUDA context with a device assert; distributed ranks agree on the finite check. These are numerical fixes, not new configuration switches.
+
+#### Kernel acceleration
 
 Empty CUDA/HIP training geometries do not launch zero-block kernels: an eligible empty `cuda_rms_norm` input returns an empty tensor with the same shape, dtype, and device before backend loading, while zero-row/zero-column scalar relaxation returns to the eager/autograd path. This does not relax the staged training requirement for nonempty calibration/validation data.
 
@@ -158,7 +229,7 @@ Staged W3/W4 training compiles a fused scalar-relaxation kernel instead of runni
 
 Separately, when the group map is the standard contiguous `arange(in) // group_size`, the scale-gradient backward reduces as a segment sum instead of a colliding duplicate-index `scatter_add_` — same terms, different reduction order (fp32 error ~1e-7, forward output bit-identical), ~1.45–1.54x faster per staged update at paper geometry on gfx950.
 
-### Distributed execution and activation reuse
+#### Distributed execution and activation reuse
 
 The runtime entry point `quantize_llama_gsq_model()` — what `run_arm.py` and the reproduction scripts drive, distinct from the `quantize()` public path — accepts a `distributed` context: a `GSQDistributed` (`gptqmodel/quantization/gsq_distributed.py`) wrapping an already-initialized Gloo or NCCL `torch.distributed` process group (on ROCm the `nccl` backend name uses RCCL). Distributed execution requires enabled staged training; `batch_size` remains the **global** optimizer batch and must be divisible by world size, and `microbatch_size` must fit the per-rank local batch. Each global batch's documents shard into contiguous rank chunks, and dataset lengths that do not divide into complete global batches are rejected rather than truncated — so a 4096-document corpus at global batch 64 always produces the recipe's 1280 updates per stage regardless of world size.
 
@@ -176,7 +247,7 @@ Three memory knobs ride along on the same entry point:
 
 The `run` record exposed as `model.gsq_training_runs` additionally stores `world_size`, `target_cache`, `activation_checkpointing`, `reuse_capture`, and `resume_prefix_directory`.
 
-## Non-uniform bit allocation (RCO)
+### Non-uniform bit allocation (RCO)
 
 A uniform staged arm stores a packed checkpoint per decoder block. Allocation can select one arm width for a whole block or select widths independently for its projections. The GSQ paper's 2.37 and 2.62 bits-per-parameter Llama rows use non-uniform assignments produced by RCO — Riemannian budget-constrained optimization (Helcig & Alistarh, [arXiv 2605.00649](https://arxiv.org/abs/2605.00649), cited from the GSQ paper's Sec. 4.2 and Table 1). `gptqmodel/quantization/rco.py` is a dependency-free port of the [IST-DASLab/RCO reference](https://github.com/IST-DASLab/RCO): its tangent projection, retraction, and momentum transport match the reference `alpha` bit-identically at tolerance 0.05 and 1e-6, and its knapsack rounder matches the reference solver exactly at 16 and 112 groups.
 
@@ -205,7 +276,7 @@ For `rco_allocate.py`, omitted `--batch-size` means **4 sequences per forward on
 
 Measured on Llama 3.2 1B under the legacy block-decision preset (16 blocks, {W2, W3} options, held-out NLL on all 128 validation sequences): both budgets are hit exactly — 2.3750 and 2.6250 bpp, max constraint drift 9.5e-7, with the paper's 6-of-16 and 10-of-16 promotions — but **the allocation does not beat a uniform mix**: RCO 2.375 gives NLL 5.157 and 2.625 gives 4.631, versus 5.808 for uniform W2 and 3.835 for uniform W3, which is worse than a linear interpolation of those endpoints (+0.089 and +0.056 NLL). The paper's near-W3 accuracy at 2.37 bpp depends on the per-layer sensitivity structure of 8B/70B models, which a 1B model with 16 near-uniform blocks does not have. Context and next steps: [`docs/experiments/gsq-paper-reproduction.md`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/experiments/gsq-paper-reproduction.md).
 
-### Projection discovery and complete assignments
+#### Projection discovery and complete assignments
 
 `discover_blocks()` and `discover_projections()` in `gptqmodel/quantization/rco.py` resolve allocatable projections from the **model definition**, not a hard-coded seven-name Llama list or numeric-path heuristics. Pass a loaded `BaseQModel` wrapper to use its effective module tree and quantize config; a bare Torch model requires an explicit `model_definition` subclass of `BaseQModel`. The shared tree parser honors decoder `#` boundaries, exclusion/capture tags, aliases, expert placeholders, and model-specific layer/module hooks. Input/output embedding objects and negative dynamic matches are excluded.
 
@@ -213,7 +284,7 @@ Only declared, live `nn.Linear` or staged `TorchLinear` leaves are allocatable. 
 
 `rco_allocate.py`, `rco_materialize.py`, and staged export share this inventory. Materialization independently validates that the assignment covers every declared projection of every decoder block, accepts only W2/W3/W4, checks each arm's block index/width/group size, and rejects disagreement in shared non-projection block state. Old partial assignments must be regenerated; the assignment payload is not its own completeness authority.
 
-## Format-aware allocation for AWQ, EXL3, and GGUF
+### Format-aware allocation for AWQ, EXL3, and GGUF
 
 `gptqmodel/quantization/rco_formats.py` and `scripts/gsq_paper/rco_format_allocate.py` provide a separate **measure → allocate → quantize** workflow. All three adapters use measured reconstruction errors (`search="reconstruction"`), not Gumbel interpolation, teacher KL, or GSQ training. Lower error receives a higher solver score. A reconstruction allocation is not a downstream perplexity guarantee.
 
@@ -240,7 +311,7 @@ python scripts/gsq_paper/rco_format_allocate.py quantize \
 
 `measure` scores every option for each definition-declared projection. AWQ uses its affine pseudo-quantizer, GGUF round-trips through its GGML packer/dequantizer, and EXL3 invokes its native quantizer. AWQ measurement is a weight reconstruction proxy, not the final activation-aware scale/clip search. The default metric is squared relative Frobenius error; `--hessian` supplies a `.pt` dictionary of input second-moment matrices, one per measured module, and selects `relative_hessian` scoring against the original matrix. Each Hessian must be `[in_features, in_features]`.
 
-### Runner options and validation
+#### Runner options and validation
 
 | Flag | Default / behavior |
 | --- | --- |
@@ -258,7 +329,7 @@ python scripts/gsq_paper/rco_format_allocate.py quantize \
 
 `--model` supplies the dense source for measure/quantize, `--scores` supplies measure JSON for allocate, and `--plan` supplies allocation JSON for quantize. `--scores` also accepts comma-separated files to combine option columns, but their method, settings, metric, parameter counts, shapes, and module coverage must agree; option labels must remain canonical and unique.
 
-### Budget scope and saved plan
+#### Budget scope and saved plan
 
 The runner uses shape-aware costs: AWQ counts packed words, packed zero points, and FP16 group scales; EXL3 counts trellis bits, input/output scale vectors, and applicable codebook markers; GGUF counts complete padded GGML blocks. Budgets **exclude biases, embeddings and other unquantized state, and container overhead** — they are not a cap on the final directory size. The library API without shapes uses nominal per-option costs instead, and marks the plan accordingly.
 
@@ -266,9 +337,9 @@ The discrete solver minimizes additive reconstruction error under the discretize
 
 Versioned score/plan JSON records settings, option labels, module shapes/counts, metric, assignment, per-module costs, achieved budget, `dynamic`, and any runtime note. `RCOPlan.from_dict()` revalidates the assignment, settings, costs, and budget. Before quantizing, the runner checks complete coverage against the freshly loaded model definition and verifies matrix shapes; rerun measure without `--limit` if coverage is partial. It then runs ordinary method quantization and `save_quantized()`, not staged-arm materialization. Mixed-width AWQ explicitly requests `BACKEND.AWQ_TORCH`; use that backend again when loading the checkpoint.
 
-## Configuration reference
+### Configuration reference
 
-### GSQConfig
+#### GSQConfig
 
 | Field | Declared type | Declared default | Meaning and validation |
 | --- | --- | --- | --- |
@@ -285,7 +356,7 @@ Versioned score/plan JSON records settings, option labels, module shapes/counts,
 
 Configs accept a `GSQConfig`, a dictionary (normalized to `GSQConfig`), or `None`.
 
-### GSQTrainingConfig
+#### GSQTrainingConfig
 
 | Field | Declared type | Declared default | Meaning and validation |
 | --- | --- | --- | --- |
@@ -311,7 +382,7 @@ Configs accept a `GSQConfig`, a dictionary (normalized to `GSQConfig`), or `None
 
 `training_kwargs()` drops `enabled` and renames `damp_percent` to `qk_damp_percent` for the fitting entry points. `to_dict()` re-validates before serializing.
 
-## Serialization, diagnostics, and saved metadata
+### Serialization, diagnostics, and saved metadata
 
 When a `gsq`/`gsq_training` option is set, `to_dict()` writes it into the quantize config payload:
 
@@ -323,7 +394,7 @@ When a `gsq`/`gsq_training` option is set, `to_dict()` writes it into the quanti
 
 A staged run additionally records `meta["gsq_training"]` (per-block run metrics) and `meta["gsq_training_recipe"] = "experimental_staged_llama_v1"` in the saved checkpoint, and the model wrapper exposes `gsq_training_run["blocks"]`. A non-uniform run also records `meta["gsq_layer_bits"]` (the `{layer_index: width}` map) and publishes per-projection `dynamic` entries for blocks not at the base width. Per-module refinement leaves `gsq_diagnostics` in module state — `before`/`after` objective values, `learn_scales`, or a `skipped` status with its reason. These diagnostics are provenance, not a quality guarantee: a recorded `after` below `before` is a local-objective improvement, not evidence of better downstream accuracy.
 
-## Paper reproduction scripts and measured results
+### Paper reproduction scripts and measured results
 
 `scripts/gsq_paper/` reproduces the paper's staged-GSQ comparison (App. G.1) on a single Llama 3.2 1B Instruct checkpoint — a GPTQ-only arm versus a GPTQ-initialized arm that also runs staged reconstruction training:
 
@@ -359,33 +430,33 @@ The same harness covers the paper's non-uniform budgets via `rco_allocate.py`/`r
 
 Full recipe tables, per-document analysis, and statistical-power notes: [`docs/experiments/gsq-paper-reproduction.md`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/experiments/gsq-paper-reproduction.md) and [`docs/experiments/gsq-paper-budget-1b-w3.md`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/experiments/gsq-paper-budget-1b-w3.md).
 
-## Pitfalls and edge cases
+### Pitfalls and edge cases
 
 * `gsq` and `gsq_training` cannot both be enabled on one config; staged and per-linear are separate paths.
 * GSQ requires **enabled** configs: a `GSQConfig()` default (or `gsq` set without `enabled=True`) is accepted but does nothing.
 * Refinement increases quantization time and allocates optimizer/candidate tensors beyond `max_candidate_bytes`.
-* The staged path runs inside `quantize()` before the ordinary looper; ordinary transforms and adapters are rejected, not silently applied. Passing calibration-free options or adapter arguments raises.
+* The GPTQ staged shortcut runs inside `quantize()` before the ordinary looper; ordinary transforms and adapters are rejected, not silently applied. Passing calibration-free options or adapter arguments raises.
 * A `dynamic` map on the staged path is a width assignment, not a general override: `model.layers.<n>` block names setting only `bits`. Per-projection overrides must go through the internal `bits` dicts instead, and any other `dynamic` shape raises.
 * FP8 `gsq_calibration=True` flips FP8 off the weight-only lifecycle and requires calibration data; adapter generation is not supported on that path.
 * GPTQ local GSQ needs calibration activations, calibrated `nn.Linear` modules, and rejects tensor-parallel padded projections; data-independent fallback skips refinement rather than failing.
 * Staged GSQ validates resumable block checkpoints by capture metadata; checkpoint payloads are version-tagged, so resumes must match the producing configuration. Checkpoints additionally hash their packed predecessors, and gaps or changed predecessors are rejected before training; only an explicit `resume_prefix_directory` import may relax `device`, world size, `target_cache`, and `activation_checkpointing`.
 * An accepted config is not a quality promise: the README's measured gains are model- and data-specific, and the paper recipe is only partially reproduced here.
 
-## Source files
+### Source files
 
-* [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/config.py) — `GSQConfig`, `normalize_gsq_config`, and per-method validation.
-* [`gptqmodel/quantization/gsq_training_config.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/gsq_training_config.py) — `GSQTrainingConfig`.
-* [`gptqmodel/quantization/gsq_scalar.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/gsq_scalar.py) — per-linear refinement core (`refine_gptq_scalar`, `refine_affine_scalar`, `gsq_enabled_for`).
-* [`gptqmodel/quantization/gsq_training.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/gsq_training.py) — staged reconstruction fitting, `restore_best`, schedules, per-projection/per-block width resolution.
-* [`gptqmodel/quantization/rco.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/rco.py) — Torch RCO port: `projected_gumbel_search`, `budget_constrained_argmax`, `achieved_bits`, `InterpolatedLlamaLayers`, `LlamaTeacherKL`; `round_with_budget` remains as the legacy probability-input decode wrapper.
-* [`gptqmodel/quantization/rco_formats.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/rco_formats.py) — reconstruction adapters, shape-aware packed costs, `RCOPlan`, allocation, and budget validation for AWQ/EXL3/GGUF.
-* [`scripts/gsq_paper/rco_format_allocate.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/scripts/gsq_paper/rco_format_allocate.py) — format-aware measure/allocate/quantize CLI; distinct from staged `rco_allocate.py` and `rco_materialize.py`.
-* [`gptqmodel/quantization/rco_mlx.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/rco_mlx.py) — native MLX RCO search for Apple silicon: `projected_gumbel_search_mlx`, `budget_constrained_argmax_mlx`, `MLXInterpolatedLlamaLayers`, `MLXTeacherKL`, `MLXCausalLMLoss`, `write_mlx_assignment`; `rco_mlx_available`/`rco_mlx_supports_model` gate it to macOS arm64 with MLX installed and the `llama`/`qwen3` decoder layouts.
-* [`gptqmodel/quantization/gsq_fp8.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/gsq_fp8.py), [`gsq_fp8_task.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/gsq_fp8_task.py), [`gsq_paro.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/gsq_paro.py), [`gsq_qqq.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/gsq_qqq.py), [`gsq_calibration.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/gsq_calibration.py), [`gsq_batching.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/gsq_batching.py), [`gsq_training_affine.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/gsq_training_affine.py), [`gsq_cuda_relaxation.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/gsq_cuda_relaxation.py), [`gsq_distributed.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/quantization/gsq_distributed.py) — method adapters and training internals, plus `GSQDistributed` (explicit Gloo/NCCL collectives for staged training: quantizer sync, element-weighted gradient/loss reduction, primary-rank broadcast, batch sharding).
-* [`gptqmodel/looper/gsq_training_model.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/looper/gsq_training_model.py), [`gsq_training_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/looper/gsq_training_capture.py), [`gsq_training_awq.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/looper/gsq_training_awq.py), [`fp8_gsq_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/looper/fp8_gsq_processor.py) — staged dispatch, capture, and calibrated-FP8 processor.
-* [`scripts/gsq_paper/`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287/scripts/gsq_paper) — paper reproduction runner and comparison tooling.
+* [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/config.py) — `GSQConfig`, `normalize_gsq_config`, and per-method validation.
+* [`gptqmodel/quantization/gsq_training_config.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_training_config.py) — `GSQTrainingConfig`.
+* [`gptqmodel/quantization/gsq_scalar.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_scalar.py) — per-linear refinement core (`refine_gptq_scalar`, `refine_affine_scalar`, `gsq_enabled_for`).
+* [`gptqmodel/quantization/gsq_training.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_training.py) — staged reconstruction fitting, `restore_best`, schedules, per-projection/per-block width resolution.
+* [`gptqmodel/quantization/rco.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/rco.py) — Torch RCO port: `projected_gumbel_search`, `budget_constrained_argmax`, `achieved_bits`, `InterpolatedLlamaLayers`, `LlamaTeacherKL`; `round_with_budget` remains as the legacy probability-input decode wrapper.
+* [`gptqmodel/quantization/rco_formats.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/rco_formats.py) — reconstruction adapters, shape-aware packed costs, `RCOPlan`, allocation, and budget validation for AWQ/EXL3/GGUF.
+* [`scripts/gsq_paper/rco_format_allocate.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/scripts/gsq_paper/rco_format_allocate.py) — format-aware measure/allocate/quantize CLI; distinct from staged `rco_allocate.py` and `rco_materialize.py`.
+* [`gptqmodel/quantization/rco_mlx.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/rco_mlx.py) — native MLX RCO search for Apple silicon: `projected_gumbel_search_mlx`, `budget_constrained_argmax_mlx`, `MLXInterpolatedLlamaLayers`, `MLXTeacherKL`, `MLXCausalLMLoss`, `write_mlx_assignment`; `rco_mlx_available`/`rco_mlx_supports_model` gate it to macOS arm64 with MLX installed and the `llama`/`qwen3` decoder layouts.
+* [`gptqmodel/quantization/gsq_fp8.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_fp8.py), [`gsq_fp8_task.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_fp8_task.py), [`gsq_paro.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_paro.py), [`gsq_qqq.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_qqq.py), [`gsq_calibration.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_calibration.py), [`gsq_batching.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_batching.py), [`gsq_training_affine.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_training_affine.py), [`gsq_cuda_relaxation.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_cuda_relaxation.py), [`gsq_distributed.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gsq_distributed.py) — method adapters and training internals, plus `GSQDistributed` (explicit Gloo/NCCL collectives for staged training: quantizer sync, element-weighted gradient/loss reduction, primary-rank broadcast, batch sharding).
+* [`gptqmodel/looper/gsq_training_model.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/gsq_training_model.py), [`gsq_training_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/gsq_training_capture.py), [`gsq_training_awq.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/gsq_training_awq.py), [`fp8_gsq_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/fp8_gsq_processor.py) — staged dispatch, capture, and calibrated-FP8 processor.
+* [`scripts/gsq_paper/`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/scripts/gsq_paper) — paper reproduction runner and comparison tooling.
 
-## See also
+### See also
 
 * [GPTQ](GPTQ) — the initializer and scalar export format GSQ refines.
 * [AWQ](AWQ), [QQQ](QQQ), [ParoQuant](ParoQuant), [FP8 and NVFP4](FP8-and-NVFP4) — the other methods with GSQ adapters.

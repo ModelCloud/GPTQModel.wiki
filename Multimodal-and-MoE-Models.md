@@ -1,36 +1,216 @@
-# Multimodal and MoE Models
+# Multimodal and MoE models 🧩
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
-- [Overview](#overview)
+- [🧭 Choose and understand](#-choose-and-understand)
+- [🚀 Use it](#-use-it)
 - [Workflow at a glance](#workflow-at-a-glance)
-- [Multimodal concepts](#multimodal-concepts)
-- [Architecture coverage and boundaries](#architecture-coverage-and-boundaries)
-- [Image and audio utilities](#image-and-audio-utilities)
-- [MiMo mixed checkpoint sources](#mimo-mixed-checkpoint-sources)
-- [Bounded native-source calibration and MTP replay](#bounded-native-source-calibration-and-mtp-replay)
-- [MoE concepts and module handling](#moe-concepts-and-module-handling)
-- [MoE configuration and examples](#moe-configuration-and-examples)
-- [MoE lifecycle internals](#moe-lifecycle-internals)
-- [Multimodal usage example](#multimodal-usage-example)
-- [Pitfalls and troubleshooting](#pitfalls-and-troubleshooting)
-- [Source files](#source-files)
-- [See also](#see-also)
+- [🔬 Go deeper](#-go-deeper)
 
 </details>
 <!-- navigation:end -->
 
-## Overview
+<a id="multimodal-and-moe-models"></a>
+
+Quantize supported models that process images or audio, route tokens through experts, or do both. This page is for practitioners building a representative calibration run and for developers checking exactly which components a model definition targets.
+
+## 🧭 Choose and understand
+
+Two questions drive the workflow: **does calibration exercise the real input path?** and **which weights will actually be quantized?** A model being loadable is only the beginning; dense towers, media adapters, decoder targets, and expert routing each have their own role.
+
+| Situation | Choose this when | Consider another path when |
+| --- | --- | --- |
+| Multimodal decoder quantization | The model definition supports the architecture and calibration can replay representative image/audio inputs. | You need every vision/audio tower quantized; many supported definitions intentionally keep those components dense. |
+| Native MoE routing | Representative prompts naturally exercise enough of the expert distribution. | Expert input coverage is inadequate; inspect the routing controls before changing the quantizer. |
+| Routing override or bypass | You deliberately need broader expert calibration coverage and can assess its quality impact. | You only want to change inference-time routing; these controls describe calibration collection. |
+| A model combining media and MoE | You can verify both processor correctness and expert coverage. | One half is untested; success on text-only inputs does not establish the multimodal path. |
+
+**Before you begin:** check [architecture boundaries](#architecture-coverage-and-boundaries), obtain the processor and any required model code, and budget for dense media components as well as packed decoder weights. For multi-device runs, use visible device ordinals and read [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU).
+
+| Reading level | Start here |
+| --- | --- |
+| Choose / understand | [Multimodal concepts](#multimodal-concepts), [MoE concepts](#moe-concepts-and-module-handling) |
+| Use it | [Media calibration API demo](#multimodal-usage-example), [routing and device-pool examples](#moe-configuration-and-examples) |
+| Go deeper | [Per-architecture boundaries](#architecture-coverage-and-boundaries), [media utility contracts](#image-and-audio-utilities), [MoE lifecycle](#moe-lifecycle-internals) |
+
+**A useful preflight:** confirm that an unquantized model handles the same processed inputs, inspect the definition’s quantized/excluded modules, run calibration through the real media path, then evaluate the saved artifact with its processor. See [QuantizeConfig](QuantizeConfig-Reference) for algorithm and dynamic layer controls.
+
+Guide source: [qwen2_5_vl.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/definitions/qwen2_5_vl.py), [config.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/config.py).
+
+### Overview
 
 GPT-QModel supports architectures whose language model is embedded inside a larger vision/audio model, architectures whose feed-forward blocks contain routed experts, and models combining both. These are separate dimensions: a vision-language model need not be MoE, and a MoE model need not be multimodal.
 
 The model definition—not the presence of a vision encoder, audio tower, or `Linear` module—determines which weights are quantized. In the VL/Omni definitions below, the ordinary decoder quantization tree targets language/thinker layers. Towers, projectors, speech generators, routers, and normalization modules may still execute during calibration while remaining outside that plan.
 
 This page is verified against revision `39b62765e03b30901a60efad38f2ccfd994e605f`. HF layouts, Defuser conversions, and remote model implementations are version-sensitive. See [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree) for the definition contract, parser flags, registry, and loading/saving internals.
+
+## 🚀 Use it
+
+### Multimodal usage example
+
+This is an **API demo**, not an accuracy recipe: one image/text conversation only illustrates the input shape. Use representative media, prompts, sequence lengths, and enough samples for your task before evaluating quality. Preserve processor/chat-template assets alongside the quantized weights.
+
+Use real media and an architecture with the corresponding conversation adapter. This Qwen2.5-VL example uses an image, not video:
+
+```python
+from gptqmodel import GPTQModel, QuantizeConfig
+
+calibration_dataset = [
+    [
+        {
+            "role": "user",
+            "content": [
+                {"type": "image", "image": "/data/calibration/example.jpg"},
+                {"type": "text", "text": "Describe the objects and their positions."},
+            ],
+        }
+    ],
+]
+
+model = GPTQModel.load(
+    "/models/qwen2.5-vl-source",
+    quantize_config=QuantizeConfig(bits=4, group_size=128),
+)
+model.quantize(calibration_dataset, batch_size=1)
+model.save("/models/qwen2.5-vl-quantized")
+```
+
+This is a structural example, not a recommended calibration corpus size. Use representative conversations/media for the deployment workload. For a supported audio adapter, content items use `{"type": "audio", "audio": "/data/example.wav"}` (or supported array/URL forms); the adapter must actually call `process_audio_info()`.
+
+Saving retains the processor after the tokenizer so multimodal chat templates survive. Preserve architecture-specific speaker assets, remote Python files when required, and passthrough tensors declared by the model. A successful decoder-weight save alone is not proof of a complete multimodal model package.
+
+### MoE configuration and examples
+
+Start with native routing unless measurements show expert-coverage gaps. For sparse MoE calibration, use the routing controls below to deliberately collect the needed expert inputs, then compare downstream quality with the model’s normal inference routing. A model may be both multimodal and MoE, so media correctness and expert coverage are separate checks.
+
+The [field reference below](#moe-configuration-and-examples) retains the declarations from `gptqmodel/quantization/config.py` in a collapsible block; start with the options and runnable configuration examples.
+
+`MOE_ALL_EXPERTS` is the string `"all"`. `BaseMoERouting` is an empty marker dataclass, not an abstract interface that implements routing. `MoEConfig` requires a `BaseMoERouting` instance and exposes `routing_bypass()`, `routing_override(num_experts)`, and `to_dict()`.
+
+| Option | Default | Accepted values / behavior |
+|---|---|---|
+| `QuantizeConfig.moe` | `None` | No routing override/bypass. Accepts `MoEConfig` or normalized dictionary. |
+| `ExpertsRoutingOverride.num_experts_per_tok` | `"all"` | Positive integer, numeric string normalized to integer, or case-insensitive/trimmed `"all"`. Invalid/nonpositive values raise `ValueError`. |
+| Resolved override | — | `"all"` resolves to available expert count; oversized integer is clamped to it with a log message. |
+| `ExpertsRoutingBypass.batch_size` | `None` | Number of **modules**, not calibration examples, staged together in a qualifying MoE subset. `None` leaves it unchunked; otherwise a positive int is required and positive digit strings are coerced. |
+| `moe_vram_strategy` | `VramStrategy.EXCLUSIVE` | `"exclusive"` or `"balanced"`; normalized from a case-insensitive string or enum. Unlike the top-k string parser, this parser does not trim whitespace. |
+| `moe_vram_strategy_devices` | `None` | Optional nonempty list of device strings/`torch.device`; normalized and deduplicated. Empty/invalid lists raise `ValueError`. |
+| `dense_vram_strategy` | `VramStrategy.EXCLUSIVE` | Separate pool strategy for the serial dense path, router, shared expert, and dense MLP. |
+| `dense_vram_strategy_devices` | `None` | Explicit dense pool; same device normalization rules. |
+| `auto_forward_data_parallel` | `True` | Enables forward replication; may increase VRAM pressure and time on MoE. Set `False` to serialize the ordinary forward path. |
+| `offload_to_disk` | `True` | Release completed modules through offload machinery; source loading uses a shell/checkpoint-backed turtle where supported. |
+| `wait_for_submodule_finalizers` | `False` | Force packing/offload finalizers to drain before advancing layers. `False` does not prevent the looper from waiting for method/device safety. |
+
+#### Change calibration coverage
+
+```python
+from gptqmodel import GPTQModel, QuantizeConfig
+from gptqmodel.quantization.config import (
+    ExpertsRoutingBypass,
+    ExpertsRoutingOverride,
+    MoEConfig,
+)
+
+# Model IDs and paths here are placeholders for a supported local checkpoint.
+config = QuantizeConfig(
+    bits=4,
+    group_size=128,
+    moe=MoEConfig(routing=ExpertsRoutingBypass(batch_size=4)),
+)
+model = GPTQModel.load("/models/source-moe", quantize_config=config)
+model.quantize(calibration_dataset, batch_size=1)
+model.save("/models/quantized-moe")
+
+# Alternative policies when constructing a configuration:
+normal_routing = None
+top_two = MoEConfig(routing=ExpertsRoutingOverride(num_experts_per_tok=2))
+all_via_router = MoEConfig(routing=ExpertsRoutingOverride(num_experts_per_tok="all"))
+all_via_replay = MoEConfig(routing=ExpertsRoutingBypass())
+```
+
+`calibration_dataset` must already contain examples suitable for the selected architecture. Routing bypass is not identical to setting top-k to all: the lifecycle explicitly replays expert computations for collection and then uses the original routed forward for correct outputs when collection has not early-stopped; override instead adjusts supported routing attributes during the forward context. `ModuleLooper.MoERoutingOverrideContext` uses `set_moe_topk()`/`restore_moe_topk()` and restores original top-k state on exit, including when an exception propagates. Recognized routing fields are `top_k`, `moe_k`, and `num_experts_per_tok`; the utility clamps the resolved override again to each router's local expert count, which matters for models with more than one expert family.
+
+Dictionary normalization uses concrete routing class names:
+
+```python
+config = QuantizeConfig(
+    moe={
+        "routing": {
+            "class": "ExpertsRoutingOverride",
+            "num_experts_per_tok": "all",
+        }
+    }
+)
+```
+
+The accepted class names are `ExpertsRoutingOverride` and `ExpertsRoutingBypass`; unknown classes or non-routing values raise `ValueError`. `MoEConfig.to_dict()` emits `{"routing": {"class": ..., ...dataclass_fields}}`, and quantization serialization stores MoE settings in metadata for reload.
+
+#### Place expert and dense pools separately
+
+```python
+from gptqmodel import QuantizeConfig
+from gptqmodel.quantization.config import VramStrategy
+
+config = QuantizeConfig(
+    bits=4,
+    group_size=128,
+    dense_vram_strategy=VramStrategy.EXCLUSIVE,
+    dense_vram_strategy_devices=["cuda:0"],
+    moe_vram_strategy=VramStrategy.BALANCED,
+    moe_vram_strategy_devices=["cuda:0", "cuda:1"],
+    auto_forward_data_parallel=False,
+)
+```
+
+This example requires two visible compute devices. Device indices are relative to `CUDA_VISIBLE_DEVICES` (also use `cuda:N` under ROCm). Pool resolution rejects any requested device outside the available compute-device list. Default `None` pools use the available device set; they do not create virtual devices.
+
+Explicit strategy placement in `stage_subset.py` groups routed expert families so gate/up/down stay together. Building those MoE groups requires at least 16 recognized MoE projection modules across the layer's candidate modules in this revision. Within that eligible plan, balanced placement assigns groups round-robin across the MoE pool; exclusive placement uses its first device. Dense balanced placement groups related calculations, keeping Q/K/V together; eligible shared-expert projections use the dense serial path rather than being split as routed families. Pool selection does not add excluded routers or other `:!` entries to the quantization plan. These are placement groups, not tensor-parallel splits within a projection.
+
+The looper activates explicit pool planning when a pool's device list is supplied or its strategy differs from `EXCLUSIVE`. Merely passing `EXCLUSIVE` with no device list does not activate that branch: the looper retains separate legacy/automatic scheduling behavior. Forward parallelism, compute-device filtering, module overrides, and backend capabilities remain additional constraints.
+
+<details>
+<summary>📖 MoEConfig field signature</summary>
+
+```python
+class VramStrategy(str, Enum):
+    """Placement strategies shared by dense and MoE device pools."""
+
+    EXCLUSIVE = "exclusive"
+    BALANCED = "balanced"
+
+
+@dataclass
+class ExpertsRoutingOverride(BaseMoERouting):
+    num_experts_per_tok: Union[int, str] = MOE_ALL_EXPERTS
+
+
+@dataclass
+class ExpertsRoutingBypass(BaseMoERouting):
+    # Number of modules to process in a single batch to reduce VRAM pressure during quantization
+    # For example, with batch_size=10 and 20 expert modules (gate_proj + up_proj for 10 experts):
+    # - First batch processes 10 modules (could be gate_proj for experts 0-9, or a mix depending on sorting)
+    # - Second batch processes remaining 10 modules
+    batch_size: Optional[int] = field(
+        default=None,
+        metadata={"help": "Number of modules to process in a single batch during MoE quantization. "
+                          "Numeric strings are coerced; zero and negatives are rejected."}
+    )
+
+    def __post_init__(self):
+        self.batch_size = normalize_bypass_batch_size(self.batch_size)
+
+
+@dataclass
+class MoEConfig:
+    routing: BaseMoERouting
+```
+
+</details>
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -50,9 +230,13 @@ This page is verified against revision `39b62765e03b30901a60efad38f2ccfd994e605f
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/multimodal-and-moe-models.svg)
 <!-- workflow:end -->
 
-## Multimodal concepts
+## 🔬 Go deeper
 
-### Quantized decoder versus dense prerequisites
+The architecture inventory explains targeting and exceptions; it is not an accuracy leaderboard. Keep media preparation, hidden-state replay, and expert scheduling distinct when diagnosing a failure.
+
+### Multimodal concepts
+
+#### Quantized decoder versus dense prerequisites
 
 There are three distinct roles:
 
@@ -64,293 +248,13 @@ There are three distinct roles:
 
 Quantizing `lm_head` and embeddings has separate configuration/implementation paths. Do not infer they are quantized merely because they belong to the language model. Likewise, `modality` is metadata: its enum in `utils/model.py` contains `TEXT="text"`, `IMAGE_TO_TEXT="image_to_text"`, and `VIDEO_TO_TEXT="video_to_text"`, but no audio enum in this revision. An audio-capable definition may inherit the text modality default.
 
-### Calibration must preserve the modality path
+#### Calibration must preserve the modality path
 
 Multimodal calibration converts conversations into both tokens and media tensors, runs towers/projectors to obtain media features, merges them into the language input, and captures inputs at the first decoder layer. Subsequent quantization can replay decoder layers directly using captured hidden states and kwargs. The tower need not be quantized to affect decoder calibration.
 
 `batched_conversations()` first applies `normalize_chat_calibration_sample()` and then an adapter's `preprocess_dataset()`. Dataset preparation is adapter-specific: some use `AutoProcessor.apply_chat_template(..., tokenize=True)`, some separately format text and call a processor, and Ovis versions use model-specific preprocessing. Do not feed arbitrary token dictionaries into every multimodal override and expect extra vision fields to survive.
 
-## Architecture coverage and boundaries
-
-The paths below are runtime layer-container paths in this source, not checkpoint key prefixes. Reversed HF conversion rules or explicit path resolvers may accept older layouts.
-
-| Definition / registered family | Language-layer container | Capture prerequisites and exclusions |
-|---|---|---|
-| `Qwen2VLQModel`, `Qwen2_5_VLQModel` | `model.language_model.layers` or `language_model.layers` via `BaseQwen2VLGPTQ.extract_layers_node()` | Dense visual tower, embeddings, and rotary modules are materialized for multimodal input capture; no visual-layer quantization tree. |
-| `Qwen3_VLQModel`, `Qwen3_VL_MoeQModel` | `model.language_model.layers` or `language_model.layers` via `BaseQwen3VLGPTQ.extract_layers_node()` | Base discovery includes the visual tower. Dense tree skips Q/K norms; MoE tree additionally skips router and expands defused experts. |
-| `GlmOCRGPTQ` (`glm_ocr`) | `model.language_model.layers` or `language_model.layers` via `BaseQwen3VLGPTQ` | Inherits Qwen3-VL media preparation/capture; multimodal processor output must include `mm_token_type_ids` for RoPE. Visual tower remains dense. |
-| `MiniMaxM3VLGPTQ` (`minimax_m3_vl`) | `model.language_model.layers` | Native MiniMax processor builds image-conditioned batches; batch quantization disabled. Dense and routed MoE decoder projections are quantized, not the vision tower. |
-| `Qwen3_5QModel`, `Qwen3_5_MoeQModel` | `model.language_model.layers`; MoE also inherits the Qwen3-VL layout resolver | Hybrid self-attention/linear-attention decoder trees; dense and MoE classes have different preprocessing inheritance. MoE requires processor-produced `mm_token_type_ids` for multimodal batches. Both preserve auxiliary `mtp` tensor prefixes. |
-| `OvisQModel` (`ovis`) | `llm.model.layers` | Original Ovis uses `visual_tokenizer`, `vte`, a generation-based capture path, and model-specific conversation preprocessing. |
-| `Ovis2QModel` (`ovis2`) | `model.language_model.layers` | `AutoModelForImageTextToText`; dense `model.vision_tower` and `model.visual_embeddings_table`. |
-| `Ovis2_5QModel` (`ovis2_5`) | `llm.model.layers` | `AutoModelForCausalLM`; dense `visual_tokenizer` and `vte`; calls model-specific `preprocess_inputs()`. |
-| `Ovis2_6_MoeQModel`, `Ovis2_6_NextQModel` | `llm.model.layers` | Inherit Ovis2.5 preprocessing; quantize MoE decoder experts, not vision tokenizer. Next adds optional hybrid linear-attention/shared-expert paths. |
-| `InternVLQModel` (`internvl`) | `model.language_model.layers` | Native HF image-text loader/processor; dense `model.vision_tower` and `model.multi_modal_projector`; batch quantization disabled. |
-| `InternVLChatQModel` (`internvl_chat`) | `language_model.model.layers` or `language_model.layers` | Remote-code `AutoModel`; dense `vision_model` and `mlp1`, explicit image patch/token insertion; batch quantization disabled. |
-| `MLlamaQModel` (`mllama`) | `model.language_model.layers` or `language_model.model.layers` | `AutoModelForPreTraining`; **entire `MllamaCrossAttentionDecoderLayer` layers remain dense**. Vision model/projector are also outside the decoder plan. |
-| `MLlamaTextQModel` (`mllama_text_model`) | `model.layers` | CausalLM text layout; retains architecture skip hooks. |
-| `Ernie4_5_VLMoeQModel` (`ernie4_5_moe_vl`, `ernie4_5_vl_moe`) | `model.language_model.layers` | Text and vision routed-expert families expand from `moe_num_experts`; dense/sparse layers share a non-strict tree. Vision tower, resampler, embeddings, and rotary state are released after input capture, including failed capture. |
-| `Qwen2AudioGPTQ` (`qwen2_audio`) | `model.language_model.layers` | `AutoModelForPreTraining`; dense `model.audio_tower`, `model.multi_modal_projector`, embeddings, and rotary modules. |
-| `Qwen2_5_OmniGPTQ` (`qwen2_5_omni`) | `thinker.model.layers` or `thinker.model.language_model.layers` | `AutoModelForTextToWaveform`; quantization/capture targets thinker; visual/audio towers, optional talker/token2wav, and speaker data are not a speech-generator quantization plan. |
-| `Qwen3OmniMoeGPTQ` (`qwen3_omni_moe`) | `thinker.model.layers` or `thinker.model.language_model.layers` | Text-to-waveform loader with image+text conversation calibration; decoder MoE experts quantized, router/QK norms skipped; visual/audio towers and optional speech generators materialized outside that plan. |
-| `Gemma3ForConditionalGenerationGPTQ` | `model.language_model.layers` | Vision-language decoder tree, processor-based calibration; batch quantization disabled. `gemma3_text` instead maps to a Llama-derived text definition. |
-| `Gemma3nForConditionalGenerationGPTQ` | `model.language_model.layers` | Custom capture/replay handles additional per-layer inputs; non-strict module matching and batch size one. `gemma3n_text` uses `model.layers`. |
-| `NemotronOmniQModel` (`nemotronh_nano_omni_reasoning_v3`) | `language_model.backbone.layers` | Hybrid text-backbone plan; base discovery adds top-level `vision_model`, `mlp1`, `sound_encoder`, `sound_projection`. Image capture uses the remote `generate()` path; text-only capture/forward delegates to the language backbone. Batch quantization disabled. |
-| `MimoV2QModel` (`mimo_v2`) | `model.layers` | Supports mixed FP8/MXFP4 checkpoint decoding, defused experts, inherited model-forward capture and model-specific replay kwargs; preserves `model.mtp` tensors outside the decoder plan. Its source-decoding utilities are not generic audio preprocessing. |
-
-Both Qwen Omni definitions declare their decoder tree as two complete variants because transformers 5.22 moved the thinker decoder from `thinker.model` to `thinker.model.language_model` and the visual/audio encoders from `thinker` to `thinker.model`. The framework resolves whichever variant exists and de-duplicates the result, so the same definition covers releases before and after the move; `thinker_text_model()`/`thinker_multimodal_model()`/`thinker_text_prefix()` in `utils/model.py` resolve the moved parents for the materialize/offload hooks and the pre-lm-head norm.
-
-For the complete model-type/class mapping, see the registry table in [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). An architecture registration alone does not establish support for every multimodal calibration path or inference backend.
-
-### GLM-OCR, MiniMax-M3 VL, Qwen3-Omni, and Nemotron Omni calibration
-
-These four wrappers declare `TEXT` and `IMAGE_TO_TEXT`. Use representative image+text conversations, not text-only calibration as a substitute for image-conditioned decoder activations. `GlmOCRGPTQ` inherits `BaseQwen3VLGPTQ`; image batches require `pixel_values`, `image_grid_thw`, and `mm_token_type_ids`. Keep the processor-produced token-type field for multimodal RoPE.
-
-The MiniMax-M3 VL, Qwen3-Omni, and Nemotron Omni adapters format conversations and call their processors with text and loaded images. Each requires `input_ids`; MiniMax/Qwen3 image batches also require `pixel_values` and `image_grid_thw`, while Nemotron image batches require `pixel_values`, `num_patches`, `num_tokens`, and `imgs_sizes`. Missing fields and processor failures report the batch index. Their conversation media helpers are **image-only**, not general audio/video calibration adapters; Qwen3-Omni passes `videos=None` to its processor.
-
-MiniMax constructs the native `MiniMaxM3VLProcessor` from local image/tokenizer/video components rather than selecting the checkpoint's remote config implementation. Nemotron uses `AutoProcessor` with remote code enabled. Use `batch_size=1` for MiniMax and Nemotron; Nemotron's dynamic-resolution pixel batches cannot mix differently sized images into the tensor expected by its remote generator.
-
-Nemotron's multimodal input capture calls `generate(..., max_new_tokens=1)` and stops at the first decoder layer. This avoids the top-level `forward()` requirement for `image_flags` and its unconditional distributed-rank lookup; it is input capture, not a generation-based calibration target. Its text-only path still calls the language backbone directly.
-
-### Qwen-VL
-
-`Qwen2VLQModel` and `Qwen2_5_VLQModel` are thin subclasses of `BaseQwen2VLGPTQ`. Both use `AutoModelForImageTextToText`, require a processor, and declare text/image-to-text modalities. Capture locates the multimodal core, embeds text, computes visual features, replaces image/video placeholder embeddings, prepares multimodal positions/rotary inputs, and calls the first language layer. This avoids going through an incompatible full wrapper during lazy first-layer capture.
-
-The Qwen2/2.5 helper named `process_vision_info()` is **image-only in this implementation**: it loads image/image_url items and rejects other extracted entries. Although capture handles already-present video fields, that helper does not fetch videos for conversation calibration. Do not assume that a model's video capability means its calibration adapter supports raw video conversations.
-
-`BaseQwen3VLGPTQ` adds explicit conversation/processor validation, contextual batch/sample/media errors, and lazy video loading through `qwen_vl_utils.vision_process.fetch_video`. The helper's optional arguments default to `return_video_kwargs=False`, `return_video_metadata=False`, and `image_patch_size=14`.
-
-| Helper call | Actual return contract |
-|---|---|
-| Default flags, no videos | Image list or `None`. |
-| Videos present, or `return_video_metadata=True` | `(images, videos)`; either component can be `None`. |
-| `return_video_kwargs=True` | `(images, videos, video_kwargs)`; this branch takes precedence. The kwargs contain `do_sample_frames=False` and, unless metadata is requested, `fps` with the sampled FPS list. |
-
-`prepare_dataset()` calls the helper with default flags and sends the resulting images/videos to the processor; it does not request or forward the optional `video_kwargs` dictionary. Do not assume this adapter forwards every sampling option supported by `qwen_vl_utils`.
-
-Its `prepare_dataset(..., batch_size=1, **kwargs)` accepts an iterable, rejects a single string/mapping and sized empty datasets, and retains the base text path only when every sample is recognized as pretokenized text: tensors, integer token sequences, or dictionaries containing `input_ids` with no keys beyond `input_ids`/`attention_mask`. Other samples take the conversation/processor path. This is not a promise that arbitrary precomputed processor outputs with vision keys are accepted as ready-to-replay examples.
-
-For Qwen3-VL MoE, Defuser exposes fused gate/up expert storage as numbered `gate_proj`, `up_proj`, and `down_proj` modules before traversal. `num_experts` controls expansion; the router has `:!`, and `GateUpDownMoELifecycleHooks` supplies all-expert calibration when requested.
-
-### Qwen3.5: hybrid trees and different preprocessing inheritance
-
-The `qwen3_5`, `qwen3_5_text`, `qwen3_5_moe`, `qwen3_5_moe_text`, and `zdtaichu5_0` registrations are enabled only when `auto.py` observes Transformers >=5.2.0. This is the registry gate, not the current package minimum: this source revision's `requirements.txt` requires Transformers >=5.20.2.
-
-`Qwen3_5QModel` uses `AutoModelForImageTextToText` and requests a processor, but inherits from `LlamaQModel`, not `BaseQwen3VLGPTQ`; it does not inherit that base's conversation/video dataset preparation. `Qwen3_5_MoeQModel` does inherit `BaseQwen3VLGPTQ` and sets `require_mm_token_type_ids=True`. Its processor validation requires `pixel_values`/`image_grid_thw` for image batches, `pixel_values_videos`/`video_grid_thw` for video batches, and `mm_token_type_ids` whenever either modality is present. Loading a processor alone does not make the two adapters' calibration contracts interchangeable.
-
-Both trees include optional `self_attn` and `linear_attn` paths with non-strict matching. Linear-attention `norm`, `conv1d`, `in_proj_b`, and `in_proj_a` stay dense; `in_proj_qkv`, `in_proj_z`, and `out_proj` are candidates for quantization. The MoE tree also skips the router/shared-expert gate and orders shared-expert projections before routed-expert projections. Both classes preserve auxiliary checkpoint tensors under `mtp` using `out_of_model_tensors`.
-
-### Ovis versions are not interchangeable
-
-| Adapter | Distinct implementation behavior |
-|---|---|
-| Original `ovis.py` | Non-strict layer matching; a monkey patch casts `visual_tokenizer` and `vte` to the language model dtype and sets language generation `max_length=8192`; model-specific text/image preprocessing and labels, specialized capture movement, and `generate()` to reach the first decoder layer. |
-| `ovis2.py` | Formats conversations with a processor chat template, loads images using `utils/image.py`, and calls the processor with `images=...`, `videos=None`. |
-| `ovis2_5.py` | Replaces image URLs with PIL images through the shared `load_image_from_url()` helper (see the image section below); calls `self.model.preprocess_inputs(messages=..., add_generation_prompt=True)`, constructs attention masks from the text tokenizer, casts pixels to the visual tokenizer dtype, and retains `grid_thws`. It is not a universal local-path/PIL loader like `fetch_image()`. |
-| `ovis2_6_moe.py` | Declares `defuser_module_paths=("llm",)`, expert counts and lifecycle hooks; restores checkpoint-omitted SigLIP2 post-layernorm weight/bias to their default ones/zeros before parent materialization. |
-| Ovis2.6 Next | Optional self-attention/linear-attention paths; skips the linear-attention norm, convolution, and `in_proj_ba`; includes routed and shared experts with non-strict matching and a method-specific AWQ tree override. |
-
-Ovis2.5 also reconstructs `VisionRotaryEmbedding` explicitly using the vision configuration because generic nonpersistent-buffer reconstruction cannot rebuild it correctly. These are architecture-specific materialization rules, not reasons to quantize the visual tokenizer.
-
-### InternVL: native versus chat remote code
-
-Native `InternVLQModel` uses `processor.apply_chat_template(..., add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt")`; its reversed HF mapping translates runtime `model.language_model.*`, vision tower, projector, and head names to released checkpoint names.
-
-`InternVLChatQModel` requires trusted remote code and does its own image tiling/normalization, conversation-history formatting, and `<img>`, `</img>`, `<IMG_CONTEXT>` expansion. Its `_dynamic_preprocess()` defaults are `min_num=1`, `max_num=12`, `image_size=448`, `use_thumbnail=False`; callers select actual sizes/options from the model. `run_input_capture()` sets `img_context_token_id`, builds a generation configuration with `max_new_tokens=1` and `do_sample=False`, and calls the remote wrapper's `generate(pixel_values=..., input_ids=..., attention_mask=..., generation_config=...)` to reach the decoder. It does not implement a direct local feature-merge/`inputs_embeds` forward. Both InternVL definitions set `support_batch_quantize=False`; increasing the public batch argument does not enable batching there.
-
-### Mllama: a deliberate cross-attention exclusion
-
-The Mllama definition states that cross-attention decoder quantization is unsupported. `should_quantize_layer()` detects `MllamaCrossAttentionDecoderLayer` by class name and returns `False`. `should_quantize_module()` resolves a candidate module's owning decoder layer and applies the same decision. Thus cross-attention weights remain dense during quantization **and** quantized checkpoint reconstruction/re-saving; the rest of such a layer is not selectively quantized by the ordinary self-attention tree.
-
-First-layer capture materializes language embeddings/rotary state, constructs language hidden states/positions, and directly calls layer zero, avoiding the multimodal wrapper's mask-building path over meta tensors. This capture implementation is a text-language path; do not infer full vision-conditioned cross-attention calibration support from the model loader's ability to construct the multimodal architecture.
-
-### Outer-loop state and padded calibration
-
-Qwen3-VL (dense/MoE) and Qwen3-Omni capture DeepStack visual masks/embeddings from the text model's outer loop and apply each early-layer visual residual after replay. These bookkeeping tensors are removed before calling a decoder layer. Without them, later layers would calibrate on hidden states unlike the multimodal model's actual forward.
-
-Gemma-3 retains the full/sliding attention-mask dictionary produced with `token_type_ids`, preserving bidirectional attention inside each image block rather than rebuilding a text-only mask. Qwen-VL and Mllama first-layer capture converts a padded 2-D mask to the model's 4-D form; an all-one mask may remain None. LLaVA, LFM2-VL and SmolVLM processor calls now request padding for unequal-length conversation batches. This does not enable batch quantization on definitions that explicitly disable it.
-
-Qwen2.5-Omni declares lazy aliases for nested thinker language/visual/audio paths, so Transformers 5.22 runtime names resolve to checkpoint keys instead of leaving towers or embeddings on META. Text-only `mllama_text_model` is explicitly registered with `MllamaForCausalLM` and uses `model.layers`; that does not remove the multimodal cross-attention exclusion above. See [source replay contract](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/multimodal-calibration.md).
-
-### Audio and Omni
-
-`Qwen2AudioGPTQ.prepare_dataset()` and Qwen2.5 Omni both call `process_audio_info(..., use_audio_in_video=False)`, so their conversation preparation does not automatically extract a video's audio. They format text with the processor and pass decoded waveforms via `audio=...`; Qwen2.5 Omni additionally passes images, but `videos=None`.
-
-Qwen2.5 Omni captures and exposes textual `forward()` through `thinker`, not the whole speech-generation wrapper. It fixes missing HF embedding getters before loading, uses integer attention masks, and conditionally materializes `talker`/`token2wav`. Its capture-start hook **unconditionally** calls `load_speakers()` with `<model_local_path>/spk_dict.pt`; even if optional speech modules are absent, this adapter does not skip the speaker-file load. Preserve that asset and the remote/model-specific loader's requirements.
-
-Qwen3 Omni MoE sets `INPUT_EMBEDDING_EXTRA_ARGS={"return_audio": False}`, uses integer masks, and declares its language MoE tree under `thinker.model.layers` (with `thinker.model.language_model.layers` as the transformers >=5.22 variant). The inherited capture method therefore calls the full wrapper's `generate(..., return_audio=False)`, not Qwen2.5's direct `thinker` call. It does **not** inherit Qwen2.5 Omni's conversation/audio dataset override: its class derives directly from `BaseQModel`. Its capture-start hook loads `spk_dict.pt` only if the file exists and handles optional `talker`/`code2wav` modules. Its `after_model_load()` retains an `AutoProcessor` for unquantized models so save includes processor/chat-template files. Use the actual adapter's preparation contract rather than copying a Qwen2.5 audio example unchanged.
-
-Gemma3n likewise has specialized first-layer positional/per-layer-input capture and replay, but neither Gemma3n class overrides `prepare_dataset()`. Its multimodal class requests a processor without inheriting Gemma3's conversation adapter. Treat processor loading, supported calibration sample formats, and replay support as separate capabilities.
-
-### Gemma 3 checkpoint save/load compatibility
-
-`Gemma3ForConditionalGenerationGPTQ` ships dedicated checkpoint hooks that keep saved artifacts round-trippable between GPT-QModel, Hugging Face, and vLLM:
-
-* `checkpoint_key_for_save()`/`checkpoint_key_for_load()` translate between released HF checkpoint names and GPT-QModel's runtime tree through the reversed HF conversion map. Load additionally restores the missing `vision_tower.vision_model.*` hop: HF tensors live under `vision_tower.vision_model.*` while the shell exposes `model.vision_tower.*`.
-* `prepare_quantize_config_for_save()` injects `dynamic` exclusions `r"-:vision_tower\..*"` and `r"-:multi_modal_projector\..*"` so a reload without the definition's module tree (for example under vLLM) does not try to interpret dense vision weights as quantized.
-* `copy_checkpoint_auxiliary_files_for_save()` copies `preprocessor_config.json`, `processor_config.json`, and `tokenizer_config.json` next to the checkpoint so the saved directory loads standalone.
-
-Its `prepare_dataset()` override also accepts pretokenized calibration samples — mappings containing `input_ids` (with an optional `attention_mask`, no other keys) — in addition to conversation-formatted samples.
-
-Load-time key remapping handles both single-file and sharded safetensors checkpoints. For a sharded checkpoint it rewrites the index and each affected shard header in a temporary directory while copying tensor payload bytes unchanged, then cleans the temporary files after loading. Legacy language-model keys therefore reach the runtime tree without the malformed regex backreference previously introduced by an overlapping conversion rule; vision remapping and tied-weight restoration still apply.
-
-## Image and audio utilities
-
-### Images: `gptqmodel/utils/image.py`
-
-```python
-def extract_vision_info(conversations: list[dict] | list[list[dict]]) -> list[dict]:
-```
-
-Source: [`gptqmodel/utils/image.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/image.py).
-
-```python
-def fetch_image(
-    ele: dict[str, str | Image.Image],
-    image_patch_size: int | None = None,
-    *, allow_private_addresses: bool = False,
-) -> Image.Image:
-```
-
-Source: [`gptqmodel/utils/image.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/image.py).
-
-`extract_vision_info()` accepts one conversation or a list of conversations. It scans list-valued message content and selects dictionaries with image/image_url/video keys or matching type names. It does not decode video, load files, or validate a complete conversation schema. These low-level helpers expect nonempty, structurally valid input; the Qwen3 adapter adds higher-level validation.
-
-| `fetch_image()` input | Behavior |
-|---|---|
-| PIL `Image.Image` | Return the supplied image object. |
-| HTTP(S) string | Download through `load_image_from_url()` (bounded fetch, see below), then decode with PIL. |
-| `file://...` | Strip the seven-character prefix and open locally. |
-| `data:image...base64,...` | Base64-decode and open a `BytesIO`. |
-| Other string | Open as a local path. |
-| Unrecognized/unusable input | Raise an error; the explicit unsupported-input path raises `ValueError`. |
-
-`image_patch_size=None` is accepted for call compatibility and discarded. This function does not resize, normalize, tile, or convert to RGB; the processor/adapter owns those operations. A bare `image_url` value is the image source; this helper does not unpack an OpenAI-style `{"url": ...}` value.
-
-Remote image downloads are bounded and diagnosed by `load_image_from_url()` in `utils/image.py`, which `fetch_image()` and the InternS1/Ovis2.5 adapters all route through:
-
-| Bound / behavior | Contract |
-|---|---|
-| Connect / read timeout | `(5.0, 30.0)` seconds by default; pass a number or `(connect, read)` pair as `timeout`. |
-| Wall-clock budget | One `120.0`-second `total_timeout` deadline covers worker startup, DNS, connection/TLS, headers, redirects, body transfer, retries, and backoff. Each network attempt runs in a fresh Python subprocess; an unfinished worker is killed and reaped before an error returns. |
-| Download cap | 32 MiB (`max_bytes`), enforced against `Content-Length` and while streaming. |
-| Decode cap | 64 Mpx (`max_pixels`), checked from declared dimensions before `Image.load()` allocates, so decompression bombs fail instead of spiking RSS. |
-| Retries | At most 3 attempts (`attempts`) with exponential backoff starting at 0.5 s (`backoff_seconds`) within the same deadline. Retryable failures include HTTP 408/425/429/500/502/503/504 and transient connection/body errors. Explicit request timeouts and an exhausted total deadline are terminal; URL/schema errors, other HTTP statuses, oversized bodies, and undecodable bytes are not retried. |
-| Failure | `ImageFetchError(RuntimeError)` carrying `.url` (shortened to 200 characters in the message) and `.reason`, so a failed calibration download is diagnosable instead of hanging or surfacing as an opaque PIL error. |
-
-`GPTQMODEL_IMAGE_FETCH_MAX_BYTES` and `GPTQMODEL_IMAGE_FETCH_MAX_PIXELS` override the byte/pixel limits when the call leaves them unset; non-integer values warn and fall back to the defaults, and resolved limits must be positive. Calibrating with untrusted remote media still deserves source control: bounded fetch limits resource exhaustion, not content suitability.
-
-Image decoding remains in the caller. The deadline is checked before and after decode, but it does not forcibly interrupt a running Pillow decoder; process teardown can also add a small scheduling/reaping interval beyond the network deadline. Timed-out requests and caller interruptions leave no live fetch child or its sockets. See [remote image fetch bounds](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/remote-image-fetch-bounds.md).
-
-### Audio: `gptqmodel/utils/audio.py`
-
-```python
-def process_audio_info(conversations: list[dict] | list[list[dict]],
-                       use_audio_in_video: bool,
-                       sample_rate: int=16000,
-                       allow_private_addresses: bool=False
-                      ):
-```
-
-Source: [`gptqmodel/utils/audio.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/audio.py).
-
-| Parameter/content field | Default | Behavior |
-|---|---|---|
-| `conversations` | Required | Single conversation or batch of conversations. Only list-valued content is inspected. |
-| `use_audio_in_video` | Required | Whether video entries are considered as audio sources. |
-| `sample_rate` | `16000` | Target rate for file decoding and index rate used for NumPy-array slicing. |
-| `audio` / `audio_url` | Required for `type="audio"` | NumPy array, local path, file URL, HTTP(S), or base64 audio data URI. |
-| `audio_start`, `audio_end` | `0.0`, `None` | Time offset/end; arrays are sliced using `int(sample_rate * time)`. |
-| `video` / `video_url` | Required for video audio extraction | Path/URL with an audio track, checked using PyAV. |
-| `video_start`, `video_end` | `0.0`, `None` | Bounds for video audio decoding. |
-
-The result is a list of waveforms or `None` when no audio is found. NumPy inputs with more than one dimension raise `ValueError("Support only mono audio")`; the array path does not resample or infer its original rate, so the caller must supply mono data at the requested rate. Other sources use `librosa.load(sr=sample_rate, offset=..., duration=...)[0]`. Remote sources are first fetched as bounded bytes and materialized in a temporary local file, then decoded with `audioread.ffdec.FFmpegAudioFile`; enabling video audio asserts that an audio stream exists. This helper decodes waveforms, not model-specific mel/features.
-
-Remote image/audio/video fetches accept only HTTP(S), validate the initial URL and every redirect, and block private/loopback destinations unless `allow_private_addresses=True` is explicitly passed. Link-local, multicast, unspecified, and reserved destinations remain rejected even with that opt-in. Images retain the 32 MiB/64 Mi-pixel defaults; media byte loads use a 128 MiB cap. Downloads have bounded connect/read/total timeouts and at most five redirects. PyAV/FFmpeg operate on local materialized input with a restricted protocol whitelist rather than following arbitrary network protocols. Local/data images also receive pixel-limit checks before allocation. These are input-safety bounds, not permission to trust fetched content.
-
-### Dependencies and hardware constraints
-
-| Component | Verified requirement / constraint |
-|---|---|
-| Core source revision | `requirements.txt` declares `torch>=2.13.0,<2.14.0` on Python <3.11 or `>=2.15.0` on Python >=3.11, `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11, `defuser>=0.0.30`, and `tokenicer>=0.0.14`; older releases can have different layouts/APIs. Defuser 0.0.30 adds `granitemoe_swa` expert defusion; 0.0.29 added the `afmoe`/`bailing_hybrid` registrations. |
-| Images | PIL/Pillow and requests are imported by `utils/image.py`; this revision requires `requests>=2.34.2`, Pillow >=12.3.0 on Python <3.11 or >=13.0.0 on Python >=3.11. |
-| Audio files/resampling | `librosa>=0.11.0` is the utility's install hint; a missing library raises `ValueError` when decoding is required. |
-| Remote audio | `audioread>=3.1.0` install hint plus the selected audioread FFmpeg backend. |
-| Video audio-stream check | `av>=16.0.1` install hint. Qwen2.5 Omni declares all three audio package versions in `require_pkgs`. |
-| Qwen3-VL video | Lazy import of `qwen_vl_utils.vision_process.fetch_video`; source suggests `pip install qwen-vl-utils` and does not pin its version here. Image-only preparation does not require this import. |
-| Remote model implementations | Definitions such as InternVL Chat and MiMo v2 require `trust_remote_code=True`; inspect remote code before enabling it. |
-| Accelerator placement | PyTorch CUDA/ROCm paths use `cuda:N` device names. Placement pools must be subsets of visible compute devices; they do not override backend/kernel compatibility. |
-| Apple Silicon | These Torch adapter/looper details are not an MLX execution contract. `GPTQModel.quantize_mlx()` is a separate path with a lazy `mlx_lm` import; see [MLX Apple Silicon](MLX-Apple-Silicon). |
-
-## MiMo mixed checkpoint sources
-
-`gptqmodel/utils/mimo.py` is a **weight source decoder**, not an audio/video preprocessing library. It recognizes MiMo v2 configurations combining FP8 and packed MXFP4 storage and reconstructs floating weights for the shell's current operation.
-
-```python
-def is_mimo_mixed_source(config: Any) -> bool:
-```
-
-Source: [`gptqmodel/utils/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/mimo.py).
-
-```python
-def decode_mxfp4(
-    weight: torch.Tensor, scale: torch.Tensor, *, target_dtype: torch.dtype
-) -> torch.Tensor:
-```
-
-Source: [`gptqmodel/utils/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/mimo.py).
-
-```python
-def decode_mimo_weight(
-    config: Any,
-    name: str,
-    weight: torch.Tensor,
-    lookup: Callable[[str], torch.Tensor | None],
-    *,
-    target_dtype: torch.dtype,
-) -> torch.Tensor | None:
-```
-
-Source: [`gptqmodel/utils/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/mimo.py).
-
-| Check / operation | Source contract |
-|---|---|
-| `is_mimo_mixed_source(config)` | Requires `model_type == "mimo_v2"`, quantization `quant_method == "fp8"`, and `store_dtype == "mxfp4"`. |
-| `is_mimo_encoded_weight(config, full_name, tensor)` | Recognizes FP8 E4M3 weights and uint8 expert MXFP4 weights; ignores non-weight names and `model.mtp.*`; validates supported dense dtypes. |
-| MXFP4 source | Weight and scale tensors must be uint8 matrices. A packed weight of shape `[out, packed_in]` decodes to `[out, 2 * packed_in]`; logical columns must be divisible by 32 and scales must have shape `[out, logical_in / 32]`. Scale byte 255 is rejected. The dispatcher requires `mxfp4_block_size=32` and loads `<weight_name>_scale`. |
-| FP8 source | Companion `<weight_name>_scale_inv` must be an FP32 matrix with finite positive values. `weight_block_size` must contain two positive integers; the scale grid must match the block geometry. |
-| Target dtype | `decode_mimo_weight()` accepts only FP16, BF16, or FP32 for recognized encoded weights. This dispatcher owns that validation; the lower-level `decode_mxfp4()` does not independently restrict target dtype to the same list. |
-| Fused QKV | Decoder validates configuration-derived Q/K/V geometry and applies scale layout rules rather than treating every fused tensor as an arbitrary dense matrix. |
-| Materialization | LazyTurtle invokes the MiMo decoder when copying encoded source tensors into a float shell. The loader requires a checkpoint-backed shell for this source type and rejects ordinary direct CPU fallback. |
-
-The `MimoV2QModel` tree supports fused/unfused attention names and dense/MoE MLP alternatives with non-strict matching. It handles checkpoint-omitted vision/audio tensors and wraps the inherited `run_input_capture()` to retain the original attention mask; the inherited method calls `self.model(**example, use_cache=...)`, rather than a MiMo-specific text-only submodel. Capture also retains full/sliding-window rotary inputs, and replay rebuilds the selected layer's mask and positional kwargs. These accommodations do not add a raw-media conversation/processor override to its inherited dataset preparation.
-
-## Bounded native-source calibration and MTP replay
-
-The following adapters expose model-specific source reads and replay boundaries for advanced EXL3 workflows. They are not a universal `GPTQModel.quantize()` runner, nor a guarantee that every listed checkpoint has been end-to-end revalidated on every accelerator. Preserve full causal state and calibration provenance instead of replacing attention or MTP history with isolated token rows.
-
-| Family / source API | Contract and boundary |
-| --- | --- |
-| Dots3 Note, `model_type="dots3_note"` | `Dots3NoteQModel` replaces the stacked routed expert container with individual gate/up/down modules under native per-expert names, preserving weighted top-k dispatch. The first decoder layer may be dense. Audio/vision and declared MTP tensors are native passthrough, not quantized by the text-only shell. |
-| Kimi K3 / legacy Kimi Linear | `KimiK3Source` reads one block at a time and decodes native MXFP4 expert weights; `prepare_moe()`/`finish_moe()` carry both `prefix_sum` and `block_residual`. `kimi_k3` and AttnRes/K3 configurations of `kimi_linear` **reject ordinary `quantize()`** because the stock looper cannot preserve this state. Native Transformers Kimi-Linear without AttnRes uses the [ordinary native definition](Supported-Models#kimilinearnativeqmodel) instead. |
-| Kimi K3 core / K3.1 | `kimi_k3_core_stream.py` captures causal projection inputs and preserves AttnRes state; `kimi_k3_core_format.py` validates padded EXL3 storage and crops to logical output widths during reconstruction. `KimiK31Source` adds checkpoint-specific K3.1 Pro MXFP4 and padding validation; it is not a new `MODEL_MAP` alias for arbitrary K3.1 models. |
-| GLM MLA/DSA core | `GlmBF16Source` owns returned tensors and retains one active safetensors reader, deferring routed experts until needed. `quantize_projection()` accepts calibrated K4/K6 projections with fresh raw Hessians, validates numerical evidence, and preserves declared synthetic-row counts. |
-| GLM full MTP / Flash | `glm5_mtp.py` and `glm5_flash_mtp.py` align target states with next-token inputs. `GlmFlashBF16Source` loads native Flash blocks with bounded KDA handling. Integrated definitions provide recovery/export and replay callbacks, including keep-mask alignment for transformed streams. |
-| GLM-5.3 checkpoint MTP envelope | `Glm5NextQModel` explicitly owns `enorm`, `hnorm`, `eh_proj`, and `shared_head.norm` as `:!` leaves on its checkpoint-only MTP layer. These stay in the source representation; their absence from ordinary target layers is permitted by the non-strict tree. |
-| Step5 | `Step5BF16Source` is gated to the declared `step5_vl`/`step5` geometry and FP32 norm/residual contract. Native core and staged causal replay, three MTP stages, and aligned next-token inputs are explicit helpers, not blanket support for arbitrary Step checkpoints. |
-| DeepSeek V4 / V4.1 | V4 definitions carry target-to-MTP replay and optional disk-backed output writers. `V41Source` supports bounded native source access and mapped PLE embeddings; direct full-table PLE reads are rejected. `V41ReplayBatch` owns mHC carry, shared compressed/index state, gathered PLE rows and target features. `V41RoutedBatch` is a separate reusable normalized FFN/router frontier, not the post-quantization propagation state. |
-
-For V4.1, `V41Capture` validates routed matrices, finite values, int64 indices, expert bounds and duplicate assignments before direct Hessian capture. Capture requires TF32 disabled. `v41_recovery.py` supplies explicit adjacent-rank recovery; `v41_mixed_replay.py` installs serialized EXL3 projections for reference replay, not a newly qualified serving kernel. `v41_checkpoint.py` saves typed replay/routed frontiers with provenance and requires the expected SHA-256 digest and exact provenance when loading. `V41MainInput` and `V41DSparkInput` keep target-input and dSpark preparation distinct: dSpark needs target feature history and the next known corpus token, not merely an arbitrary hidden-state row.
-
-The ordinary looper can now call a definition-owned `create_quantization_layer_output_writer()` and model replay callbacks. Disk-backed outputs are selected only when the definition/configuration supplies the writer; `offload_to_disk=True` alone does not enable every replay store. See [EXL3 durable recovery](EXL3#durable-capture-recovery-and-projection-checkpoints) for independent capture/projection resume boundaries.
-
-Source contracts:
-
-- [`dots3_note.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/dots3_note.py), [`kimi_k3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/kimi_k3.py), [`kimi_k31.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/kimi_k31.py).
-- [`glm5_core.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/glm5_core.py), [`glm5_mtp.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/glm5_mtp.py), [`glm5_flash_core.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/glm5_flash_core.py), [`glm5_flash_mtp.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/glm5_flash_mtp.py), [`step5_core.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/step5_core.py).
-- [`v41_source.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/v41_source.py), [`v41_replay.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/v41_replay.py), [`v41_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/v41_capture.py), [`v41_checkpoint.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/v41_checkpoint.py).
-
-## MoE concepts and module handling
+### MoE concepts and module handling
 
 A routed MoE layer selects experts using a router; a shared expert may run for every token. Calibration following only normal sparse routing can leave some experts with little or no data. GPT-QModel separates three controls:
 
@@ -360,7 +264,7 @@ A routed MoE layer selects experts using a router; a shared expert may run for e
 | `MoEConfig.routing` | Preserve routing, temporarily change top-k, or bypass sparse routing for calibration. | Change the saved model's permanent inference routing policy. |
 | `moe_vram_strategy*` | Place whole expert families on a selected device pool. | Set the number of experts per token or a global dataset batch size. |
 
-### Definition-side expert metadata
+#### Definition-side expert metadata
 
 MoE definitions declare a config count field (`dynamic_expert_index`), optional per-family count fields (`dynamic_expert_indices`), a `:moe` root, and nested expert `"#"` placeholders. The exported constant is `EXPERT_INDEX_PLACEHOLDER="{expert_index}"`. Expansion produces paths such as `mlp.experts.0.gate_proj`.
 
@@ -387,7 +291,7 @@ Current definitions correct stale paths that previously left routed experts in t
 
 Non-placeholder shared/dense entries in a mixed MoE block are emitted once, not once per routed expert. At run exit, `Quantization coverage` warnings identify quantization specs that matched no layer; partial matches in heterogeneous layers are an informational summary. Resolve zero-match warnings against the installed Transformers/Defuser layout before trusting expert coverage. See [module-resolution diagnostics](Model-Definitions-and-Module-Tree#expert-expansion); matching a module does not prove it received calibration tokens.
 
-### Hybrid Mamba compatibility
+#### Hybrid Mamba compatibility
 
 Hybrid models depend on the installed Transformers mixer's callable layout as well as optional Mamba kernels:
 
@@ -398,7 +302,7 @@ Hybrid models depend on the installed Transformers mixer's callable layout as we
 
 These fallbacks do not qualify every external Transformers/kernel combination. Verify generation and quantization on the installed versions. Source: [Granite hybrid definition](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/granitemoehybrid.py) and [Zamba2 definition](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/zamba2.py).
 
-### MoE definition reference
+#### MoE definition reference
 
 This table includes definitions that directly declare expert-count metadata or lifecycle hooks. Inherited classes can add further model-type aliases; see the complete `MODEL_MAP` table on the model-definition page.
 
@@ -466,128 +370,287 @@ This table includes definitions that directly declare expert-count metadata or l
 | `UnlimitedOCRQModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/unlimited_ocr.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/unlimited_ocr.py) |
 | `Xing4_0QModel` | `'n_routed_experts'` | `GateUpDownMoELifecycleHooks()` | [`gptqmodel/models/definitions/xing4_0.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/xing4_0.py) |
 
-## MoE configuration and examples
+### Architecture coverage and boundaries
 
-The following declarations are copied from `gptqmodel/quantization/config.py`:
+The paths below are runtime layer-container paths in this source, not checkpoint key prefixes. Reversed HF conversion rules or explicit path resolvers may accept older layouts.
 
-```python
-class VramStrategy(str, Enum):
-    """Placement strategies shared by dense and MoE device pools."""
-
-    EXCLUSIVE = "exclusive"
-    BALANCED = "balanced"
-
-
-@dataclass
-class ExpertsRoutingOverride(BaseMoERouting):
-    num_experts_per_tok: Union[int, str] = MOE_ALL_EXPERTS
-
-
-@dataclass
-class ExpertsRoutingBypass(BaseMoERouting):
-    # Number of modules to process in a single batch to reduce VRAM pressure during quantization
-    # For example, with batch_size=10 and 20 expert modules (gate_proj + up_proj for 10 experts):
-    # - First batch processes 10 modules (could be gate_proj for experts 0-9, or a mix depending on sorting)
-    # - Second batch processes remaining 10 modules
-    batch_size: Optional[int] = field(
-        default=None,
-        metadata={"help": "Number of modules to process in a single batch during MoE quantization. "
-                          "Numeric strings are coerced; zero and negatives are rejected."}
-    )
-
-    def __post_init__(self):
-        self.batch_size = normalize_bypass_batch_size(self.batch_size)
-
-
-@dataclass
-class MoEConfig:
-    routing: BaseMoERouting
-```
-
-`MOE_ALL_EXPERTS` is the string `"all"`. `BaseMoERouting` is an empty marker dataclass, not an abstract interface that implements routing. `MoEConfig` requires a `BaseMoERouting` instance and exposes `routing_bypass()`, `routing_override(num_experts)`, and `to_dict()`.
-
-| Option | Default | Accepted values / behavior |
+| Definition / registered family | Language-layer container | Capture prerequisites and exclusions |
 |---|---|---|
-| `QuantizeConfig.moe` | `None` | No routing override/bypass. Accepts `MoEConfig` or normalized dictionary. |
-| `ExpertsRoutingOverride.num_experts_per_tok` | `"all"` | Positive integer, numeric string normalized to integer, or case-insensitive/trimmed `"all"`. Invalid/nonpositive values raise `ValueError`. |
-| Resolved override | — | `"all"` resolves to available expert count; oversized integer is clamped to it with a log message. |
-| `ExpertsRoutingBypass.batch_size` | `None` | Number of **modules**, not calibration examples, staged together in a qualifying MoE subset. `None` leaves it unchunked; otherwise a positive int is required and positive digit strings are coerced. |
-| `moe_vram_strategy` | `VramStrategy.EXCLUSIVE` | `"exclusive"` or `"balanced"`; normalized from a case-insensitive string or enum. Unlike the top-k string parser, this parser does not trim whitespace. |
-| `moe_vram_strategy_devices` | `None` | Optional nonempty list of device strings/`torch.device`; normalized and deduplicated. Empty/invalid lists raise `ValueError`. |
-| `dense_vram_strategy` | `VramStrategy.EXCLUSIVE` | Separate pool strategy for the serial dense path, router, shared expert, and dense MLP. |
-| `dense_vram_strategy_devices` | `None` | Explicit dense pool; same device normalization rules. |
-| `auto_forward_data_parallel` | `True` | Enables forward replication; may increase VRAM pressure and time on MoE. Set `False` to serialize the ordinary forward path. |
-| `offload_to_disk` | `True` | Release completed modules through offload machinery; source loading uses a shell/checkpoint-backed turtle where supported. |
-| `wait_for_submodule_finalizers` | `False` | Force packing/offload finalizers to drain before advancing layers. `False` does not prevent the looper from waiting for method/device safety. |
+| `Qwen2VLQModel`, `Qwen2_5_VLQModel` | `model.language_model.layers` or `language_model.layers` via `BaseQwen2VLGPTQ.extract_layers_node()` | Dense visual tower, embeddings, and rotary modules are materialized for multimodal input capture; no visual-layer quantization tree. |
+| `Qwen3_VLQModel`, `Qwen3_VL_MoeQModel` | `model.language_model.layers` or `language_model.layers` via `BaseQwen3VLGPTQ.extract_layers_node()` | Base discovery includes the visual tower. Dense tree skips Q/K norms; MoE tree additionally skips router and expands defused experts. |
+| `GlmOCRGPTQ` (`glm_ocr`) | `model.language_model.layers` or `language_model.layers` via `BaseQwen3VLGPTQ` | Inherits Qwen3-VL media preparation/capture; multimodal processor output must include `mm_token_type_ids` for RoPE. Visual tower remains dense. |
+| `MiniMaxM3VLGPTQ` (`minimax_m3_vl`) | `model.language_model.layers` | Native MiniMax processor builds image-conditioned batches; batch quantization disabled. Dense and routed MoE decoder projections are quantized, not the vision tower. |
+| `Qwen3_5QModel`, `Qwen3_5_MoeQModel` | `model.language_model.layers`; MoE also inherits the Qwen3-VL layout resolver | Hybrid self-attention/linear-attention decoder trees; dense and MoE classes have different preprocessing inheritance. MoE requires processor-produced `mm_token_type_ids` for multimodal batches. Both preserve auxiliary `mtp` tensor prefixes. |
+| `OvisQModel` (`ovis`) | `llm.model.layers` | Original Ovis uses `visual_tokenizer`, `vte`, a generation-based capture path, and model-specific conversation preprocessing. |
+| `Ovis2QModel` (`ovis2`) | `model.language_model.layers` | `AutoModelForImageTextToText`; dense `model.vision_tower` and `model.visual_embeddings_table`. |
+| `Ovis2_5QModel` (`ovis2_5`) | `llm.model.layers` | `AutoModelForCausalLM`; dense `visual_tokenizer` and `vte`; calls model-specific `preprocess_inputs()`. |
+| `Ovis2_6_MoeQModel`, `Ovis2_6_NextQModel` | `llm.model.layers` | Inherit Ovis2.5 preprocessing; quantize MoE decoder experts, not vision tokenizer. Next adds optional hybrid linear-attention/shared-expert paths. |
+| `InternVLQModel` (`internvl`) | `model.language_model.layers` | Native HF image-text loader/processor; dense `model.vision_tower` and `model.multi_modal_projector`; batch quantization disabled. |
+| `InternVLChatQModel` (`internvl_chat`) | `language_model.model.layers` or `language_model.layers` | Remote-code `AutoModel`; dense `vision_model` and `mlp1`, explicit image patch/token insertion; batch quantization disabled. |
+| `MLlamaQModel` (`mllama`) | `model.language_model.layers` or `language_model.model.layers` | `AutoModelForPreTraining`; **entire `MllamaCrossAttentionDecoderLayer` layers remain dense**. Vision model/projector are also outside the decoder plan. |
+| `MLlamaTextQModel` (`mllama_text_model`) | `model.layers` | CausalLM text layout; retains architecture skip hooks. |
+| `Ernie4_5_VLMoeQModel` (`ernie4_5_moe_vl`, `ernie4_5_vl_moe`) | `model.language_model.layers` | Text and vision routed-expert families expand from `moe_num_experts`; dense/sparse layers share a non-strict tree. Vision tower, resampler, embeddings, and rotary state are released after input capture, including failed capture. |
+| `Qwen2AudioGPTQ` (`qwen2_audio`) | `model.language_model.layers` | `AutoModelForPreTraining`; dense `model.audio_tower`, `model.multi_modal_projector`, embeddings, and rotary modules. |
+| `Qwen2_5_OmniGPTQ` (`qwen2_5_omni`) | `thinker.model.layers` or `thinker.model.language_model.layers` | `AutoModelForTextToWaveform`; quantization/capture targets thinker; visual/audio towers, optional talker/token2wav, and speaker data are not a speech-generator quantization plan. |
+| `Qwen3OmniMoeGPTQ` (`qwen3_omni_moe`) | `thinker.model.layers` or `thinker.model.language_model.layers` | Text-to-waveform loader with image+text conversation calibration; decoder MoE experts quantized, router/QK norms skipped; visual/audio towers and optional speech generators materialized outside that plan. |
+| `Gemma3ForConditionalGenerationGPTQ` | `model.language_model.layers` | Vision-language decoder tree, processor-based calibration; batch quantization disabled. `gemma3_text` instead maps to a Llama-derived text definition. |
+| `Gemma3nForConditionalGenerationGPTQ` | `model.language_model.layers` | Custom capture/replay handles additional per-layer inputs; non-strict module matching and batch size one. `gemma3n_text` uses `model.layers`. |
+| `NemotronOmniQModel` (`nemotronh_nano_omni_reasoning_v3`) | `language_model.backbone.layers` | Hybrid text-backbone plan; base discovery adds top-level `vision_model`, `mlp1`, `sound_encoder`, `sound_projection`. Image capture uses the remote `generate()` path; text-only capture/forward delegates to the language backbone. Batch quantization disabled. |
+| `MimoV2QModel` (`mimo_v2`) | `model.layers` | Supports mixed FP8/MXFP4 checkpoint decoding, defused experts, inherited model-forward capture and model-specific replay kwargs; preserves `model.mtp` tensors outside the decoder plan. Its source-decoding utilities are not generic audio preprocessing. |
 
-### Change calibration coverage
+Both Qwen Omni definitions declare their decoder tree as two complete variants because transformers 5.22 moved the thinker decoder from `thinker.model` to `thinker.model.language_model` and the visual/audio encoders from `thinker` to `thinker.model`. The framework resolves whichever variant exists and de-duplicates the result, so the same definition covers releases before and after the move; `thinker_text_model()`/`thinker_multimodal_model()`/`thinker_text_prefix()` in `utils/model.py` resolve the moved parents for the materialize/offload hooks and the pre-lm-head norm.
+
+For the complete model-type/class mapping, see the registry table in [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). An architecture registration alone does not establish support for every multimodal calibration path or inference backend.
+
+#### GLM-OCR, MiniMax-M3 VL, Qwen3-Omni, and Nemotron Omni calibration
+
+These four wrappers declare `TEXT` and `IMAGE_TO_TEXT`. Use representative image+text conversations, not text-only calibration as a substitute for image-conditioned decoder activations. `GlmOCRGPTQ` inherits `BaseQwen3VLGPTQ`; image batches require `pixel_values`, `image_grid_thw`, and `mm_token_type_ids`. Keep the processor-produced token-type field for multimodal RoPE.
+
+The MiniMax-M3 VL, Qwen3-Omni, and Nemotron Omni adapters format conversations and call their processors with text and loaded images. Each requires `input_ids`; MiniMax/Qwen3 image batches also require `pixel_values` and `image_grid_thw`, while Nemotron image batches require `pixel_values`, `num_patches`, `num_tokens`, and `imgs_sizes`. Missing fields and processor failures report the batch index. Their conversation media helpers are **image-only**, not general audio/video calibration adapters; Qwen3-Omni passes `videos=None` to its processor.
+
+MiniMax constructs the native `MiniMaxM3VLProcessor` from local image/tokenizer/video components rather than selecting the checkpoint's remote config implementation. Nemotron uses `AutoProcessor` with remote code enabled. Use `batch_size=1` for MiniMax and Nemotron; Nemotron's dynamic-resolution pixel batches cannot mix differently sized images into the tensor expected by its remote generator.
+
+Nemotron's multimodal input capture calls `generate(..., max_new_tokens=1)` and stops at the first decoder layer. This avoids the top-level `forward()` requirement for `image_flags` and its unconditional distributed-rank lookup; it is input capture, not a generation-based calibration target. Its text-only path still calls the language backbone directly.
+
+#### Qwen-VL
+
+`Qwen2VLQModel` and `Qwen2_5_VLQModel` are thin subclasses of `BaseQwen2VLGPTQ`. Both use `AutoModelForImageTextToText`, require a processor, and declare text/image-to-text modalities. Capture locates the multimodal core, embeds text, computes visual features, replaces image/video placeholder embeddings, prepares multimodal positions/rotary inputs, and calls the first language layer. This avoids going through an incompatible full wrapper during lazy first-layer capture.
+
+The Qwen2/2.5 helper named `process_vision_info()` is **image-only in this implementation**: it loads image/image_url items and rejects other extracted entries. Although capture handles already-present video fields, that helper does not fetch videos for conversation calibration. Do not assume that a model's video capability means its calibration adapter supports raw video conversations.
+
+`BaseQwen3VLGPTQ` adds explicit conversation/processor validation, contextual batch/sample/media errors, and lazy video loading through `qwen_vl_utils.vision_process.fetch_video`. The helper's optional arguments default to `return_video_kwargs=False`, `return_video_metadata=False`, and `image_patch_size=14`.
+
+| Helper call | Actual return contract |
+|---|---|
+| Default flags, no videos | Image list or `None`. |
+| Videos present, or `return_video_metadata=True` | `(images, videos)`; either component can be `None`. |
+| `return_video_kwargs=True` | `(images, videos, video_kwargs)`; this branch takes precedence. The kwargs contain `do_sample_frames=False` and, unless metadata is requested, `fps` with the sampled FPS list. |
+
+`prepare_dataset()` calls the helper with default flags and sends the resulting images/videos to the processor; it does not request or forward the optional `video_kwargs` dictionary. Do not assume this adapter forwards every sampling option supported by `qwen_vl_utils`.
+
+Its `prepare_dataset(..., batch_size=1, **kwargs)` accepts an iterable, rejects a single string/mapping and sized empty datasets, and retains the base text path only when every sample is recognized as pretokenized text: tensors, integer token sequences, or dictionaries containing `input_ids` with no keys beyond `input_ids`/`attention_mask`. Other samples take the conversation/processor path. This is not a promise that arbitrary precomputed processor outputs with vision keys are accepted as ready-to-replay examples.
+
+For Qwen3-VL MoE, Defuser exposes fused gate/up expert storage as numbered `gate_proj`, `up_proj`, and `down_proj` modules before traversal. `num_experts` controls expansion; the router has `:!`, and `GateUpDownMoELifecycleHooks` supplies all-expert calibration when requested.
+
+#### Qwen3.5: hybrid trees and different preprocessing inheritance
+
+The `qwen3_5`, `qwen3_5_text`, `qwen3_5_moe`, `qwen3_5_moe_text`, and `zdtaichu5_0` registrations are enabled only when `auto.py` observes Transformers >=5.2.0. This is the registry gate, not the current package minimum: this source revision's `requirements.txt` requires Transformers >=5.20.2.
+
+`Qwen3_5QModel` uses `AutoModelForImageTextToText` and requests a processor, but inherits from `LlamaQModel`, not `BaseQwen3VLGPTQ`; it does not inherit that base's conversation/video dataset preparation. `Qwen3_5_MoeQModel` does inherit `BaseQwen3VLGPTQ` and sets `require_mm_token_type_ids=True`. Its processor validation requires `pixel_values`/`image_grid_thw` for image batches, `pixel_values_videos`/`video_grid_thw` for video batches, and `mm_token_type_ids` whenever either modality is present. Loading a processor alone does not make the two adapters' calibration contracts interchangeable.
+
+Both trees include optional `self_attn` and `linear_attn` paths with non-strict matching. Linear-attention `norm`, `conv1d`, `in_proj_b`, and `in_proj_a` stay dense; `in_proj_qkv`, `in_proj_z`, and `out_proj` are candidates for quantization. The MoE tree also skips the router/shared-expert gate and orders shared-expert projections before routed-expert projections. Both classes preserve auxiliary checkpoint tensors under `mtp` using `out_of_model_tensors`.
+
+#### Ovis versions are not interchangeable
+
+| Adapter | Distinct implementation behavior |
+|---|---|
+| Original `ovis.py` | Non-strict layer matching; a monkey patch casts `visual_tokenizer` and `vte` to the language model dtype and sets language generation `max_length=8192`; model-specific text/image preprocessing and labels, specialized capture movement, and `generate()` to reach the first decoder layer. |
+| `ovis2.py` | Formats conversations with a processor chat template, loads images using `utils/image.py`, and calls the processor with `images=...`, `videos=None`. |
+| `ovis2_5.py` | Replaces image URLs with PIL images through the shared `load_image_from_url()` helper (see the image section below); calls `self.model.preprocess_inputs(messages=..., add_generation_prompt=True)`, constructs attention masks from the text tokenizer, casts pixels to the visual tokenizer dtype, and retains `grid_thws`. It is not a universal local-path/PIL loader like `fetch_image()`. |
+| `ovis2_6_moe.py` | Declares `defuser_module_paths=("llm",)`, expert counts and lifecycle hooks; restores checkpoint-omitted SigLIP2 post-layernorm weight/bias to their default ones/zeros before parent materialization. |
+| Ovis2.6 Next | Optional self-attention/linear-attention paths; skips the linear-attention norm, convolution, and `in_proj_ba`; includes routed and shared experts with non-strict matching and a method-specific AWQ tree override. |
+
+Ovis2.5 also reconstructs `VisionRotaryEmbedding` explicitly using the vision configuration because generic nonpersistent-buffer reconstruction cannot rebuild it correctly. These are architecture-specific materialization rules, not reasons to quantize the visual tokenizer.
+
+#### InternVL: native versus chat remote code
+
+Native `InternVLQModel` uses `processor.apply_chat_template(..., add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt")`; its reversed HF mapping translates runtime `model.language_model.*`, vision tower, projector, and head names to released checkpoint names.
+
+`InternVLChatQModel` requires trusted remote code and does its own image tiling/normalization, conversation-history formatting, and `<img>`, `</img>`, `<IMG_CONTEXT>` expansion. Its `_dynamic_preprocess()` defaults are `min_num=1`, `max_num=12`, `image_size=448`, `use_thumbnail=False`; callers select actual sizes/options from the model. `run_input_capture()` sets `img_context_token_id`, builds a generation configuration with `max_new_tokens=1` and `do_sample=False`, and calls the remote wrapper's `generate(pixel_values=..., input_ids=..., attention_mask=..., generation_config=...)` to reach the decoder. It does not implement a direct local feature-merge/`inputs_embeds` forward. Both InternVL definitions set `support_batch_quantize=False`; increasing the public batch argument does not enable batching there.
+
+#### Mllama: a deliberate cross-attention exclusion
+
+The Mllama definition states that cross-attention decoder quantization is unsupported. `should_quantize_layer()` detects `MllamaCrossAttentionDecoderLayer` by class name and returns `False`. `should_quantize_module()` resolves a candidate module's owning decoder layer and applies the same decision. Thus cross-attention weights remain dense during quantization **and** quantized checkpoint reconstruction/re-saving; the rest of such a layer is not selectively quantized by the ordinary self-attention tree.
+
+First-layer capture materializes language embeddings/rotary state, constructs language hidden states/positions, and directly calls layer zero, avoiding the multimodal wrapper's mask-building path over meta tensors. This capture implementation is a text-language path; do not infer full vision-conditioned cross-attention calibration support from the model loader's ability to construct the multimodal architecture.
+
+#### Outer-loop state and padded calibration
+
+Qwen3-VL (dense/MoE) and Qwen3-Omni capture DeepStack visual masks/embeddings from the text model's outer loop and apply each early-layer visual residual after replay. These bookkeeping tensors are removed before calling a decoder layer. Without them, later layers would calibrate on hidden states unlike the multimodal model's actual forward.
+
+Gemma-3 retains the full/sliding attention-mask dictionary produced with `token_type_ids`, preserving bidirectional attention inside each image block rather than rebuilding a text-only mask. Qwen-VL and Mllama first-layer capture converts a padded 2-D mask to the model's 4-D form; an all-one mask may remain None. LLaVA, LFM2-VL and SmolVLM processor calls now request padding for unequal-length conversation batches. This does not enable batch quantization on definitions that explicitly disable it.
+
+Qwen2.5-Omni declares lazy aliases for nested thinker language/visual/audio paths, so Transformers 5.22 runtime names resolve to checkpoint keys instead of leaving towers or embeddings on META. Text-only `mllama_text_model` is explicitly registered with `MllamaForCausalLM` and uses `model.layers`; that does not remove the multimodal cross-attention exclusion above. See [source replay contract](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/multimodal-calibration.md).
+
+#### Audio and Omni
+
+`Qwen2AudioGPTQ.prepare_dataset()` and Qwen2.5 Omni both call `process_audio_info(..., use_audio_in_video=False)`, so their conversation preparation does not automatically extract a video's audio. They format text with the processor and pass decoded waveforms via `audio=...`; Qwen2.5 Omni additionally passes images, but `videos=None`.
+
+Qwen2.5 Omni captures and exposes textual `forward()` through `thinker`, not the whole speech-generation wrapper. It fixes missing HF embedding getters before loading, uses integer attention masks, and conditionally materializes `talker`/`token2wav`. Its capture-start hook **unconditionally** calls `load_speakers()` with `<model_local_path>/spk_dict.pt`; even if optional speech modules are absent, this adapter does not skip the speaker-file load. Preserve that asset and the remote/model-specific loader's requirements.
+
+Qwen3 Omni MoE sets `INPUT_EMBEDDING_EXTRA_ARGS={"return_audio": False}`, uses integer masks, and declares its language MoE tree under `thinker.model.layers` (with `thinker.model.language_model.layers` as the transformers >=5.22 variant). The inherited capture method therefore calls the full wrapper's `generate(..., return_audio=False)`, not Qwen2.5's direct `thinker` call. It does **not** inherit Qwen2.5 Omni's conversation/audio dataset override: its class derives directly from `BaseQModel`. Its capture-start hook loads `spk_dict.pt` only if the file exists and handles optional `talker`/`code2wav` modules. Its `after_model_load()` retains an `AutoProcessor` for unquantized models so save includes processor/chat-template files. Use the actual adapter's preparation contract rather than copying a Qwen2.5 audio example unchanged.
+
+Gemma3n likewise has specialized first-layer positional/per-layer-input capture and replay, but neither Gemma3n class overrides `prepare_dataset()`. Its multimodal class requests a processor without inheriting Gemma3's conversation adapter. Treat processor loading, supported calibration sample formats, and replay support as separate capabilities.
+
+#### Gemma 3 checkpoint save/load compatibility
+
+`Gemma3ForConditionalGenerationGPTQ` ships dedicated checkpoint hooks that keep saved artifacts round-trippable between GPT-QModel, Hugging Face, and vLLM:
+
+* `checkpoint_key_for_save()`/`checkpoint_key_for_load()` translate between released HF checkpoint names and GPT-QModel's runtime tree through the reversed HF conversion map. Load additionally restores the missing `vision_tower.vision_model.*` hop: HF tensors live under `vision_tower.vision_model.*` while the shell exposes `model.vision_tower.*`.
+* `prepare_quantize_config_for_save()` injects `dynamic` exclusions `r"-:vision_tower\..*"` and `r"-:multi_modal_projector\..*"` so a reload without the definition's module tree (for example under vLLM) does not try to interpret dense vision weights as quantized.
+* `copy_checkpoint_auxiliary_files_for_save()` copies `preprocessor_config.json`, `processor_config.json`, and `tokenizer_config.json` next to the checkpoint so the saved directory loads standalone.
+
+Its `prepare_dataset()` override also accepts pretokenized calibration samples — mappings containing `input_ids` (with an optional `attention_mask`, no other keys) — in addition to conversation-formatted samples.
+
+Load-time key remapping handles both single-file and sharded safetensors checkpoints. For a sharded checkpoint it rewrites the index and each affected shard header in a temporary directory while copying tensor payload bytes unchanged, then cleans the temporary files after loading. Legacy language-model keys therefore reach the runtime tree without the malformed regex backreference previously introduced by an overlapping conversion rule; vision remapping and tied-weight restoration still apply.
+
+### Image and audio utilities
+
+#### Images: `gptqmodel/utils/image.py`
 
 ```python
-from gptqmodel import GPTQModel, QuantizeConfig
-from gptqmodel.quantization.config import (
-    ExpertsRoutingBypass,
-    ExpertsRoutingOverride,
-    MoEConfig,
-)
-
-# Model IDs and paths here are placeholders for a supported local checkpoint.
-config = QuantizeConfig(
-    bits=4,
-    group_size=128,
-    moe=MoEConfig(routing=ExpertsRoutingBypass(batch_size=4)),
-)
-model = GPTQModel.load("/models/source-moe", quantize_config=config)
-model.quantize(calibration_dataset, batch_size=1)
-model.save("/models/quantized-moe")
-
-# Alternative policies when constructing a configuration:
-normal_routing = None
-top_two = MoEConfig(routing=ExpertsRoutingOverride(num_experts_per_tok=2))
-all_via_router = MoEConfig(routing=ExpertsRoutingOverride(num_experts_per_tok="all"))
-all_via_replay = MoEConfig(routing=ExpertsRoutingBypass())
+def extract_vision_info(conversations: list[dict] | list[list[dict]]) -> list[dict]:
 ```
 
-`calibration_dataset` must already contain examples suitable for the selected architecture. Routing bypass is not identical to setting top-k to all: the lifecycle explicitly replays expert computations for collection and then uses the original routed forward for correct outputs when collection has not early-stopped; override instead adjusts supported routing attributes during the forward context. `ModuleLooper.MoERoutingOverrideContext` uses `set_moe_topk()`/`restore_moe_topk()` and restores original top-k state on exit, including when an exception propagates. Recognized routing fields are `top_k`, `moe_k`, and `num_experts_per_tok`; the utility clamps the resolved override again to each router's local expert count, which matters for models with more than one expert family.
-
-Dictionary normalization uses concrete routing class names:
+Source: [`gptqmodel/utils/image.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/image.py).
 
 ```python
-config = QuantizeConfig(
-    moe={
-        "routing": {
-            "class": "ExpertsRoutingOverride",
-            "num_experts_per_tok": "all",
-        }
-    }
-)
+def fetch_image(
+    ele: dict[str, str | Image.Image],
+    image_patch_size: int | None = None,
+    *, allow_private_addresses: bool = False,
+) -> Image.Image:
 ```
 
-The accepted class names are `ExpertsRoutingOverride` and `ExpertsRoutingBypass`; unknown classes or non-routing values raise `ValueError`. `MoEConfig.to_dict()` emits `{"routing": {"class": ..., ...dataclass_fields}}`, and quantization serialization stores MoE settings in metadata for reload.
+Source: [`gptqmodel/utils/image.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/image.py).
 
-### Place expert and dense pools separately
+`extract_vision_info()` accepts one conversation or a list of conversations. It scans list-valued message content and selects dictionaries with image/image_url/video keys or matching type names. It does not decode video, load files, or validate a complete conversation schema. These low-level helpers expect nonempty, structurally valid input; the Qwen3 adapter adds higher-level validation.
+
+| `fetch_image()` input | Behavior |
+|---|---|
+| PIL `Image.Image` | Return the supplied image object. |
+| HTTP(S) string | Download through `load_image_from_url()` (bounded fetch, see below), then decode with PIL. |
+| `file://...` | Strip the seven-character prefix and open locally. |
+| `data:image...base64,...` | Base64-decode and open a `BytesIO`. |
+| Other string | Open as a local path. |
+| Unrecognized/unusable input | Raise an error; the explicit unsupported-input path raises `ValueError`. |
+
+`image_patch_size=None` is accepted for call compatibility and discarded. This function does not resize, normalize, tile, or convert to RGB; the processor/adapter owns those operations. A bare `image_url` value is the image source; this helper does not unpack an OpenAI-style `{"url": ...}` value.
+
+Remote image downloads are bounded and diagnosed by `load_image_from_url()` in `utils/image.py`, which `fetch_image()` and the InternS1/Ovis2.5 adapters all route through:
+
+| Bound / behavior | Contract |
+|---|---|
+| Connect / read timeout | `(5.0, 30.0)` seconds by default; pass a number or `(connect, read)` pair as `timeout`. |
+| Wall-clock budget | One `120.0`-second `total_timeout` deadline covers worker startup, DNS, connection/TLS, headers, redirects, body transfer, retries, and backoff. Each network attempt runs in a fresh Python subprocess; an unfinished worker is killed and reaped before an error returns. |
+| Download cap | 32 MiB (`max_bytes`), enforced against `Content-Length` and while streaming. |
+| Decode cap | 64 Mpx (`max_pixels`), checked from declared dimensions before `Image.load()` allocates, so decompression bombs fail instead of spiking RSS. |
+| Retries | At most 3 attempts (`attempts`) with exponential backoff starting at 0.5 s (`backoff_seconds`) within the same deadline. Retryable failures include HTTP 408/425/429/500/502/503/504 and transient connection/body errors. Explicit request timeouts and an exhausted total deadline are terminal; URL/schema errors, other HTTP statuses, oversized bodies, and undecodable bytes are not retried. |
+| Failure | `ImageFetchError(RuntimeError)` carrying `.url` (shortened to 200 characters in the message) and `.reason`, so a failed calibration download is diagnosable instead of hanging or surfacing as an opaque PIL error. |
+
+`GPTQMODEL_IMAGE_FETCH_MAX_BYTES` and `GPTQMODEL_IMAGE_FETCH_MAX_PIXELS` override the byte/pixel limits when the call leaves them unset; non-integer values warn and fall back to the defaults, and resolved limits must be positive. Calibrating with untrusted remote media still deserves source control: bounded fetch limits resource exhaustion, not content suitability.
+
+Image decoding remains in the caller. The deadline is checked before and after decode, but it does not forcibly interrupt a running Pillow decoder; process teardown can also add a small scheduling/reaping interval beyond the network deadline. Timed-out requests and caller interruptions leave no live fetch child or its sockets. See [remote image fetch bounds](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/remote-image-fetch-bounds.md).
+
+#### Audio: `gptqmodel/utils/audio.py`
 
 ```python
-from gptqmodel import QuantizeConfig
-from gptqmodel.quantization.config import VramStrategy
-
-config = QuantizeConfig(
-    bits=4,
-    group_size=128,
-    dense_vram_strategy=VramStrategy.EXCLUSIVE,
-    dense_vram_strategy_devices=["cuda:0"],
-    moe_vram_strategy=VramStrategy.BALANCED,
-    moe_vram_strategy_devices=["cuda:0", "cuda:1"],
-    auto_forward_data_parallel=False,
-)
+def process_audio_info(conversations: list[dict] | list[list[dict]],
+                       use_audio_in_video: bool,
+                       sample_rate: int=16000,
+                       allow_private_addresses: bool=False
+                      ):
 ```
 
-This example requires two visible compute devices. Device indices are relative to `CUDA_VISIBLE_DEVICES` (also use `cuda:N` under ROCm). Pool resolution rejects any requested device outside the available compute-device list. Default `None` pools use the available device set; they do not create virtual devices.
+Source: [`gptqmodel/utils/audio.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/audio.py).
 
-Explicit strategy placement in `stage_subset.py` groups routed expert families so gate/up/down stay together. Building those MoE groups requires at least 16 recognized MoE projection modules across the layer's candidate modules in this revision. Within that eligible plan, balanced placement assigns groups round-robin across the MoE pool; exclusive placement uses its first device. Dense balanced placement groups related calculations, keeping Q/K/V together; eligible shared-expert projections use the dense serial path rather than being split as routed families. Pool selection does not add excluded routers or other `:!` entries to the quantization plan. These are placement groups, not tensor-parallel splits within a projection.
+| Parameter/content field | Default | Behavior |
+|---|---|---|
+| `conversations` | Required | Single conversation or batch of conversations. Only list-valued content is inspected. |
+| `use_audio_in_video` | Required | Whether video entries are considered as audio sources. |
+| `sample_rate` | `16000` | Target rate for file decoding and index rate used for NumPy-array slicing. |
+| `audio` / `audio_url` | Required for `type="audio"` | NumPy array, local path, file URL, HTTP(S), or base64 audio data URI. |
+| `audio_start`, `audio_end` | `0.0`, `None` | Time offset/end; arrays are sliced using `int(sample_rate * time)`. |
+| `video` / `video_url` | Required for video audio extraction | Path/URL with an audio track, checked using PyAV. |
+| `video_start`, `video_end` | `0.0`, `None` | Bounds for video audio decoding. |
 
-The looper activates explicit pool planning when a pool's device list is supplied or its strategy differs from `EXCLUSIVE`. Merely passing `EXCLUSIVE` with no device list does not activate that branch: the looper retains separate legacy/automatic scheduling behavior. Forward parallelism, compute-device filtering, module overrides, and backend capabilities remain additional constraints.
+The result is a list of waveforms or `None` when no audio is found. NumPy inputs with more than one dimension raise `ValueError("Support only mono audio")`; the array path does not resample or infer its original rate, so the caller must supply mono data at the requested rate. Other sources use `librosa.load(sr=sample_rate, offset=..., duration=...)[0]`. Remote sources are first fetched as bounded bytes and materialized in a temporary local file, then decoded with `audioread.ffdec.FFmpegAudioFile`; enabling video audio asserts that an audio stream exists. This helper decodes waveforms, not model-specific mel/features.
 
-## MoE lifecycle internals
+Remote image/audio/video fetches accept only HTTP(S), validate the initial URL and every redirect, and block private/loopback destinations unless `allow_private_addresses=True` is explicitly passed. Link-local, multicast, unspecified, and reserved destinations remain rejected even with that opt-in. Images retain the 32 MiB/64 Mi-pixel defaults; media byte loads use a 128 MiB cap. Downloads have bounded connect/read/total timeouts and at most five redirects. PyAV/FFmpeg operate on local materialized input with a restricted protocol whitelist rather than following arbitrary network protocols. Local/data images also receive pixel-limit checks before allocation. These are input-safety bounds, not permission to trust fetched content.
+
+#### Dependencies and hardware constraints
+
+| Component | Verified requirement / constraint |
+|---|---|
+| Core source revision | `requirements.txt` declares `torch>=2.13.0,<2.14.0` on Python <3.11 or `>=2.15.0` on Python >=3.11, `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11, `defuser>=0.0.30`, and `tokenicer>=0.0.14`; older releases can have different layouts/APIs. Defuser 0.0.30 adds `granitemoe_swa` expert defusion; 0.0.29 added the `afmoe`/`bailing_hybrid` registrations. |
+| Images | PIL/Pillow and requests are imported by `utils/image.py`; this revision requires `requests>=2.34.2`, Pillow >=12.3.0 on Python <3.11 or >=13.0.0 on Python >=3.11. |
+| Audio files/resampling | `librosa>=0.11.0` is the utility's install hint; a missing library raises `ValueError` when decoding is required. |
+| Remote audio | `audioread>=3.1.0` install hint plus the selected audioread FFmpeg backend. |
+| Video audio-stream check | `av>=16.0.1` install hint. Qwen2.5 Omni declares all three audio package versions in `require_pkgs`. |
+| Qwen3-VL video | Lazy import of `qwen_vl_utils.vision_process.fetch_video`; source suggests `pip install qwen-vl-utils` and does not pin its version here. Image-only preparation does not require this import. |
+| Remote model implementations | Definitions such as InternVL Chat and MiMo v2 require `trust_remote_code=True`; inspect remote code before enabling it. |
+| Accelerator placement | PyTorch CUDA/ROCm paths use `cuda:N` device names. Placement pools must be subsets of visible compute devices; they do not override backend/kernel compatibility. |
+| Apple Silicon | These Torch adapter/looper details are not an MLX execution contract. `GPTQModel.quantize_mlx()` is a separate path with a lazy `mlx_lm` import; see [MLX Apple Silicon](MLX-Apple-Silicon). |
+
+### MiMo mixed checkpoint sources
+
+`gptqmodel/utils/mimo.py` is a **weight source decoder**, not an audio/video preprocessing library. It recognizes MiMo v2 configurations combining FP8 and packed MXFP4 storage and reconstructs floating weights for the shell's current operation.
+
+```python
+def is_mimo_mixed_source(config: Any) -> bool:
+```
+
+Source: [`gptqmodel/utils/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/mimo.py).
+
+```python
+def decode_mxfp4(
+    weight: torch.Tensor, scale: torch.Tensor, *, target_dtype: torch.dtype
+) -> torch.Tensor:
+```
+
+Source: [`gptqmodel/utils/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/mimo.py).
+
+```python
+def decode_mimo_weight(
+    config: Any,
+    name: str,
+    weight: torch.Tensor,
+    lookup: Callable[[str], torch.Tensor | None],
+    *,
+    target_dtype: torch.dtype,
+) -> torch.Tensor | None:
+```
+
+Source: [`gptqmodel/utils/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/mimo.py).
+
+| Check / operation | Source contract |
+|---|---|
+| `is_mimo_mixed_source(config)` | Requires `model_type == "mimo_v2"`, quantization `quant_method == "fp8"`, and `store_dtype == "mxfp4"`. |
+| `is_mimo_encoded_weight(config, full_name, tensor)` | Recognizes FP8 E4M3 weights and uint8 expert MXFP4 weights; ignores non-weight names and `model.mtp.*`; validates supported dense dtypes. |
+| MXFP4 source | Weight and scale tensors must be uint8 matrices. A packed weight of shape `[out, packed_in]` decodes to `[out, 2 * packed_in]`; logical columns must be divisible by 32 and scales must have shape `[out, logical_in / 32]`. Scale byte 255 is rejected. The dispatcher requires `mxfp4_block_size=32` and loads `<weight_name>_scale`. |
+| FP8 source | Companion `<weight_name>_scale_inv` must be an FP32 matrix with finite positive values. `weight_block_size` must contain two positive integers; the scale grid must match the block geometry. |
+| Target dtype | `decode_mimo_weight()` accepts only FP16, BF16, or FP32 for recognized encoded weights. This dispatcher owns that validation; the lower-level `decode_mxfp4()` does not independently restrict target dtype to the same list. |
+| Fused QKV | Decoder validates configuration-derived Q/K/V geometry and applies scale layout rules rather than treating every fused tensor as an arbitrary dense matrix. |
+| Materialization | LazyTurtle invokes the MiMo decoder when copying encoded source tensors into a float shell. The loader requires a checkpoint-backed shell for this source type and rejects ordinary direct CPU fallback. |
+
+The `MimoV2QModel` tree supports fused/unfused attention names and dense/MoE MLP alternatives with non-strict matching. It handles checkpoint-omitted vision/audio tensors and wraps the inherited `run_input_capture()` to retain the original attention mask; the inherited method calls `self.model(**example, use_cache=...)`, rather than a MiMo-specific text-only submodel. Capture also retains full/sliding-window rotary inputs, and replay rebuilds the selected layer's mask and positional kwargs. These accommodations do not add a raw-media conversation/processor override to its inherited dataset preparation.
+
+### Bounded native-source calibration and MTP replay
+
+The following adapters expose model-specific source reads and replay boundaries for advanced EXL3 workflows. They are not a universal `GPTQModel.quantize()` runner, nor a guarantee that every listed checkpoint has been end-to-end revalidated on every accelerator. Preserve full causal state and calibration provenance instead of replacing attention or MTP history with isolated token rows.
+
+| Family / source API | Contract and boundary |
+| --- | --- |
+| Dots3 Note, `model_type="dots3_note"` | `Dots3NoteQModel` replaces the stacked routed expert container with individual gate/up/down modules under native per-expert names, preserving weighted top-k dispatch. The first decoder layer may be dense. Audio/vision and declared MTP tensors are native passthrough, not quantized by the text-only shell. |
+| Kimi K3 / legacy Kimi Linear | `KimiK3Source` reads one block at a time and decodes native MXFP4 expert weights; `prepare_moe()`/`finish_moe()` carry both `prefix_sum` and `block_residual`. `kimi_k3` and AttnRes/K3 configurations of `kimi_linear` **reject ordinary `quantize()`** because the stock looper cannot preserve this state. Native Transformers Kimi-Linear without AttnRes uses the [ordinary native definition](Supported-Models#kimilinearnativeqmodel) instead. |
+| Kimi K3 core / K3.1 | `kimi_k3_core_stream.py` captures causal projection inputs and preserves AttnRes state; `kimi_k3_core_format.py` validates padded EXL3 storage and crops to logical output widths during reconstruction. `KimiK31Source` adds checkpoint-specific K3.1 Pro MXFP4 and padding validation; it is not a new `MODEL_MAP` alias for arbitrary K3.1 models. |
+| GLM MLA/DSA core | `GlmBF16Source` owns returned tensors and retains one active safetensors reader, deferring routed experts until needed. `quantize_projection()` accepts calibrated K4/K6 projections with fresh raw Hessians, validates numerical evidence, and preserves declared synthetic-row counts. |
+| GLM full MTP / Flash | `glm5_mtp.py` and `glm5_flash_mtp.py` align target states with next-token inputs. `GlmFlashBF16Source` loads native Flash blocks with bounded KDA handling. Integrated definitions provide recovery/export and replay callbacks, including keep-mask alignment for transformed streams. |
+| GLM-5.3 checkpoint MTP envelope | `Glm5NextQModel` explicitly owns `enorm`, `hnorm`, `eh_proj`, and `shared_head.norm` as `:!` leaves on its checkpoint-only MTP layer. These stay in the source representation; their absence from ordinary target layers is permitted by the non-strict tree. |
+| Step5 | `Step5BF16Source` is gated to the declared `step5_vl`/`step5` geometry and FP32 norm/residual contract. Native core and staged causal replay, three MTP stages, and aligned next-token inputs are explicit helpers, not blanket support for arbitrary Step checkpoints. |
+| DeepSeek V4 / V4.1 | V4 definitions carry target-to-MTP replay and optional disk-backed output writers. `V41Source` supports bounded native source access and mapped PLE embeddings; direct full-table PLE reads are rejected. `V41ReplayBatch` owns mHC carry, shared compressed/index state, gathered PLE rows and target features. `V41RoutedBatch` is a separate reusable normalized FFN/router frontier, not the post-quantization propagation state. |
+
+For V4.1, `V41Capture` validates routed matrices, finite values, int64 indices, expert bounds and duplicate assignments before direct Hessian capture. Capture requires TF32 disabled. `v41_recovery.py` supplies explicit adjacent-rank recovery; `v41_mixed_replay.py` installs serialized EXL3 projections for reference replay, not a newly qualified serving kernel. `v41_checkpoint.py` saves typed replay/routed frontiers with provenance and requires the expected SHA-256 digest and exact provenance when loading. `V41MainInput` and `V41DSparkInput` keep target-input and dSpark preparation distinct: dSpark needs target feature history and the next known corpus token, not merely an arbitrary hidden-state row.
+
+The ordinary looper can now call a definition-owned `create_quantization_layer_output_writer()` and model replay callbacks. Disk-backed outputs are selected only when the definition/configuration supplies the writer; `offload_to_disk=True` alone does not enable every replay store. See [EXL3 durable recovery](EXL3#durable-capture-recovery-and-projection-checkpoints) for independent capture/projection resume boundaries.
+
+Source contracts:
+
+- [`dots3_note.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/dots3_note.py), [`kimi_k3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/kimi_k3.py), [`kimi_k31.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/kimi_k31.py).
+- [`glm5_core.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/glm5_core.py), [`glm5_mtp.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/glm5_mtp.py), [`glm5_flash_core.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/glm5_flash_core.py), [`glm5_flash_mtp.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/glm5_flash_mtp.py), [`step5_core.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/step5_core.py).
+- [`v41_source.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/v41_source.py), [`v41_replay.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/v41_replay.py), [`v41_capture.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/v41_capture.py), [`v41_checkpoint.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/v41_checkpoint.py).
+
+### MoE lifecycle internals
 
 `MoELifecycleHooks` in `gptqmodel/models/moe_lifecycle.py` locates declared `:moe` roots and uses the instance's compiled module plan to resolve expert containers. Routed families come from explicit nested `#` placeholders or declared fixed numeric expert indices under a MoE root; non-routed projection families beneath that root identify shared containers. Names such as `experts`, `shared_experts`, and `shared_expert` are examples, not discovery heuristics. Legacy hooks without a plan can explicitly declare container names, and definitions can provide a specialized hook implementation.
 
@@ -609,44 +672,13 @@ For an eligible subset, `MoELifecycleContext` stores the original root `forward`
 
 After explicit expert collection, replay pauses normal collection hooks while calling the original routed forward, avoiding double collection and preserving correct layer outputs. If an expert collection hook raises `StopForward`, the implementation propagates that capture stop before the original routed call; it does not promise a complete layer output in this early-stop path. Both forward executors tolerate that empty result: `run_single` already skips such a batch, and the data-parallel `run_parallel` in `looper/forward_executor.py` now mirrors the serial contract instead of raising `RuntimeError: Forward batch returned no output`, so a multi-GPU quantization run that reaches an early-stopping MoE subset no longer crashes. When no expert projection was explicitly replayed, the original forward runs with hooks still active. Replica-relative resolution and thread-local hook pausing matter when forwarding across devices; directly patching an original global module can target the wrong replica.
 
-### What `ExpertsRoutingBypass.batch_size` actually limits
+#### What `ExpertsRoutingBypass.batch_size` actually limits
 
 `stage_subset.py` classifies a subset as MoE when it contains at least `ModuleLooper._moe_subset_threshold`, which is **16** recognized MoE modules in this revision. Only a bypass routing object, positive non-`None` module batch size, and a stage requiring forward execution trigger the deterministic chunk path. It sorts subset module names and slices them into chunks of that size.
 
 This is not an input-example batch size, not a number of experts, not a universal limit for every small MoE, and not a hard total VRAM cap. Other modules, captured inputs, Hessians, replicas, and pending finalizers still consume memory. `normalize_bypass_batch_size()` accepts `None` or a positive int and coerces stripped positive digit strings such as `"2"`. Zero, negative values, bools, floats (including `2.0`), and other strings raise instead of silently disabling batching. The dataclass validates at construction, including tagged config dictionaries; the staged executor revalidates the current attribute so later mutations cannot bypass the guard. Use `None`, not zero, for unchunked execution.
 
-## Multimodal usage example
-
-Use real media and an architecture with the corresponding conversation adapter. This Qwen2.5-VL example uses an image, not video:
-
-```python
-from gptqmodel import GPTQModel, QuantizeConfig
-
-calibration_dataset = [
-    [
-        {
-            "role": "user",
-            "content": [
-                {"type": "image", "image": "/data/calibration/example.jpg"},
-                {"type": "text", "text": "Describe the objects and their positions."},
-            ],
-        }
-    ],
-]
-
-model = GPTQModel.load(
-    "/models/qwen2.5-vl-source",
-    quantize_config=QuantizeConfig(bits=4, group_size=128),
-)
-model.quantize(calibration_dataset, batch_size=1)
-model.save("/models/qwen2.5-vl-quantized")
-```
-
-This is a structural example, not a recommended calibration corpus size. Use representative conversations/media for the deployment workload. For a supported audio adapter, content items use `{"type": "audio", "audio": "/data/example.wav"}` (or supported array/URL forms); the adapter must actually call `process_audio_info()`.
-
-Saving retains the processor after the tokenizer so multimodal chat templates survive. Preserve architecture-specific speaker assets, remote Python files when required, and passthrough tensors declared by the model. A successful decoder-weight save alone is not proof of a complete multimodal model package.
-
-## Pitfalls and troubleshooting
+### Pitfalls and troubleshooting
 
 | Symptom / misconception | Check |
 |---|---|
@@ -664,7 +696,7 @@ Saving retains the processor after the tokenizer so multimodal chat templates su
 | MiMo direct-load failure | Mixed FP8/MXFP4 input requires a checkpoint-backed shell; generic HF CPU loading cannot preserve/interpret the encoded source correctly. |
 | Good quantization loss but broken multimodal inference | Validate the saved processor/template and dense tower/projector/skip weights as well as quantized decoder weights. Compare against an unquantized baseline using the exact rendered inputs. |
 
-## Source files
+### Source files
 
 * `gptqmodel/models/definitions/base_qwen2_vl.py`, `qwen2_vl.py`, `qwen2_5_vl.py`, `base_qwen3_vl.py`, `qwen3_vl.py` — language trees, multimodal preprocessing, processor validation, video helper, MoE VL expert structure.
 * `gptqmodel/models/definitions/qwen3_5.py`, `qwen3_5_moe.py`, `qwen3_5_text.py`, `qwen3_5_moe_text.py` — hybrid dense/MoE trees and distinct preprocessing inheritance.
@@ -680,7 +712,7 @@ Saving retains the processor after the tokenizer so multimodal chat templates su
 * `gptqmodel/models/loader.py`, `writer.py`, `auto.py` — architecture dispatch, Defuser/lazy source, saved processor and passthrough tensors.
 * `gptqmodel/utils/calibration.py`, `gptqmodel/utils/model.py`, `requirements.txt` — conversation normalization, modality enum, source-version dependencies.
 
-## See also
+### See also
 
 * [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree)
 * [Quantization Lifecycle](Quantization-Lifecycle)

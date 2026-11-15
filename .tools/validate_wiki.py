@@ -9,11 +9,11 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from update_navigation import headings
+from update_navigation import anchors
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = {p.stem: p for p in ROOT.glob("*.md")}
-ANCHORS = {name: {slug for _, _, slug in headings(path.read_text())} for name, path in PAGES.items()}
+ANCHORS = {name: anchors(path.read_text()) for name, path in PAGES.items()}
 RAW = "https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/"
 errors = []
 counts = {"links": 0, "python": 0, "signatures": 0, "svg": 0}
@@ -94,7 +94,7 @@ diagrams = json.loads((ROOT / ".tools/diagrams.json").read_text())
 expected = set()
 for diagram in diagrams:
     name = diagram["page"]
-    expected.add(name.lower() + ".svg")
+    expected.add(diagram.get("asset", name.lower() + ".svg"))
     if name not in PAGES:
         error("diagrams.json", f"missing diagram page: {name}")
     elif PAGES[name].read_text().count("<!-- workflow:start -->") != 1:

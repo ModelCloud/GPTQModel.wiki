@@ -1,14 +1,17 @@
-# Serving (OpenAI Server, vLLM, SGLang)
+# 🌐 Serving
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
+- [🧭 Choose the service boundary](#-choose-the-service-boundary)
+- [🚀 Use it: a loopback smoke service](#-use-it-a-loopback-smoke-service)
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Installation and version boundaries](#installation-and-version-boundaries)
+- [🔬 Go deeper: HTTP contract and engine adapters](#-go-deeper-http-contract-and-engine-adapters)
 - [Built-in OpenAI-like HTTP server](#built-in-openai-like-http-server)
 - [External-runtime checkpoint compatibility](#external-runtime-checkpoint-compatibility)
 - [vLLM integration](#vllm-integration)
@@ -22,6 +25,10 @@
 </details>
 <!-- navigation:end -->
 
+<a id="serving-openai-server-vllm-sglang"></a>
+
+Choose how your application reaches a quantized model: a small local HTTP endpoint or an in-process external engine. **For:** developers moving from a working generation call to a service.
+
 ## Overview
 
 GPT-QModel has three distinct serving/inference integration paths:
@@ -34,7 +41,71 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`39b62765e`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
+
+## 🧭 Choose the service boundary
+
+| Need | Choose this when | Consider another path when |
+| --- | --- | --- |
+| Small local HTTP integration | `model.serve()` has the endpoint/auth shape you need | You need streaming, batching, request scheduling, TLS configuration, or a complete OpenAI API |
+| vLLM inside Python | Your format/runtime satisfies the vLLM adapter gates | You want HTTP serving; use that engine's own server separately |
+| SGLang inside Python | Your format/runtime satisfies the SGLang adapter gates | You expect HF-compatible token-tensor output; this adapter returns text |
+
+**Before serving:** successfully load and generate from the same saved checkpoint/backend; [install the selected optional extra](#installation-and-version-boundaries) in its own compatible environment; and decide where authentication/network exposure belongs. Native GPT-QModel support does not qualify an external engine. NVIDIA CUDA and AMD ROCm must each satisfy the engine's device/kernel requirements; the presence of Triton is not enough.
+
+## 🚀 Use it: a loopback smoke service
+
+Start with the [minimal example](#example-local-http-serving) below. It binds `127.0.0.1:8000` and uses the small built-in shim, not an engine scheduler. Keep loopback binding for a first test. For non-loopback exposure, configure `api_key=` and a trusted service boundary; bearer authentication alone is not TLS or rate limiting. Supply keys securely in application configuration, never committed examples.
+
+### Example: local HTTP serving
+
+```python
+from gptqmodel import GPTQModel
+
+model = GPTQModel.load(
+    "ModelCloud/Llama-3.2-1B-Instruct-gptqmodel-4bit-vortex-v2.5",
+    device="cuda:0",
+)
+model.serve(host="127.0.0.1", port=8000, async_mode=True)
+model.serve_wait_until_ready(timeout=30)
+
+# Keep the owning process alive while serving.
+# Call model.serve_shutdown() when the service should exit.
+```
+
+```shell
+curl http://127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "local-model",
+    "messages": [{"role": "user", "content": "What is quantization?"}],
+    "max_tokens": 64,
+    "temperature": 0.0,
+    "n": 1
+  }'
+```
+
+The request's `model` field is optional and does not select a model. The server owns one loaded model, and the response uses `model.config.name_or_path` captured at server construction.
+
+### ✅ Check readiness, then make one request
+
+From another terminal while the service is running:
+
+```bash
+curl --fail http://127.0.0.1:8000/health
+curl --fail http://127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Name the capital of France."}],"max_tokens":16}'
+```
+
+These calls assume **no API key** in the loopback demo. If configured, add your bearer token without putting it in shared shell history or logs. Health is intentionally unauthenticated. A healthy response is readiness evidence, not throughput/quality qualification. A `chat.completion` response shape does not imply support for other OpenAI endpoints or streaming.
+
+For a background application, use `async_mode=True`, wait with `serve_wait_until_ready(...)`, and pair its lifetime with `serve_shutdown()`. Synchronous serving blocks. See the endpoint/auth tables below before changing binding, request sizes, or shutdown behavior.
+
+Next: [checkpoint compatibility](#external-runtime-checkpoint-compatibility), [quality validation](Evaluation), or the [built-in limitations](#response-schema-and-compatibility).
+
+
+Public source for this guide: [gptqmodel/utils/openai_server.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/openai_server.py) · [gptqmodel/utils/vllm.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/vllm.py) · [gptqmodel/utils/sglang.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/sglang.py) · [docs/openai-server-exposure.md](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/openai-server-exposure.md). Examples and declarations target [revision `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1); older pinned citations below retain their original evidence scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -77,6 +148,10 @@ pip install 'gptqmodel[sglang]' --no-build-isolation
 
 Neither adapter imposes a single global CUDA/ROCm version or hardware architecture floor. The installed engine build, its quantization implementation, and the checkpoint/model architecture determine support. Match the engine's PyTorch/CUDA or ROCm build; importing an installed but incompatible engine is not equivalent to the package being absent. MLX is a different backend, not a replacement implementation of vLLM/SGLang: see [MLX Apple Silicon](MLX-Apple-Silicon).
 
+## 🔬 Go deeper: HTTP contract and engine adapters
+
+These paths have different input/output types and independent format/dependency gates. Read the relevant adapter section before reusing HF generation kwargs or putting the endpoint behind a public service.
+
 ## Built-in OpenAI-like HTTP server
 
 ### Startup API and defaults
@@ -117,36 +192,6 @@ def wait_until_ready(self, timeout: int = 30, check_interval: float = 0.1):
 | Readiness `check_interval` | `0.1` seconds | Poll interval for that flag. |
 
 These are Python method arguments. `openai_server.py` does not define a standalone CLI flag parser, worker-count option, or TLS configuration API. Uvicorn is constructed with `log_level="info"`.
-
-### Example: local HTTP serving
-
-```python
-from gptqmodel import GPTQModel
-
-model = GPTQModel.load(
-    "ModelCloud/Llama-3.2-1B-Instruct-gptqmodel-4bit-vortex-v1",
-    device="cuda:0",
-)
-model.serve(host="127.0.0.1", port=8000, async_mode=True)
-model.serve_wait_until_ready(timeout=30)
-
-# Keep the owning process alive while serving.
-# Call model.serve_shutdown() when the service should exit.
-```
-
-```shell
-curl http://127.0.0.1:8000/v1/chat/completions \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "local-model",
-    "messages": [{"role": "user", "content": "What is quantization?"}],
-    "max_tokens": 64,
-    "temperature": 0.0,
-    "n": 1
-  }'
-```
-
-The request's `model` field is optional and does not select a model. The server owns one loaded model, and the response uses `model.config.name_or_path` captured at server construction.
 
 ### Authentication, health, and shutdown policy
 

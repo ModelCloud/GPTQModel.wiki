@@ -1,32 +1,47 @@
-# MLX (Apple Silicon)
+# MLX (Apple Silicon) 🍎
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
-- [Overview](#overview)
+- [🧭 Choose and understand](#-choose-and-understand)
+- [🚀 Use it](#-use-it)
 - [Workflow at a glance](#workflow-at-a-glance)
-- [Requirements and installation](#requirements-and-installation)
-- [Concepts: method, checkpoint, runtime, and tensor layout](#concepts-method-checkpoint-runtime-and-tensor-layout)
-- [Quantize a model directly in MLX](#quantize-a-model-directly-in-mlx)
-- [Native weight-level quantization APIs](#native-weight-level-quantization-apis)
-- [Native ParoQuant path](#native-paroquant-path)
-- [Native EXL3 path](#native-exl3-path)
-- [Automatic MLX acceleration inside Torch workflows](#automatic-mlx-acceleration-inside-torch-workflows)
-- [Loading existing checkpoints for MLX inference](#loading-existing-checkpoints-for-mlx-inference)
-- [Packed layouts and exact transcoding](#packed-layouts-and-exact-transcoding)
-- [Executing MLX qlinear kernels](#executing-mlx-qlinear-kernels)
-- [Benchmarks and numerical validation](#benchmarks-and-numerical-validation)
-- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
-- [Source files](#source-files)
-- [See also](#see-also)
+- [🔬 Go deeper](#-go-deeper)
 
 </details>
 <!-- navigation:end -->
 
-## Overview
+<a id="mlx-apple-silicon"></a>
+
+Run and quantize supported models with Apple’s native MLX stack. This page is for Mac users choosing a first workflow, and for developers who need to understand how an existing packed checkpoint becomes an MLX executable layer.
+
+## 🧭 Choose and understand
+
+Start with the kind of artifact you have, rather than a kernel name. If you are still choosing a quantization approach, visit [Choosing a Method and Dtype](Choosing-a-Method-and-Dtype); if you already have a checkpoint, keep its method and layout metadata intact.
+
+| Route | Choose this when | Consider another path when |
+| --- | --- | --- |
+| Native MLX-LM model quantization | You have a supported dense model and want an MLX directory using GPTQ or AWQ. | You need a full-model route for another algorithm; weight-level primitives do not supply that lifecycle. |
+| Existing checkpoint → MLX inference | You have a supported packed GPTQ/AWQ or another explicitly supported layout and want generation on Apple Silicon. | Its qtype, dimensions, or model architecture are not supported by the converter/runtime. |
+| MLX acceleration inside a Torch quantization run | You want supported processors to offload eligible weight work to MLX. | You expect that acceleration to export an MLX-LM model automatically. |
+| Native weight-level APIs | You are implementing a processor or studying one layer’s packing and math. | You want a ready-to-run complete model quantizer. |
+
+**Before you begin:** use Apple Silicon with the optional MLX dependencies, verify that MLX-LM supports the model, and budget memory for the dense source plus calibration/workspace. Hardware availability alone does not establish support for every method or packed layout.
+
+| Reading level | Start here |
+| --- | --- |
+| Choose / understand | The route table above and [checkpoint versus runtime concepts](#concepts-method-checkpoint-runtime-and-tensor-layout) |
+| Use it | [Requirements](#requirements-and-installation), [native model quantization](#quantize-a-model-directly-in-mlx), or [load an existing checkpoint](#loading-existing-checkpoints-for-mlx-inference) |
+| Go deeper | [Weight-level APIs](#native-weight-level-quantization-apis), [exact transcoding](#packed-layouts-and-exact-transcoding), and [dtype/validation contracts](#benchmarks-and-numerical-validation) |
+
+The high-level `quantize_mlx` method accepts **GPTQ or AWQ**. GPTAQ and RTN are separate choices at the lower-level/processor layer; their presence in the native API inventory does not broaden that high-level argument. See [QuantizeConfig](QuantizeConfig-Reference) for the GPTQ/GPTAQ/RTN distinction.
+
+Guide source: [mlx_native.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/mlx_native.py), [mlx.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/mlx.py).
+
+### Overview
 
 The contracts below describe [source revision 1acb30fe9](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287); installed MLX-LM behavior and supported architectures can also vary by dependency version.
 
@@ -40,25 +55,9 @@ GPT-QModel's MLX support has three separate entry points:
 
 The third row is not an extended method list for the first row. In particular, `quantize_mlx(method="exl3")`, `method="rtn"`, `method="fp8"`, `method="qqq"`, and `method="paroquant"` are not accepted by the high-level native MLX-LM factory in this source tree. The existence of a native weight primitive does not imply a complete model calibration/export interface for that method.
 
-<!-- workflow:start -->
-## Workflow at a glance
+## 🚀 Use it
 
-![MLX artifacts versus runtimes. Native model quantization and packed-checkpoint conversion are separate routes.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/mlx-apple-silicon.svg)
-
-**Reading the diagram:** Alternative routes. Failed transfer may requantize ordinary GPTQ/AWQ or reject special formats. A custom converted runtime is not automatically a stock MLX-LM reloadable export.
-
-<details>
-<summary>Text version of the workflow</summary>
-
-- **Native MLX-LM quantization:** Load in MLX-LM → Calibration tokens → GPTQ or supported AWQ → Save MLX-LM artifact.
-- **Packed checkpoint transfer:** Saved quantized model → Validate source state → Transcode packed state → Construct MLX runtime.
-
-</details>
-
-[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/mlx-apple-silicon.svg)
-<!-- workflow:end -->
-
-## Requirements and installation
+### Requirements and installation
 
 The `mlx` optional dependency group in `pyproject.toml` declares:
 
@@ -76,47 +75,9 @@ The native compute kernels use `mx.fast.metal_kernel` and target Apple Silicon/M
 
 “Native MLX” does not mean every operation runs on the GPU: MLX's Cholesky and triangular inverse operations used here execute on the MLX CPU stream. They do not transfer the model into a Torch quantizer, but they do contribute to calibration/quantization time and memory use.
 
-## Concepts: method, checkpoint, runtime, and tensor layout
+### Quantize a model directly in MLX
 
-| Concept | Meaning in this backend |
-| --- | --- |
-| Native MLX-LM affine storage | Packed uint32 codes, scales, and **additive biases**. Reconstruction is `code * scale + bias`; this is not a GPTQ packed-zero tensor. |
-| GPTQ/AWQ checkpoint conversion | Reads method-specific packed words, zero points, scale dtype, activation-order metadata, and layout. A same-bit conversion need not mean dequantize/requantize. |
-| Pseudo-quantization | Returns floating values reconstructed from discrete codes. Those values are useful to calibration and error accounting but are not by themselves a packed inference checkpoint. |
-| EXL3 weight orientation | Quantization pipeline uses `[input_features, output_features]`, unlike most weight primitives' `[output_features, input_features]`. |
-| Native/custom runtime | Some converted layers require project MLX modules that MLX-LM's ordinary `QuantizedLinear` loader cannot reconstruct. Runtime construction and portable checkpoint serialization are different promises. |
-| FP8 and GGUF | Quantized byte payloads have their own scale and block conventions; they are not integer-affine aliases. |
-
-See [Packing Formats and Compatibility](Packing-Formats-and-Compatibility) before interchanging files between GPT-QModel, Transformers, MLX-LM, and GGUF consumers.
-
-## Quantize a model directly in MLX
-
-The public wrapper in `gptqmodel/models/auto.py` is:
-
-```python
-@staticmethod
-def quantize_mlx(model_id_or_path: str, output_path: str, method: str = "gptq", **kwargs):
-    ...
-```
-
-It delegates to `gptqmodel.quantization.mlx_native.quantize_mlx`:
-
-```python
-def quantize_mlx(
-    model_id_or_path: str,
-    output_path: str,
-    method: str = "gptq",
-    bits: int = 4,
-    group_size: int = 64,
-    num_samples: int = 128,
-    sequence_length: int = 512,
-    trust_remote_code: bool = False,
-    calibration_data=None,
-    seed: int = 123,
-    **kwargs,
-):
-    ...
-```
+Use `GPTQModel.quantize_mlx` for the supported high-level GPTQ/AWQ route. Replace the model placeholder below with a dense model directory or real Hub ID supported by MLX-LM. The example uses the loader’s default calibration-data route; customize it with representative tokenized data for your workload.
 
 ```python
 from gptqmodel import GPTQModel
@@ -146,6 +107,131 @@ output = GPTQModel.quantize_mlx(
 | Return | The `output_path` after `mlx_lm.utils.save` completes |
 
 The loader uses `lazy=True, return_config=True`. For a Hub ID, saving resolves the cached `config.json` with `hf_hub_download(..., local_files_only=True)` to locate the source artifact directory. The source must therefore have been materialized in the local Hub cache by loading; this final lookup is not an independent network download.
+
+<details>
+<summary>📖 High-level API signatures</summary>
+
+```python
+@staticmethod
+def quantize_mlx(model_id_or_path: str, output_path: str, method: str = "gptq", **kwargs):
+    ...
+```
+
+Native implementation signature:
+
+```python
+def quantize_mlx(
+    model_id_or_path: str,
+    output_path: str,
+    method: str = "gptq",
+    bits: int = 4,
+    group_size: int = 64,
+    num_samples: int = 128,
+    sequence_length: int = 512,
+    trust_remote_code: bool = False,
+    calibration_data=None,
+    seed: int = 123,
+    **kwargs,
+):
+    ...
+```
+
+</details>
+
+### Loading existing checkpoints for MLX inference
+
+```python
+from gptqmodel import GPTQModel
+
+model = GPTQModel.load("organization/quantized-model", backend="mlx")
+text = model.generate(prompt="Explain groupwise quantization.", max_tokens=128)
+```
+
+This is the **GPT-QModel checkpoint conversion route**, not the direct native MLX-LM quantization route. To consume the latter's saved artifact, use MLX-LM:
+
+```python
+from mlx_lm import load, generate
+
+model, tokenizer = load("./model-mlx-gptq")
+text = generate(model, tokenizer, prompt="Explain groupwise quantization.")
+```
+
+#### Checkpoint holders versus executing kernels
+
+`gptqmodel/nn_modules/qlinear/mlx.py` contains **Torch checkpoint holders** and conversion validators, not the final MLX `nn.Module` implementations. Their `forward` raises an error requiring conversion before inference. The common validator requires Darwin ARM64, importable MLX/MLX-LM, and `mx.metal.is_available()`.
+
+The holders declare MPS as their Torch-side device, FP16 checkpoint dtype, no training, no adapters, sharding support, and no automatic feature padding. These declarations do **not** mean the final MLX layer rejects BF16 activations: checkpoint validation and activation execution are separate stages.
+
+| Holder class in `qlinear/mlx.py` | Source format / method | Bits | Declared group sizes | Feature alignment `(input, output)` |
+| --- | --- | --- | --- | --- |
+| `MlxQuantLinear` | GPTQ / GPTQ_V2 / GPTQ_P | `2,3,4,5,6,7,8` | `-1,16,32,64,128,256,512,1024` | `(32,32)` |
+| `GPTQMarlinMlxQuantLinear` | GPTQ Marlin | `4,8` | `-1,32,64,128` | `(32,32)` |
+| `GPTQBitBLASMlxQuantLinear` | GPTQ BitBLAS | `2,4,8` | `-1,32,64,128` | `(32,32)` |
+| `AwqMlxQuantLinear` | AWQ GEMM | `2,3,4,5,6,7,8` | `-1,16,32,64,128` | `(8,8)` |
+| `AWQMarlinMlxQuantLinear` | AWQ Marlin | `4,8` | `-1,32,64,128` | `(8,8)` |
+| `AWQBitBLASMlxQuantLinear` | AWQ BitBLAS | `2,3,4,5,6,7,8` | `-1,32,64,128` | `(16,16)` |
+| `AwqGemvMlxQuantLinear` | AWQ GEMV | `4` | `-1,64,128` | `(32,64)` |
+| `AwqGemvFastMlxQuantLinear`, `LLMAwqMlxQuantLinear` | AWQ GEMV_FAST / LLM_AWQ | `4` | `-1,16,32,64,128` | `(64,8)` |
+| `ParoMlxQuantLinear` | ParoQuant | `4` | `-1,16,32,64,128` | `(32,8)` |
+| `QQQMlxQuantLinear` | QQQ | `4` source bits | `-1,128` | `(64,64)` |
+| `GGUFMlxQuantLinear` | Supported GGUF types below | `1,2,4,5,6,8` | Format/block dependent | `(32,8)` plus full source blocks |
+| `FP8MlxQuantLinear` | FP8 | `8` | Scale-method dependent | `(1,1)`; native MXFP8 adds 32-input alignment |
+| `BitsAndBytesMlxQuantLinear` | BNB NF4/FP4/INT8 | `4,8` | Format dependent | `(1,1)` |
+
+The table is a **registry declaration**, not the entire compatibility test. The repackers have additional constraints, notably native affine `_pack_rows` requires input width divisible by 32. Group-16 requires 32-input alignment even where a class declares a weaker generic alignment. Requested whole-row `-1` must map to a supported effective group or an input width >=128 divisible by 128. Shapes, source class, zero layout, `g_idx`, scale dtype, and runtime metadata are validated too.
+
+GPTQ holders require `desc_act=False` and monotonically grouped `g_idx == arange(in_features)//group_size`; nontrivial activation-order permutations are not silently discarded. GPTQ/GPTQ_V2 require normalized raw-zero v2 state (`REQUIRES_FORMAT_V2=True`); GPTQ_P is explicitly accepted with raw zero codes despite legacy metadata. The Marlin holder repairs legacy zero-minus-one storage before MLX packing. GPTQ Marlin is symmetric-only. AWQ GEMM also declares `desc_act=False`; several AWQ-specific source holders permit both metadata values. ParoQuant and QQQ require symmetric source layouts.
+
+#### Conversion lifecycle and fallback
+
+```python
+def convert_gptq_to_mlx_weights(
+    model_id_or_path: str,
+    model: Union[PreTrainedModel, BaseQModel],
+    gptq_config: dict,
+    lm_head_name: str,
+):
+    ...
+```
+
+The conversion wrapper in `utils/mlx.py` runs conversion under `mx.stream(mx.cpu)` while restoring the prior stream afterward. `_packed_mlx_weights` validates each supported source layer, transcodes checkpoint weights, creates the MLX-LM architecture from config, quantizes matching leaf modules, installs custom runtime wrappers, and loads transferred arrays. If packed layer names do not match the architecture's `to_quantized` modules, it returns `None` rather than pretending that the mapping succeeded.
+
+Supported conversion format values are `GPTQ`, `GPTQ_V2`, `GPTQ_P`, `GEMM`, `GEMV`, `GEMV_FAST`, `LLM_AWQ`, `MARLIN`, `BITBLAS`, `PAROQUANT`, `QQQ`, `GGUF`, `FP8`, `BITSANDBYTES`, `EXL3`, `MXFP4_MACAQ`, and `NF12`. This top-level list is broader than any one holder's bit/group contract; NF12's fixed 12-bit width bypasses the ordinary integer-bit gate. Nonempty dynamic configurations have a separate bit-override validation path; do not assume every base-format width is accepted there.
+
+Every nonempty dynamic rule must explicitly contain `bits`: this conversion wrapper reads `config["bits"]` rather than inheriting the base value. A group-size-only rule therefore raises `KeyError` here even if it is valid for the ordinary `QuantizeConfig` path. Empty rule dictionaries skip this bit check. This is a conversion limitation, not a general dynamic-configuration requirement.
+
+| Conversion case | Behavior |
+| --- | --- |
+| Transferable packed source | Preserves supported checkpoint semantics through a method-specific transcode; logs transfer without requantization. This is not a statement that every method retains the original bit width; grouped QQQ and seven-bit affine sources change storage width as described below. |
+| Untransferable ordinary GPTQ/AWQ | Legacy fallback dequantizes source layers, casts to FP16, builds an MLX-LM model, and calls `quantize_model`; this is **requantization**, not a bit-exact transcode |
+| Legacy fallback group `-1` or `16` | Changes the config's group size to 64 before requantization |
+| Special formats without transferable state | ParoQuant, QQQ, GGUF, FP8, BNB, EXL3, MACaQ, NF12, GEMV, GEMV_FAST, LLM_AWQ, Marlin, and BitBLAS raise instead of taking the generic requantization fallback |
+| Custom-runtime marker | `_gptqmodel_group16_runtime` or `_gptqmodel_custom_mlx_runtime` tells `models/loader.py` to retain the constructed runtime model directly |
+| Ordinary native runtime | Loader uses a temporary MLX-LM save/config/tokenizer directory and reloads it with `mlx_lm.load` |
+
+Do not assume every returned runtime can be serialized and reloaded by stock MLX-LM. The custom markers exist precisely because the ordinary loader only reconstructs native quantized layers. The generic fallback also consumes/empties parts of the source model during conversion; it is not an API for retaining two independently usable model copies.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![MLX artifacts versus runtimes. Native model quantization and packed-checkpoint conversion are separate routes.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/mlx-apple-silicon.svg)
+
+**Reading the diagram:** Alternative routes. Failed transfer may requantize ordinary GPTQ/AWQ or reject special formats. A custom converted runtime is not automatically a stock MLX-LM reloadable export.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Native MLX-LM quantization:** Load in MLX-LM → Calibration tokens → GPTQ or supported AWQ → Save MLX-LM artifact.
+- **Packed checkpoint transfer:** Saved quantized model → Validate source state → Transcode packed state → Construct MLX runtime.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/mlx-apple-silicon.svg)
+<!-- workflow:end -->
+
+## 🔬 Go deeper
+
+The sections below separate full-model workflows, per-weight primitives, checkpoint holders, and executable modules. A lossless layout conversion preserves codes and metadata; requantizing onto a new grid can change values.
 
 ### Native GPTQ model algorithm
 
@@ -179,7 +265,7 @@ The weight primitive accepts rank-2 or rank-3 weights, flattens output prefixes,
 
 Remaining leaf modules with `to_quantized` use the **fallback** bits/group size, defaulting to 6-bit/64. Widths with no eligible group are marked `False` in the returned quantization config; per-layer group reductions are explicitly recorded. Thus a “4-bit” native GPTQ run may deliberately include 6-bit fallback modules and unquantized modules. This path is not equivalent to selecting every Torch GPTQ option such as activation ordering or static groups.
 
-### Native AWQ model algorithm
+#### Native AWQ model algorithm
 
 ```python
 GPTQModel.quantize_mlx(
@@ -193,11 +279,42 @@ GPTQModel.quantize_mlx(
 
 AWQ delegates to MLX-LM: it looks up `AWQ_MODEL_CONFIGS[config["model_type"]]`, rejects unsupported model types, distributes calibration with `dist_split(..., mx.distributed.init())`, calls `awq_quantize`, and runs `update_config`. The supported model table and AWQ keyword defaults belong to the installed MLX-LM version, not GPT-QModel's Torch AWQ processor. See [AWQ](AWQ).
 
-## Native weight-level quantization APIs
+### Concepts: method, checkpoint, runtime, and tensor layout
+
+| Concept | Meaning in this backend |
+| --- | --- |
+| Native MLX-LM affine storage | Packed uint32 codes, scales, and **additive biases**. Reconstruction is `code * scale + bias`; this is not a GPTQ packed-zero tensor. |
+| GPTQ/AWQ checkpoint conversion | Reads method-specific packed words, zero points, scale dtype, activation-order metadata, and layout. A same-bit conversion need not mean dequantize/requantize. |
+| Pseudo-quantization | Returns floating values reconstructed from discrete codes. Those values are useful to calibration and error accounting but are not by themselves a packed inference checkpoint. |
+| EXL3 weight orientation | Quantization pipeline uses `[input_features, output_features]`, unlike most weight primitives' `[output_features, input_features]`. |
+| Native/custom runtime | Some converted layers require project MLX modules that MLX-LM's ordinary `QuantizedLinear` loader cannot reconstruct. Runtime construction and portable checkpoint serialization are different promises. |
+| FP8 and GGUF | Quantized byte payloads have their own scale and block conventions; they are not integer-affine aliases. |
+
+See [Packing Formats and Compatibility](Packing-Formats-and-Compatibility) before interchanging files between GPT-QModel, Transformers, MLX-LM, and GGUF consumers.
+
+### Automatic MLX acceleration inside Torch workflows
+
+Several ordinary Torch quantization/packing paths can select MLX internally. This does **not** select the MLX inference backend, extend the high-level `quantize_mlx(method=...)` list, or mean the entire quantization loop runs in MLX. Their availability probes require Darwin ARM64 and importable `mlx.core`; unlike checkpoint-holder validation, these probes do not explicitly call `mx.metal.is_available()`.
+
+| Calling path | Minimum weight elements | Additional selection conditions in this revision |
+| --- | ---: | --- |
+| `quantization/rtn.py` | `256 * 1024` | Rank-2 CPU/MPS weight, no smoothing, integer bits `2..8`, positive group size or `-1`. |
+| `quantization/foem.py` | `256 * 1024` | CPU/MPS weight and same-device inverse factor; FOEM config with `alpha=0`, `beta` in `[0,1]`; no activation order, static groups, or MSE search; integer bits `2..8`; group `16,32,64,128` dividing width and equal to `blocksize`. |
+| `quantization/qqq.py` | `4_194_304` | CPU/MPS weight and same-device non-`None` inverse factor; debug disabled; `blocksize=128`; group `-1` or width-dividing `128`; no static groups or MSE search; symmetric quantizer with matching group metadata and maximum code `7` for whole-row or `15` for grouped operation. |
+| `nn_modules/qlinear/gguf.py` packing | `2 * 1024 * 1024` | Counts the contiguous FP32 CPU matrix after optional smoothing and input padding; otherwise uses the existing non-MLX GGUF packer. |
+| `nn_modules/qlinear/fp8.py` packing | `60 * 1024 * 1024` | Supported MLX FP8 format; counts the contiguous FP32 CPU matrix after optional smoothing. |
+| `nn_modules/qlinear/bitsandbytes.py` four-bit packing | `4 * 1024 * 1024` | Four-bit branch; matrix has been converted to its configured compute dtype. |
+| `nn_modules/qlinear/bitsandbytes.py` INT8 packing | `8 * 1024 * 1024` | INT8 branch; source matrix has been converted to FP16. |
+| `looper/exllamav3_processor.py` | No element threshold in this branch | CPU/MPS target, captured Hessian, and positive captured sample count. Uses the native EXL3 bridge instead of the CUDA/HIP route. |
+| `looper/paroquant_processor.py` optimization | No element threshold in this branch | Nonempty captured inputs, CPU/MPS weight, module optimization scope, `opt_stage_impl="fast"`, and gradient checkpointing disabled. |
+
+These are dispatch conditions, not a substitute for each primitive's shape/dtype validation. The weight-level GPTAQ helper is exposed separately; its existence does not establish automatic dispatch from the Torch GPTAQ loop.
+
+### Native weight-level quantization APIs
 
 These APIs operate on MLX arrays and are opt-in building blocks. Unless noted, a weight uses `[out_features, in_features]`. Caller-owned calibration, activation ordering, smoothing, packer selection, and model serialization are not implicitly supplied.
 
-### RTN, GPTAQ, FOEM, and QQQ
+#### RTN, GPTAQ, FOEM, and QQQ
 
 ```python
 def quantize_rtn_weight_mlx(weight, *, bits=4, group_size=128, sym=True):
@@ -242,7 +359,7 @@ def qqq_quantize_weight_mlx_with_loss(
 
 QQQ per-channel (`-1`) uses fixed row scales and signed codes `[-7,7]`, returning no extra scale. Group-128 uses dynamic unsigned codes `[0,15]` with zero point 8 and returns original-weight int8 row scales (`max_abs/127`, with zero-row handling). Activation ordering and MSE search are caller responsibilities. See [QQQ](QQQ).
 
-### FP8 byte encoding
+#### FP8 byte encoding
 
 ```python
 def quantize_fp8_weight_mlx(
@@ -259,7 +376,7 @@ def quantize_fp8_weight_mlx(
 
 The stored scale is the **multiplicative encoding/inverse-dequantization scale**: values are encoded after multiplication by it. Decoding divides codebook values by it. This is not interchangeable with an affine integer group scale. The Metal encoder explicitly handles signed zero according to the FP8 format, saturation, ties-to-even rounding, float32 subnormal inputs, and scale overflow. See [FP8 and NVFP4](FP8-and-NVFP4).
 
-### Bitsandbytes payloads
+#### Bitsandbytes payloads
 
 ```python
 def quantize_4bit_weight_mlx(weight, *, quant_type="nf4", block_size=64, compress_statistics=False):
@@ -275,7 +392,7 @@ Uncompressed output is `(packed_uint8, FP32_block_absmax)`. With `compress_stati
 
 Int8 returns `(int8_row_codes, FP32_row_absmax)` using row normalization to 127 and ties-to-even. These are quantized weight payloads; the function does not itself install a full bitsandbytes module or model export. See [BitsAndBytes](BitsAndBytes).
 
-### GGUF block-byte packing
+#### GGUF block-byte packing
 
 ```python
 def gguf_quantize_weight_mlx(weight, qtype: str):
@@ -300,7 +417,7 @@ def gguf_quantize_weight_mlx(weight, qtype: str):
 
 At this weight-level entry point, `_S`/`_M` K aliases select the same block kernel; they do not independently implement a model-wide mixed-precision policy. `Q1_0` stores mean-absolute FP16 scale and sign bits. `Q2_0` uses ternary values inside a two-bit code layout. `TQ1_0` packs base-3 symbols, while `TQ2_0` stores two-bit ternary symbols. Ternary kernels choose a parallel launch at 65,536 blocks. FP4 scale encoding differs between MXFP4 and NVFP4. Do not substitute one format's bytes for another merely because nominal bits are similar. See [GGUF](GGUF).
 
-## Native ParoQuant path
+### Native ParoQuant path
 
 The path is split into rotation, pseudo-quantization, checkpoint packing, and module-scope optimization. These functions are not aliases for the native MLX-LM AWQ algorithm.
 
@@ -378,7 +495,7 @@ The optimizer initializes zero theta and unit channel scales, subsamples evenly 
 
 The packer serializes AWQ lane order `[0,2,4,6,1,3,5,7]` and zero point 8. Rotations and runtime channel scales remain essential metadata; the qweight alone is insufficient. See [ParoQuant](ParoQuant).
 
-## Native EXL3 path
+### Native EXL3 path
 
 EXL3 has a complete calibrated **weight-level** pipeline, with a Torch processor bridge and individually exposed stages. Its quantization orientation is `[input_features, output_features]`; stage matrices generally require FP32.
 
@@ -403,7 +520,7 @@ Both weight dimensions must be divisible by 128; Hessian is `[input,input]`; inp
 
 The pipeline returns `(reconstructed_weight, proxy_error, packed_trellis, input_scales_fp16, output_scales_fp16, fallback, global_scale, apply_output_scales)`. Reconstruction is FP32; proxy error must be finite. Fallback proxy error is zero because calibrated error is not evaluated there, not because reconstruction is lossless.
 
-### Stage-by-stage implementation
+#### Stage-by-stage implementation
 
 | Source module | Key API and defaults | Algorithm/contract |
 | --- | --- | --- |
@@ -424,98 +541,7 @@ Viterbi workspace is bounded independently of tile count: `edges = 1 << (16 - bi
 
 Regularization precedes global scaling; the selected scale multiplies regularized weights and divides input scales. Quantization uses either LDLQ or fallback, reconstructs with inverse Hadamards/channel scales, and finalizes the packed trellis. The low-level stage outputs are useful for independent oracle checks; treating unpacked int16 search states as a production inference cache would violate the packed-storage contract. See [EXL3](EXL3).
 
-## Automatic MLX acceleration inside Torch workflows
-
-Several ordinary Torch quantization/packing paths can select MLX internally. This does **not** select the MLX inference backend, extend the high-level `quantize_mlx(method=...)` list, or mean the entire quantization loop runs in MLX. Their availability probes require Darwin ARM64 and importable `mlx.core`; unlike checkpoint-holder validation, these probes do not explicitly call `mx.metal.is_available()`.
-
-| Calling path | Minimum weight elements | Additional selection conditions in this revision |
-| --- | ---: | --- |
-| `quantization/rtn.py` | `256 * 1024` | Rank-2 CPU/MPS weight, no smoothing, integer bits `2..8`, positive group size or `-1`. |
-| `quantization/foem.py` | `256 * 1024` | CPU/MPS weight and same-device inverse factor; FOEM config with `alpha=0`, `beta` in `[0,1]`; no activation order, static groups, or MSE search; integer bits `2..8`; group `16,32,64,128` dividing width and equal to `blocksize`. |
-| `quantization/qqq.py` | `4_194_304` | CPU/MPS weight and same-device non-`None` inverse factor; debug disabled; `blocksize=128`; group `-1` or width-dividing `128`; no static groups or MSE search; symmetric quantizer with matching group metadata and maximum code `7` for whole-row or `15` for grouped operation. |
-| `nn_modules/qlinear/gguf.py` packing | `2 * 1024 * 1024` | Counts the contiguous FP32 CPU matrix after optional smoothing and input padding; otherwise uses the existing non-MLX GGUF packer. |
-| `nn_modules/qlinear/fp8.py` packing | `60 * 1024 * 1024` | Supported MLX FP8 format; counts the contiguous FP32 CPU matrix after optional smoothing. |
-| `nn_modules/qlinear/bitsandbytes.py` four-bit packing | `4 * 1024 * 1024` | Four-bit branch; matrix has been converted to its configured compute dtype. |
-| `nn_modules/qlinear/bitsandbytes.py` INT8 packing | `8 * 1024 * 1024` | INT8 branch; source matrix has been converted to FP16. |
-| `looper/exllamav3_processor.py` | No element threshold in this branch | CPU/MPS target, captured Hessian, and positive captured sample count. Uses the native EXL3 bridge instead of the CUDA/HIP route. |
-| `looper/paroquant_processor.py` optimization | No element threshold in this branch | Nonempty captured inputs, CPU/MPS weight, module optimization scope, `opt_stage_impl="fast"`, and gradient checkpointing disabled. |
-
-These are dispatch conditions, not a substitute for each primitive's shape/dtype validation. The weight-level GPTAQ helper is exposed separately; its existence does not establish automatic dispatch from the Torch GPTAQ loop.
-
-## Loading existing checkpoints for MLX inference
-
-```python
-from gptqmodel import GPTQModel
-
-model = GPTQModel.load("organization/quantized-model", backend="mlx")
-text = model.generate(prompt="Explain groupwise quantization.", max_tokens=128)
-```
-
-This is the **GPT-QModel checkpoint conversion route**, not the direct native MLX-LM quantization route. To consume the latter's saved artifact, use MLX-LM:
-
-```python
-from mlx_lm import load, generate
-
-model, tokenizer = load("./model-mlx-gptq")
-text = generate(model, tokenizer, prompt="Explain groupwise quantization.")
-```
-
-### Checkpoint holders versus executing kernels
-
-`gptqmodel/nn_modules/qlinear/mlx.py` contains **Torch checkpoint holders** and conversion validators, not the final MLX `nn.Module` implementations. Their `forward` raises an error requiring conversion before inference. The common validator requires Darwin ARM64, importable MLX/MLX-LM, and `mx.metal.is_available()`.
-
-The holders declare MPS as their Torch-side device, FP16 checkpoint dtype, no training, no adapters, sharding support, and no automatic feature padding. These declarations do **not** mean the final MLX layer rejects BF16 activations: checkpoint validation and activation execution are separate stages.
-
-| Holder class in `qlinear/mlx.py` | Source format / method | Bits | Declared group sizes | Feature alignment `(input, output)` |
-| --- | --- | --- | --- | --- |
-| `MlxQuantLinear` | GPTQ / GPTQ_V2 / GPTQ_P | `2,3,4,5,6,7,8` | `-1,16,32,64,128,256,512,1024` | `(32,32)` |
-| `GPTQMarlinMlxQuantLinear` | GPTQ Marlin | `4,8` | `-1,32,64,128` | `(32,32)` |
-| `GPTQBitBLASMlxQuantLinear` | GPTQ BitBLAS | `2,4,8` | `-1,32,64,128` | `(32,32)` |
-| `AwqMlxQuantLinear` | AWQ GEMM | `2,3,4,5,6,7,8` | `-1,16,32,64,128` | `(8,8)` |
-| `AWQMarlinMlxQuantLinear` | AWQ Marlin | `4,8` | `-1,32,64,128` | `(8,8)` |
-| `AWQBitBLASMlxQuantLinear` | AWQ BitBLAS | `2,3,4,5,6,7,8` | `-1,32,64,128` | `(16,16)` |
-| `AwqGemvMlxQuantLinear` | AWQ GEMV | `4` | `-1,64,128` | `(32,64)` |
-| `AwqGemvFastMlxQuantLinear`, `LLMAwqMlxQuantLinear` | AWQ GEMV_FAST / LLM_AWQ | `4` | `-1,16,32,64,128` | `(64,8)` |
-| `ParoMlxQuantLinear` | ParoQuant | `4` | `-1,16,32,64,128` | `(32,8)` |
-| `QQQMlxQuantLinear` | QQQ | `4` source bits | `-1,128` | `(64,64)` |
-| `GGUFMlxQuantLinear` | Supported GGUF types below | `1,2,4,5,6,8` | Format/block dependent | `(32,8)` plus full source blocks |
-| `FP8MlxQuantLinear` | FP8 | `8` | Scale-method dependent | `(1,1)`; native MXFP8 adds 32-input alignment |
-| `BitsAndBytesMlxQuantLinear` | BNB NF4/FP4/INT8 | `4,8` | Format dependent | `(1,1)` |
-
-The table is a **registry declaration**, not the entire compatibility test. The repackers have additional constraints, notably native affine `_pack_rows` requires input width divisible by 32. Group-16 requires 32-input alignment even where a class declares a weaker generic alignment. Requested whole-row `-1` must map to a supported effective group or an input width >=128 divisible by 128. Shapes, source class, zero layout, `g_idx`, scale dtype, and runtime metadata are validated too.
-
-GPTQ holders require `desc_act=False` and monotonically grouped `g_idx == arange(in_features)//group_size`; nontrivial activation-order permutations are not silently discarded. GPTQ/GPTQ_V2 require normalized raw-zero v2 state (`REQUIRES_FORMAT_V2=True`); GPTQ_P is explicitly accepted with raw zero codes despite legacy metadata. The Marlin holder repairs legacy zero-minus-one storage before MLX packing. GPTQ Marlin is symmetric-only. AWQ GEMM also declares `desc_act=False`; several AWQ-specific source holders permit both metadata values. ParoQuant and QQQ require symmetric source layouts.
-
-### Conversion lifecycle and fallback
-
-```python
-def convert_gptq_to_mlx_weights(
-    model_id_or_path: str,
-    model: Union[PreTrainedModel, BaseQModel],
-    gptq_config: dict,
-    lm_head_name: str,
-):
-    ...
-```
-
-The conversion wrapper in `utils/mlx.py` runs conversion under `mx.stream(mx.cpu)` while restoring the prior stream afterward. `_packed_mlx_weights` validates each supported source layer, transcodes checkpoint weights, creates the MLX-LM architecture from config, quantizes matching leaf modules, installs custom runtime wrappers, and loads transferred arrays. If packed layer names do not match the architecture's `to_quantized` modules, it returns `None` rather than pretending that the mapping succeeded.
-
-Supported conversion format values are `GPTQ`, `GPTQ_V2`, `GPTQ_P`, `GEMM`, `GEMV`, `GEMV_FAST`, `LLM_AWQ`, `MARLIN`, `BITBLAS`, `PAROQUANT`, `QQQ`, `GGUF`, `FP8`, `BITSANDBYTES`, `EXL3`, `MXFP4_MACAQ`, and `NF12`. This top-level list is broader than any one holder's bit/group contract; NF12's fixed 12-bit width bypasses the ordinary integer-bit gate. Nonempty dynamic configurations have a separate bit-override validation path; do not assume every base-format width is accepted there.
-
-Every nonempty dynamic rule must explicitly contain `bits`: this conversion wrapper reads `config["bits"]` rather than inheriting the base value. A group-size-only rule therefore raises `KeyError` here even if it is valid for the ordinary `QuantizeConfig` path. Empty rule dictionaries skip this bit check. This is a conversion limitation, not a general dynamic-configuration requirement.
-
-| Conversion case | Behavior |
-| --- | --- |
-| Transferable packed source | Preserves supported checkpoint semantics through a method-specific transcode; logs transfer without requantization. This is not a statement that every method retains the original bit width; grouped QQQ and seven-bit affine sources change storage width as described below. |
-| Untransferable ordinary GPTQ/AWQ | Legacy fallback dequantizes source layers, casts to FP16, builds an MLX-LM model, and calls `quantize_model`; this is **requantization**, not a bit-exact transcode |
-| Legacy fallback group `-1` or `16` | Changes the config's group size to 64 before requantization |
-| Special formats without transferable state | ParoQuant, QQQ, GGUF, FP8, BNB, EXL3, MACaQ, NF12, GEMV, GEMV_FAST, LLM_AWQ, Marlin, and BitBLAS raise instead of taking the generic requantization fallback |
-| Custom-runtime marker | `_gptqmodel_group16_runtime` or `_gptqmodel_custom_mlx_runtime` tells `models/loader.py` to retain the constructed runtime model directly |
-| Ordinary native runtime | Loader uses a temporary MLX-LM save/config/tokenizer directory and reloads it with `mlx_lm.load` |
-
-Do not assume every returned runtime can be serialized and reloaded by stock MLX-LM. The custom markers exist precisely because the ordinary loader only reconstructs native quantized layers. The generic fallback also consumes/empties parts of the source model during conversion; it is not an API for retaining two independently usable model copies.
-
-## Packed layouts and exact transcoding
+### Packed layouts and exact transcoding
 
 `gptqmodel/utils/mlx_packing.py` uses NumPy to move discrete codes into the target ABI. The key public-style helper signatures are:
 
@@ -558,7 +584,7 @@ Ordinary GPTQ/AWQ holders supply FP16 scales to their conversion packer; affine 
 
 The FP8 native MXFP8 subset is likewise conditional: the holder requires `float8_e4m3fn`, row or tensor inverse scaling, input width divisible by 32, finite positive inverse scales with finite reciprocals, and no E4M3 NaN codes. Other source-compatible FP8 layers use the packed-byte/codebook runtime; they are not silently converted to native MXFP8. Source compatibility also requires inverse-scale semantics and the exact weight matrix shape.
 
-### GGUF-specific mapping
+#### GGUF-specific mapping
 
 `utils/mlx_gguf_packing.py` separates affine and native FP4 modes:
 
@@ -586,7 +612,7 @@ Both return `(weight, scales, biases, quantization_params)`. GGUF affine transfe
 
 Use `repack_gguf_float4` for MXFP4/NVFP4; their appearance in the common supported-type set does not make them affine. The float4 helper reorders low/high half-block nibbles into native input order and retains each format's scale bytes.
 
-### Native MACaQ and NF12 inference
+#### Native MACaQ and NF12 inference
 
 Native MACaQ (`FORMAT.MXFP4_MACAQ`) and NF12 checkpoints now load through `BACKEND.MLX` on compatible Apple Silicon/MLX-LM models. These are packed transfers, not generic dequantize/requantize conversions or Torch MPS execution. Checkpoint holders declare FP16/BF16, no adapters, no training, and no automatic padding.
 
@@ -597,7 +623,7 @@ Both executable modules preserve leading dimensions and return the input activat
 
 For the generic GPTQ/AWQ requantization fallback, `_mlx_quant_predicate` now carries per-module `dynamic` exclusions and bits/group overrides into MLX-LM. Group sizes `-1` and `16` map to 64 on that fallback only; exact packed transfer retains each source layer's native bits/group contract. This predicate is not a promise that arbitrary serialized dynamic payloads pass the earlier conversion validation.
 
-## Executing MLX qlinear kernels
+### Executing MLX qlinear kernels
 
 The following are the actual MLX `nn.Module` classes, installed by `utils/mlx.py` rather than called as Torch checkpoint holders:
 
@@ -615,7 +641,7 @@ The following are the actual MLX `nn.Module` classes, installed by `utils/mlx.py
 | `mlx_macaq.py` | `MlxMACaQLinear` | D1/block-Hadamard transform and native MXFP4 W4A4/W4A16 packed matmul. |
 | `mlx_nf12.py` | `MlxNF12Linear` | Fused single-row packed BF16 dot; temporary exact decode for multirow matmul. |
 
-### Decode and prefill dispatch are different numerical paths
+#### Decode and prefill dispatch are different numerical paths
 
 | Kernel | Current source dispatch |
 | --- | --- |
@@ -630,7 +656,7 @@ The GPTQ/AWQ wide single-row path reuses each activation load across four output
 
 These conditions describe this source version, not stable application knobs. A benchmark of one row/shape/dtype does not measure every path. Zero-element inputs are explicitly handled in the custom packed kernels; test those alongside ordinary decode and prefill.
 
-### FP16 versus BF16 caveats
+#### FP16 versus BF16 caveats
 
 1. Output dtype preservation does not mean all intermediates use that dtype. ParoQuant rotations, EXL3 transforms, Hessian stages, and many reductions deliberately use FP32.
 2. FP16 has a smaller exponent range than BF16. Native MXFP8 computes its unscaled dot in FP32 because it can overflow FP16 **before** the checkpoint output scale brings the final result back into range.
@@ -640,7 +666,7 @@ These conditions describe this source version, not stable application knobs. A b
 6. BF16 cannot represent every FP16 result (and vice versa). Compare the FP32 oracle and the oracle rounded to the requested output dtype separately; final-rounding drift is not the same as accumulation error.
 7. FP16 checkpoint-holder validation is distinct from support for BF16 **activations**. Do not change holder metadata to BF16 merely to request BF16 execution.
 
-### Generation adapter
+#### Generation adapter
 
 `mlx_generate(model, tokenizer, **kwargs)` accepts `prompt`, then `prompts`, then `input_ids` (first non-`None` wins). Inputs may be a string, token-ID list, tensor/array, or batch of strings/token lists. It calls `mlx_lm.generate` separately for each prompt and returns a string for one result or a list for multiple results; this is serial prompt iteration, not batched decoding. Missing input or an empty prompt list raises.
 
@@ -664,7 +690,7 @@ These conditions describe this source version, not stable application knobs. A b
 
 Only the explicitly collected sampling arguments reach MLX-LM. Unrecognized leftover keywords are not forwarded: in particular, attention masks and `generation_config` are not interpreted as Transformers would interpret them. Apply chat templates deliberately, and do not pass padded input IDs expecting the ignored mask to remove padding. See [Hugging Face Integration](HuggingFace-Integration).
 
-## Benchmarks and numerical validation
+### Benchmarks and numerical validation
 
 The repository includes target-hardware tests and synchronized benchmark programs. No throughput/error numbers are asserted by this page: obtain them on the actual Apple Silicon host, installed MLX/MLX-LM versions, checkpoint, shape, and dtype. A documentation/source audit is not a substitute for executing those tests.
 
@@ -691,7 +717,7 @@ python tests/benchmark_mlx_qwen38_exl3_pipeline.py --samples 3 --dtype bf16
 
 The Qwen3.8-27B ParoQuant harness constructs each projection's packed source state, checks Torch-MPS/MLX output agreement at `rtol=atol=0.002`, warms up once, synchronizes every result, and reports median repeated milliseconds, speedup and max absolute error as JSON lines. This harness is a comparison of operations at those projection shapes, **not** a full-model token/s benchmark. Its FP16 input generation does not replace BF16 validation required by the current rules.
 
-### Acceptance gates
+#### Acceptance gates
 
 `AGENTS.md`, `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`, and `docs/mlx-native-quantization-plan.md` establish the following requirements:
 
@@ -714,7 +740,7 @@ Inspect state after first and repeated forwards, mutation/replacement, checkpoin
 
 The native-quantization plan is a design/acceptance document, not a current support matrix. In particular its historical statement that NVFP4 is dequantization-only is superseded by the current `mlx_gguf.py` NVFP4 packer and `mlx_gguf_packing.py` native FP4 transfer path described above.
 
-## Pitfalls and edge cases
+### Pitfalls and edge cases
 
 * Choose the correct entry point: the high-level `quantize_mlx` factory accepts only GPTQ/AWQ, while native method primitives and Torch-processor bridges are separate interfaces.
 * Do not confuse custom runtime availability with a stock MLX-LM reloadable artifact. Exercise the intended consumer before publishing.
@@ -729,7 +755,7 @@ The native-quantization plan is a design/acceptance document, not a current supp
 * `max_tokens` and `prompt` are MLX generation arguments here. Do not assume unused Transformers kwargs are forwarded.
 * Do not publish generic speedups without stating shape, row count, dtype, dispatch path, sync method, median/aggregation, errors, and weight/scratch storage.
 
-## Source files
+### Source files
 
 | Area | Paths |
 | --- | --- |
@@ -753,7 +779,7 @@ The native-quantization plan is a design/acceptance document, not a current supp
 | Validation policy | `AGENTS.md`, `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`, `docs/mlx-native-quantization-plan.md` |
 | Tests/benchmarks | `tests/test_mlx_*.py`, `tests/benchmark_mlx_qwen38_*.py`, `tests/qwen38_27b_shapes.py` |
 
-## See also
+### See also
 
 * [Installation and Quickstart](Installation-and-Quickstart)
 * [Loading and Inference](Loading-and-Inference)

@@ -100,7 +100,7 @@ def render(diagram):
 
 def markdown(diagram):
     slug = diagram["page"]
-    asset = slug.lower() + ".svg"
+    asset = diagram.get("asset", slug.lower() + ".svg")
     lines = [
         "<!-- workflow:start -->",
         "## Workflow at a glance",
@@ -125,7 +125,7 @@ def main():
     assert len({d["page"] for d in diagrams}) == len(diagrams)
     for diagram in diagrams:
         assert re.fullmatch(r"[A-Za-z0-9-]+", diagram["page"])
-        svg = ROOT / "assets/diagrams" / (diagram["page"].lower() + ".svg")
+        svg = ROOT / "assets/diagrams" / diagram.get("asset", diagram["page"].lower() + ".svg")
         svg.write_text(render(diagram))
         page = ROOT / (diagram["page"] + ".md")
         content = page.read_text()

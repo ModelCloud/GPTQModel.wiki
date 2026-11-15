@@ -1,25 +1,28 @@
-# Loading and Inference
+# 💬 Loading and Inference
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
+- [🧭 Choose the right loading intent](#-choose-the-right-loading-intent)
+- [🚀 Use it: load, generate, then check the result](#-use-it-load-generate-then-check-the-result)
 - [Workflow at a glance](#workflow-at-a-glance)
+- [Tokenizers and generation](#tokenizers-and-generation)
+- [🔬 Go deeper: loader contracts and runtime details](#-go-deeper-loader-contracts-and-runtime-details)
 - [Concepts](#concepts)
 - [`GPTQModel.load`](#gptqmodelload)
+- [Explicit loader entry points](#explicit-loader-entry-points)
 - [Post-quantization projection fusion](#post-quantization-projection-fusion)
 - [How quantized-checkpoint detection works](#how-quantized-checkpoint-detection-works)
 - [Nested checkpoints and source trust](#nested-checkpoints-and-source-trust)
-- [Explicit loader entry points](#explicit-loader-entry-points)
 - [GGUF identifier normalization](#gguf-identifier-normalization)
 - [RoPE configuration compatibility](#rope-configuration-compatibility)
-- [Tokenizers and generation](#tokenizers-and-generation)
 - [Loading adapters safely](#loading-adapters-safely)
-- [Environment variables and inference controls](#environment-variables-and-inference-controls)
 - [Requirements and compatibility boundaries](#requirements-and-compatibility-boundaries)
+- [Environment variables and inference controls](#environment-variables-and-inference-controls)
 - [Pitfalls and troubleshooting](#pitfalls-and-troubleshooting)
 - [Source files](#source-files)
 - [See also](#see-also)
@@ -27,11 +30,89 @@
 </details>
 <!-- navigation:end -->
 
+<a id="loading-and-inference"></a>
+
+Load the checkpoint you actually have, pick a compatible runtime, and generate text without starting a quantization job. **For:** application developers and anyone validating a saved model.
+
 ## Overview
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`1acb30fe9`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+
+## 🧭 Choose the right loading intent
+
+| What you have | Use this when | Consider another path when |
+| --- | --- | --- |
+| Saved quantized checkpoint | `GPTQModel.load(path)` detects its saved configuration | You want to change its bits or layout; a new config does not rewrite stored tensors |
+| Dense model for inference/baseline | `GPTQModel.load(path, quantize_config=None, device_map={"": "cuda:0"})` | You intend to quantize; supply a method config before loading |
+| Source model for quantization | `GPTQModel.load(path, quantize_config=...)`, then `model.quantize(...)` | You already have the final packed artifact |
+| External engine | Select a compatible `BACKEND.VLLM`/`SGLANG` environment | You need that engine's HTTP server; these adapters do not start it |
+
+**Prerequisites:** install a matching Torch/runtime build, obtain checkpoint access, and check the saved format against the [backend matrix](Inference-Backends). `AUTO` chooses among compatible installed implementations; it neither installs dependencies nor makes an unsupported model/shape/device valid. NVIDIA CUDA and AMD ROCm have distinct kernel contracts even though HIP uses Torch's `cuda:N` names.
+
+## 🚀 Use it: load, generate, then check the result
+
+### Basic quantized inference
+
+```python
+from gptqmodel import GPTQModel
+
+model = GPTQModel.load(
+    "ModelCloud/Llama-3.2-1B-Instruct-gptqmodel-4bit-vortex-v2.5",
+    device="cuda:0",
+)
+
+output_ids = model.generate(
+    "The capital city of France is",
+    max_new_tokens=32,
+    do_sample=False,
+)
+print(model.tokenizer.decode(output_ids[0], skip_special_tokens=True))
+```
+
+Native causal-model generation normally returns prompt plus continuation. Slice by the tokenized prompt length when only the continuation is wanted. Do not assume the same return type for every external runtime; see [Serving](Serving).
+
+### Source-model loading is not inference-checkpoint detection bypass
+
+```python
+from gptqmodel import GPTQModel, QuantizeConfig
+
+model = GPTQModel.load(
+    "/path/to/source-model",
+    quantize_config=QuantizeConfig(bits=4, group_size=128),
+)
+# Quantize separately with a representative calibration dataset.
+# model.quantize(calibration_dataset, ...)
+```
+
+If the checkpoint is detected as already quantized, `load()` takes the quantized path even when `quantize_config` was supplied, except for the specific native float-format source/re-quantization handling. The presence of `AutoModuleDecoderConfig` does not bypass detection for an ordinary packed GPTQ/AWQ checkpoint; the exception is gated to a recognized native float-format source. Lazy source access now preserves checkpoint-native names/conversion relationships through replay and export; this is not a request to eagerly dequantize and cache the whole model. See [native EXL3 export](Model-Definitions-and-Module-Tree#native-exl3-passthrough-and-save-overlays).
+
+### Dense inference and evaluation without quantization
+
+For an ordinary dense model, `quantize_config=None` is supported: the model-definition loader calls the HF loader, sets `quantized=False`, and returns a wrapper without preparing quantization. It uses the supplied `device_map`, or `"auto"` when that map is absent/falsy. This path is useful for a non-quantized evaluation baseline; it is not the same as source loading with a quantization configuration, which prepares CPU-resident source weights and a quantization device.
+
+```python
+baseline = GPTQModel.load(
+    "/path/to/dense-source-model",
+    quantize_config=None,
+    device_map={"": "cuda:0"},
+)
+```
+
+Use `device_map` to control this HF dense-loading branch: its HF call does not turn the separate `device` argument into a single-device map. An already-quantized checkpoint still follows quantized detection; `None` does not force dequantized loading.
+
+### ✅ A useful first-run checklist
+
+1. Confirm which path loaded: dense, quantized native, or an external engine. Inspect the load logs and saved quantization config; a plausible reply is not evidence that the requested kernel ran.
+2. Use a short greedy prompt first. Native generation usually includes prompt tokens; SGLang returns text, and MLX has its own text-return contract.
+3. For an instruct model, apply its chat template explicitly. Compare exact prompt IDs against the dense baseline before diagnosing quality loss.
+4. Only then increase batch/context size or add adapters, fusion, or multi-GPU placement. Those features have separate compatibility and memory requirements.
+
+Next: [evaluate quality](Evaluation), [serve an API](Serving), or [plan memory and devices](Memory-Offload-and-Multi-GPU).
+
+
+Public source for this guide: [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/auto.py) · [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/loader.py) · [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/base.py). Examples and declarations target [revision `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1); older pinned citations below retain their original evidence scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -51,6 +132,64 @@ This reference describes source revision [`1acb30fe9`](https://github.com/ModelC
 
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/loading-and-inference.svg)
 <!-- workflow:end -->
+
+## Tokenizers and generation
+
+For Ricursive Ripple (`model_type="ricursive"`, `trust_remote_code=True`), model loading installs eligible fused RMSNorm, native SDPA grouped-query-attention, `logits_to_keep`, and chunked-MLP patches automatically. The current native compatibility contract is `2026-11-09.1`; an older marker does not suppress fixes. Cached multi-token attention uses actual written/cache positions, including static and sliding caches; labeled calls compute full FP32 causal-LM loss before trimming returned logits, preserving tuple/dict outputs and per-call state. Unlabeled generation projects only the requested trailing logits. `RIPPLE_MLP_CHUNK` controls the MLP row budget (default 2048; set 0 before loading to disable installation); the old `FLINT_MLP_CHUNK` name has no effect. `output_attentions=True` now computes attention probabilities explicitly, at additional memory/computation cost. See [Ricursive runtime behavior and installation gates](Model-Definitions-and-Module-Tree#ricursive-ripple).
+
+### Tokenizer ownership
+
+`load_hf_tokenizer()` routes construction through `Tokenicer.load()` and returns the native tokenizer. `BaseQModel` wraps supplied native tokenizers through Tokenicer as well and stores the wrapper on `model.tokenizer`; the underlying wrapped model's `.tokenizer` is the **native tokenizer**, not the Tokenicer wrapper. Reusable tokenizer/chat-template normalization belongs to [Tokenicer](https://github.com/ModelCloud/Tokenicer), not ad-hoc per-loader patches.
+
+| Setting | Behavior |
+|---|---|
+| Supplied tokenizer | `BaseQModel` construction accepts a native `PreTrainedTokenizerBase` and wraps it through Tokenicer; `quantize(tokenizer=...)` also has an explicit override. The standard source/quantized loaders construct their tokenizer from the checkpoint. Do not assume an arbitrary `load(tokenizer=...)` kwarg replaces that construction. |
+| `tokenizer_trust_remote_code` | Separate tokenizer custom-code override in `from_pretrained()` / `from_quantized()`. When omitted, the original model-trust request supplies the tokenizer default before model trust may be reduced for native support. `load()` supplies the original request explicitly; passing another copy through its kwargs collides. |
+| Pad/EOS metadata | Generation uses tokenizer padding metadata where available. Incorrect special-token IDs change masking/decoding and can look like a quantization failure. |
+| Chat template | Plain string `generate()` tokenizes text; it does not automatically turn it into a chat conversation. Apply the model's template explicitly. |
+
+### `BaseQModel.generate`
+
+```python
+def generate(self, inputs=None, **kwargs):
+    ...
+```
+
+Generation is wrapped in `torch.inference_mode()`. When absent from kwargs, `pad_token_id` is filled from the tokenizer. Dispatch differs by execution path:
+
+| Input/path | Behavior |
+|---|---|
+| Native text string | Tokenizes with `return_tensors="pt"`, `padding=True`, `padding_side="left"`, normalizes the attention mask, and moves inputs to the model device. |
+| Native list of strings | Batched tokenization with the same left-padding policy. |
+| Tensor/token mapping | Normalizes supported higher-rank attention masks, then delegates to native generation. Unlike the text branch, it does not automatically move caller-provided tensors/mappings to the model device. |
+| String without a tokenizer | Raises rather than guessing a tokenizer. |
+| Runtime with `_runtime_generate` | Delegates to the engine-specific generation adapter. Native Transformers' entire generation API is not guaranteed there. |
+
+Native generation kwargs are passed to the underlying model. For external vLLM/SGLang, use supported sampling parameters and `max_new_tokens`, not Transformers' prompt-inclusive `max_length`. See [Serving](Serving) for the conversion tables and return types.
+
+### Explicit chat-template example
+
+```python
+messages = [{"role": "user", "content": "Explain weight-only quantization briefly."}]
+inputs = model.tokenizer.apply_chat_template(
+    messages,
+    add_generation_prompt=True,
+    return_tensors="pt",
+    return_dict=True,
+)
+inputs = inputs.to(model.device)
+output_ids = model.generate(**inputs, max_new_tokens=64, do_sample=False)
+continuation = output_ids[0, inputs["input_ids"].shape[1]:]
+print(model.tokenizer.decode(continuation, skip_special_tokens=True))
+```
+
+The example requests a mapping with `return_dict=True`, preserving the attention mask and moving all input fields together. Without that option, tokenizer versions may return a tensor or a mapping. The native wrapper/server contain compatibility handling, but custom calling code should not assume `.shape` exists on every template result. For precise prompt comparisons, inspect the rendered template and token IDs before evaluating quantization quality.
+
+`BaseQModel.forward()` delegates to the wrapped model. External runtimes are generation integrations, not a guarantee that native forward/logits APIs work on the engine object.
+
+## 🔬 Go deeper: loader contracts and runtime details
+
+The sections below preserve the full dispatch, source-trust, placement, adapter, and compatibility reference. Start here only when adapting the practical path above.
 
 ## Concepts
 
@@ -108,121 +247,6 @@ def load(
 | `**kwargs` | Empty | Passed to the selected loader after the public dispatcher's normalization. Examples include `dtype`, `adapter` on the quantized path, or engine initialization kwargs for an external backend. Not every kwarg is valid for every path. Use the explicit loader methods for a separate `tokenizer_trust_remote_code` override; `load()` already supplies that keyword internally. |
 
 The initial `AutoConfig` probe is not a generic passthrough of all `**kwargs`: it receives the model identifier, resolved model trust, and internal GGUF load kwargs. Do not assume that a loader kwarg such as `revision` changes every earlier probing step.
-
-### Basic quantized inference
-
-```python
-from gptqmodel import GPTQModel
-
-model = GPTQModel.load(
-    "ModelCloud/Llama-3.2-1B-Instruct-gptqmodel-4bit-vortex-v1",
-    device="cuda:0",
-)
-
-output_ids = model.generate(
-    "The capital city of France is",
-    max_new_tokens=32,
-    do_sample=False,
-)
-print(model.tokenizer.decode(output_ids[0], skip_special_tokens=True))
-```
-
-Native causal-model generation normally returns prompt plus continuation. Slice by the tokenized prompt length when only the continuation is wanted. Do not assume the same return type for every external runtime; see [Serving](Serving).
-
-### Source-model loading is not inference-checkpoint detection bypass
-
-```python
-from gptqmodel import GPTQModel, QuantizeConfig
-
-model = GPTQModel.load(
-    "/path/to/source-model",
-    quantize_config=QuantizeConfig(bits=4, group_size=128),
-)
-# Quantize separately with a representative calibration dataset.
-# model.quantize(calibration_dataset, ...)
-```
-
-If the checkpoint is detected as already quantized, `load()` takes the quantized path even when `quantize_config` was supplied, except for the specific native float-format source/re-quantization handling. The presence of `AutoModuleDecoderConfig` does not bypass detection for an ordinary packed GPTQ/AWQ checkpoint; the exception is gated to a recognized native float-format source. Lazy source access now preserves checkpoint-native names/conversion relationships through replay and export; this is not a request to eagerly dequantize and cache the whole model. See [native EXL3 export](Model-Definitions-and-Module-Tree#native-exl3-passthrough-and-save-overlays).
-
-### Dense inference and evaluation without quantization
-
-For an ordinary dense model, `quantize_config=None` is supported: the model-definition loader calls the HF loader, sets `quantized=False`, and returns a wrapper without preparing quantization. It uses the supplied `device_map`, or `"auto"` when that map is absent/falsy. This path is useful for a non-quantized evaluation baseline; it is not the same as source loading with a quantization configuration, which prepares CPU-resident source weights and a quantization device.
-
-```python
-baseline = GPTQModel.load(
-    "/path/to/dense-source-model",
-    quantize_config=None,
-    device_map={"": "cuda:0"},
-)
-```
-
-Use `device_map` to control this HF dense-loading branch: its HF call does not turn the separate `device` argument into a single-device map. An already-quantized checkpoint still follows quantized detection; `None` does not force dequantized loading.
-
-## Post-quantization projection fusion
-
-Fusion is disabled by default. Use `GPTQModel.load(..., fuse=True)` or call
-`plan = model.fuse()` on a quantized wrapper. Inspect `plan.print()` or
-`plan.to_dict()` for eligibility and skip reasons; `model.fuse(False)` restores
-separate execution and returns `None`. The explicit public loaders also forward
-`fuse` through their keyword arguments to model-definition loaders.
-
-This requires a definition-owned `FusableConfig` and compatible effective
-quantization settings, native packed layout, and parent forward. Support for
-ordinary inference does not imply fusion support. AUTO's selected native
-backend is preserved. See [Projection Fusion](Projection-Fusion) for qualified
-models, overrides, runtime fallback, storage, and backend-specific limits.
-
-## How quantized-checkpoint detection works
-
-`GPTQModel.load()` performs these operations before dispatch:
-
-1. When a quantization configuration is supplied, initiates best-effort quantization-related prewarming.
-2. Normalizes a GGUF artifact into a model root and internal filename, and strips a string identifier.
-3. Resolves model-code trust and normalizes configuration, backend, and profile inputs.
-4. Loads an `AutoConfig` where appropriate. A non-directory absolute local artifact is treated specially rather than blindly passed to `AutoConfig`.
-5. Allows native float-format checkpoints to be treated as source models for re-quantization when that path is requested.
-6. Checks supported `config.quantization_config` metadata, then searches for standalone quantization configuration files locally or in the remote repository.
-7. Calls `from_quantized()` for a recognized checkpoint; otherwise calls `from_pretrained()`.
-
-### `_is_supported_quantization_config`
-
-This helper requires `config.quantization_config` to be a dictionary. It recognizes case-insensitive strings in `quant_format`, or in `method` with fallback to `quant_method`:
-
-| Recognized method string | `METHOD` member |
-|---|---|
-| `gptq` | `METHOD.GPTQ` |
-| `gguf` | `METHOD.GGUF` |
-| `fp8` | `METHOD.FP8` |
-| `bitsandbytes` | `METHOD.BITSANDBYTES` |
-| `awq` | `METHOD.AWQ` |
-| `paroquant` | `METHOD.PARO` |
-| `qqq` | `METHOD.QQQ` |
-| `vptq` | `METHOD.VPTQ` |
-| `exl3` | `METHOD.EXL3` |
-| `tt-blockfloat` | `METHOD.TT_BLOCKFLOAT` |
-
-The helper first checks `_activation_quantization_mode()`. Metadata indicating unsupported activation-quantized formats raises `ValueError` with the detected metadata, rather than being silently treated as a dense model. This guard is not a claim that every format from every producer with a recognized method label is loadable.
-
-### Standalone configuration discovery
-
-Native block-float checkpoints use a dedicated `from_quantized()` route when local `config.json` declares `quantization_config.quant_method="tt-blockfloat"`. The loader rebuilds packed linears/embedding/tied head from the safetensors index on CPU and follows the checkpoint's declared dtype unless explicitly overridden. Move `model.model` afterward to select eligible CUDA/ROCm emulation. A backend or device-map argument does not turn this route into native TTNN/XLA placement; see [Tenstorrent storage and loading](Tenstorrent#storage-and-portable-loading).
-
-There are two related but different mechanisms:
-
-| Stage | Files/metadata examined |
-|---|---|
-| Public `load()` detection | Supported `quantization_config` in `AutoConfig`, or discovery of `quantize_config.json` / `quant_config.json`. |
-| Quantized loader's configuration reader | `QuantizeConfig.from_pretrained()` checks `quantize_config.json`, then `quant_config.json`, then `config.json`; for the last file it reads its `quantization_config` member. |
-
-`quantize_config.json` is the canonical filename (`QUANT_CONFIG_FILENAME`). Do not confuse it with `quant_config.json`, which is supported for compatibility, or invent a `quantization_config.json` requirement. Missing or malformed metadata can fail in file/JSON loading or configuration validation; a filename's existence alone does not prove that its contents or tensors are compatible.
-
-## Nested checkpoints and source trust
-
-`subfolder="nested/checkpoint"` selects one repo-relative checkpoint directory. Model-definition detection, configuration, quantization metadata, weights, tokenizer, and checkpoint-relative adapter manifests now resolve against the same subfolder and requested `revision`, rather than mixing nested weights with root/default-revision metadata. The same selection is forwarded for downloaded Hub snapshots and local directories. Absolute paths, drive prefixes, backslashes, traversal segments, and existing symlink escapes are rejected.
-
-`trust_remote_code=False` also gates compatibility preparation and imports from checkpoint Python files. An `auto_map` entry in untrusted configuration is not consent to execute that code, including during save/reconstruction. Enabling model code trust does not grant remote adapter permission.
-
-Loader dtype aliases normalize `"bfloat16"` and `"torch.bfloat16"` to the same Torch dtype; invalid dtype names fail explicitly. Saved-model reconstruction and resaving use the checkpoint/model dtype, including quantized bias slots, rather than routing BF16/FP32 state through FP16 placeholders. This prevents range loss before weights or biases are copied. Explicit dtype conversion remains the caller's choice.
 
 ## Explicit loader entry points
 
@@ -341,6 +365,72 @@ class PROFILE(str, Enum):
 
 For native GGUF Q1_0 source loading, `_resolve_native_gguf_profile()` resolves `AUTO` to `FAST`; `_should_use_dense_native_gguf_path()` retains the dense HF import path for Q1_0 with `FAST`. Do not generalize that exception into a persistent dense-weight cache for quantized inference kernels. See [GGUF](GGUF).
 
+## Post-quantization projection fusion
+
+Fusion is disabled by default. Use `GPTQModel.load(..., fuse=True)` or call
+`plan = model.fuse()` on a quantized wrapper. Inspect `plan.print()` or
+`plan.to_dict()` for eligibility and skip reasons; `model.fuse(False)` restores
+separate execution and returns `None`. The explicit public loaders also forward
+`fuse` through their keyword arguments to model-definition loaders.
+
+This requires a definition-owned `FusableConfig` and compatible effective
+quantization settings, native packed layout, and parent forward. Support for
+ordinary inference does not imply fusion support. AUTO's selected native
+backend is preserved. See [Projection Fusion](Projection-Fusion) for qualified
+models, overrides, runtime fallback, storage, and backend-specific limits.
+
+## How quantized-checkpoint detection works
+
+`GPTQModel.load()` performs these operations before dispatch:
+
+1. When a quantization configuration is supplied, initiates best-effort quantization-related prewarming.
+2. Normalizes a GGUF artifact into a model root and internal filename, and strips a string identifier.
+3. Resolves model-code trust and normalizes configuration, backend, and profile inputs.
+4. Loads an `AutoConfig` where appropriate. A non-directory absolute local artifact is treated specially rather than blindly passed to `AutoConfig`.
+5. Allows native float-format checkpoints to be treated as source models for re-quantization when that path is requested.
+6. Checks supported `config.quantization_config` metadata, then searches for standalone quantization configuration files locally or in the remote repository.
+7. Calls `from_quantized()` for a recognized checkpoint; otherwise calls `from_pretrained()`.
+
+### `_is_supported_quantization_config`
+
+This helper requires `config.quantization_config` to be a dictionary. It recognizes case-insensitive strings in `quant_format`, or in `method` with fallback to `quant_method`:
+
+| Recognized method string | `METHOD` member |
+|---|---|
+| `gptq` | `METHOD.GPTQ` |
+| `gguf` | `METHOD.GGUF` |
+| `fp8` | `METHOD.FP8` |
+| `bitsandbytes` | `METHOD.BITSANDBYTES` |
+| `awq` | `METHOD.AWQ` |
+| `paroquant` | `METHOD.PARO` |
+| `qqq` | `METHOD.QQQ` |
+| `vptq` | `METHOD.VPTQ` |
+| `exl3` | `METHOD.EXL3` |
+| `tt-blockfloat` | `METHOD.TT_BLOCKFLOAT` |
+
+The helper first checks `_activation_quantization_mode()`. Metadata indicating unsupported activation-quantized formats raises `ValueError` with the detected metadata, rather than being silently treated as a dense model. This guard is not a claim that every format from every producer with a recognized method label is loadable.
+
+### Standalone configuration discovery
+
+Native block-float checkpoints use a dedicated `from_quantized()` route when local `config.json` declares `quantization_config.quant_method="tt-blockfloat"`. The loader rebuilds packed linears/embedding/tied head from the safetensors index on CPU and follows the checkpoint's declared dtype unless explicitly overridden. Move `model.model` afterward to select eligible CUDA/ROCm emulation. A backend or device-map argument does not turn this route into native TTNN/XLA placement; see [Tenstorrent storage and loading](Tenstorrent#storage-and-portable-loading).
+
+There are two related but different mechanisms:
+
+| Stage | Files/metadata examined |
+|---|---|
+| Public `load()` detection | Supported `quantization_config` in `AutoConfig`, or discovery of `quantize_config.json` / `quant_config.json`. |
+| Quantized loader's configuration reader | `QuantizeConfig.from_pretrained()` checks `quantize_config.json`, then `quant_config.json`, then `config.json`; for the last file it reads its `quantization_config` member. |
+
+`quantize_config.json` is the canonical filename (`QUANT_CONFIG_FILENAME`). Do not confuse it with `quant_config.json`, which is supported for compatibility, or invent a `quantization_config.json` requirement. Missing or malformed metadata can fail in file/JSON loading or configuration validation; a filename's existence alone does not prove that its contents or tensors are compatible.
+
+## Nested checkpoints and source trust
+
+`subfolder="nested/checkpoint"` selects one repo-relative checkpoint directory. Model-definition detection, configuration, quantization metadata, weights, tokenizer, and checkpoint-relative adapter manifests now resolve against the same subfolder and requested `revision`, rather than mixing nested weights with root/default-revision metadata. The same selection is forwarded for downloaded Hub snapshots and local directories. Absolute paths, drive prefixes, backslashes, traversal segments, and existing symlink escapes are rejected.
+
+`trust_remote_code=False` also gates compatibility preparation and imports from checkpoint Python files. An `auto_map` entry in untrusted configuration is not consent to execute that code, including during save/reconstruction. Enabling model code trust does not grant remote adapter permission.
+
+Loader dtype aliases normalize `"bfloat16"` and `"torch.bfloat16"` to the same Torch dtype; invalid dtype names fail explicitly. Saved-model reconstruction and resaving use the checkpoint/model dtype, including quantized bias slots, rather than routing BF16/FP32 state through FP16 placeholders. This prevents range loss before weights or biases are copied. Explicit dtype conversion remains the caller's choice.
+
 ## GGUF identifier normalization
 
 `normalize_model_id_or_path_for_hf_gguf()` in `gptqmodel/utils/hf.py` is shared by the public entry points. It is distinct from quantization-method detection.
@@ -358,58 +448,6 @@ The helper patches Transformers GGUF compatibility as needed. GGUF support, nati
 ## RoPE configuration compatibility
 
 HF configuration normalization preserves existing `rope_parameters` dictionaries keyed by layer/rope type rather than appending flat legacy `rope_type` or `rope_theta` scalars beside them. Type labels follow Transformers' resolution order: `_rope_type_labels` first, then `layer_types`. This covers hybrid layouts such as Dots3's sliding/full attention dictionaries and DeepSeek V4's `main`/`compress` dictionaries; a no-RoPE entry can remain `None`. Flat or missing legacy parameters still receive the applicable compatibility defaults. Do not flatten a valid per-type dictionary as a loading workaround. The implementation is `gptqmodel/utils/hf.py::_normalize_rope_parameters_config_compat()`.
-
-## Tokenizers and generation
-
-For Ricursive Ripple (`model_type="ricursive"`, `trust_remote_code=True`), model loading installs eligible fused RMSNorm, native SDPA grouped-query-attention, `logits_to_keep`, and chunked-MLP patches automatically. The current native compatibility contract is `2026-11-09.1`; an older marker does not suppress fixes. Cached multi-token attention uses actual written/cache positions, including static and sliding caches; labeled calls compute full FP32 causal-LM loss before trimming returned logits, preserving tuple/dict outputs and per-call state. Unlabeled generation projects only the requested trailing logits. `RIPPLE_MLP_CHUNK` controls the MLP row budget (default 2048; set 0 before loading to disable installation); the old `FLINT_MLP_CHUNK` name has no effect. `output_attentions=True` now computes attention probabilities explicitly, at additional memory/computation cost. See [Ricursive runtime behavior and installation gates](Model-Definitions-and-Module-Tree#ricursive-ripple).
-
-### Tokenizer ownership
-
-`load_hf_tokenizer()` routes construction through `Tokenicer.load()` and returns the native tokenizer. `BaseQModel` wraps supplied native tokenizers through Tokenicer as well and stores the wrapper on `model.tokenizer`; the underlying wrapped model's `.tokenizer` is the **native tokenizer**, not the Tokenicer wrapper. Reusable tokenizer/chat-template normalization belongs to [Tokenicer](https://github.com/ModelCloud/Tokenicer), not ad-hoc per-loader patches.
-
-| Setting | Behavior |
-|---|---|
-| Supplied tokenizer | `BaseQModel` construction accepts a native `PreTrainedTokenizerBase` and wraps it through Tokenicer; `quantize(tokenizer=...)` also has an explicit override. The standard source/quantized loaders construct their tokenizer from the checkpoint. Do not assume an arbitrary `load(tokenizer=...)` kwarg replaces that construction. |
-| `tokenizer_trust_remote_code` | Separate tokenizer custom-code override in `from_pretrained()` / `from_quantized()`. When omitted, the original model-trust request supplies the tokenizer default before model trust may be reduced for native support. `load()` supplies the original request explicitly; passing another copy through its kwargs collides. |
-| Pad/EOS metadata | Generation uses tokenizer padding metadata where available. Incorrect special-token IDs change masking/decoding and can look like a quantization failure. |
-| Chat template | Plain string `generate()` tokenizes text; it does not automatically turn it into a chat conversation. Apply the model's template explicitly. |
-
-### `BaseQModel.generate`
-
-```python
-def generate(self, inputs=None, **kwargs):
-    ...
-```
-
-Generation is wrapped in `torch.inference_mode()`. When absent from kwargs, `pad_token_id` is filled from the tokenizer. Dispatch differs by execution path:
-
-| Input/path | Behavior |
-|---|---|
-| Native text string | Tokenizes with `return_tensors="pt"`, `padding=True`, `padding_side="left"`, normalizes the attention mask, and moves inputs to the model device. |
-| Native list of strings | Batched tokenization with the same left-padding policy. |
-| Tensor/token mapping | Normalizes supported higher-rank attention masks, then delegates to native generation. Unlike the text branch, it does not automatically move caller-provided tensors/mappings to the model device. |
-| String without a tokenizer | Raises rather than guessing a tokenizer. |
-| Runtime with `_runtime_generate` | Delegates to the engine-specific generation adapter. Native Transformers' entire generation API is not guaranteed there. |
-
-Native generation kwargs are passed to the underlying model. For external vLLM/SGLang, use supported sampling parameters and `max_new_tokens`, not Transformers' prompt-inclusive `max_length`. See [Serving](Serving) for the conversion tables and return types.
-
-### Explicit chat-template example
-
-```python
-messages = [{"role": "user", "content": "Explain weight-only quantization briefly."}]
-inputs = model.tokenizer.apply_chat_template(
-    messages,
-    add_generation_prompt=True,
-    return_tensors="pt",
-)
-inputs = inputs.to(model.device)
-output_ids = model.generate(inputs=inputs, max_new_tokens=64, do_sample=False)
-print(model.tokenizer.decode(output_ids[0], skip_special_tokens=True))
-```
-
-Tokenizer versions may return a tensor or a mapping. The native wrapper/server contain compatibility handling, but custom calling code should not assume `.shape` exists on every template result. For precise prompt comparisons, inspect the rendered template and token IDs before evaluating quantization quality.
-
-`BaseQModel.forward()` delegates to the wrapped model. External runtimes are generation integrations, not a guarantee that native forward/logits APIs work on the engine object.
 
 ## Loading adapters safely
 
@@ -453,6 +491,23 @@ The variables must contain verified values for that adapter. Both pins are requi
 
 See [EoRA](EoRA) for generating quantization-error recovery adapters and [Inference Backends](Inference-Backends) for kernel-specific adapter support.
 
+## Requirements and compatibility boundaries
+
+Recent checkpoint fixes preserve GPTQ v1 `load_state_dict()` round trips for loaded modules that record their on-disk layout and require v2 qzeros internally; partial loads without qzeros leave that runtime layout unchanged. Directly constructed shells without the recorded layout still require the caller to supply the correct convention. Optimized `TorchLinear` pickling drops its compiled dequantizer and restores eager execution on unpickle; this is not a new checkpoint container (exports remain safetensors).
+
+Native GPTQ/MoE Transformers loading is activated by importing `gptqmodel` before the optional Optimum path. Legacy quantized VL keys use the model's conversion map when the definition has no explicit converter. Packed GGUF safetensors intentionally identify their HF-facing method as `gptqmodel_gguf` and require a compatible loader. See [Hugging Face Integration](HuggingFace-Integration).
+
+For MLX, `generate()` now accepts `prompt`/`prompts`/`input_ids`, `max_new_tokens`, sampling aliases, seed, explicit EOS IDs, and returned-text stop trimming. It returns one string or a list of strings, not Transformers token tensors, and does not interpret attention masks. See the [generation adapter](MLX-Apple-Silicon#generation-adapter) for exact precedence and defaults.
+
+| Component | Declared requirement or boundary at this source revision |
+|---|---|
+| Python | `>=3.10` in `pyproject.toml`. Optional engines may impose stricter version constraints. |
+| Tokenicer | `tokenicer>=0.0.14` in `requirements.txt`. Tokenizer normalization can change independently of quantized math. |
+| Triton extra | `triton>=3.8.0` for Python `<3.15`. Installing it does not make a CUDA-only kernel run on every device. |
+| CUDA/ROCm | Match the chosen kernel and PyTorch build. ROCm uses `cuda` devices in PyTorch, but has separate availability/capability checks. There is no single universal CUDA/ROCm minimum enforced by `GPTQModel.load()` itself. |
+| MLX extra | `mlx>=0.32.4`; `mlx_lm>=0.31.3` for Python `<3.11`, otherwise `mlx_lm>=0.32.2`. The loader performs its MLX conversion/runtime path and requires those optional packages. See [MLX Apple Silicon](MLX-Apple-Silicon). |
+| vLLM/SGLang | Optional engines with their own dependency/hardware matrices and distinct accepted formats. Use a dedicated engine environment; see [Serving](Serving). |
+
 ## Environment variables and inference controls
 
 `utils/env.py` contains the shared boolean parser, not a registry of all settings:
@@ -486,23 +541,6 @@ Values are stripped and lowercased; an unset variable uses the supplied default 
 | `GPTQ_TORCH_CACHE_WEIGHTS` / `GPTQ_TORCH_LOOKAHEAD` | `0`, parsed as integers | Legacy compatibility switches only: enabling them warns; dense weight caching/lookahead remains disabled. |
 
 Quantized inference weights must remain quantized between uses. A legacy cache switch does not authorize retaining dense or INT4-to-INT8 expanded weights; dequantization temporaries are local to the current operation. Kernel-specific environment controls are documented in [Kernel Backends Reference](Kernel-Backends-Reference).
-
-## Requirements and compatibility boundaries
-
-Recent checkpoint fixes preserve GPTQ v1 `load_state_dict()` round trips for loaded modules that record their on-disk layout and require v2 qzeros internally; partial loads without qzeros leave that runtime layout unchanged. Directly constructed shells without the recorded layout still require the caller to supply the correct convention. Optimized `TorchLinear` pickling drops its compiled dequantizer and restores eager execution on unpickle; this is not a new checkpoint container (exports remain safetensors).
-
-Native GPTQ/MoE Transformers loading is activated by importing `gptqmodel` before the optional Optimum path. Legacy quantized VL keys use the model's conversion map when the definition has no explicit converter. Packed GGUF safetensors intentionally identify their HF-facing method as `gptqmodel_gguf` and require a compatible loader. See [Hugging Face Integration](HuggingFace-Integration).
-
-For MLX, `generate()` now accepts `prompt`/`prompts`/`input_ids`, `max_new_tokens`, sampling aliases, seed, explicit EOS IDs, and returned-text stop trimming. It returns one string or a list of strings, not Transformers token tensors, and does not interpret attention masks. See the [generation adapter](MLX-Apple-Silicon#generation-adapter) for exact precedence and defaults.
-
-| Component | Declared requirement or boundary at this source revision |
-|---|---|
-| Python | `>=3.10` in `pyproject.toml`. Optional engines may impose stricter version constraints. |
-| Tokenicer | `tokenicer>=0.0.14` in `requirements.txt`. Tokenizer normalization can change independently of quantized math. |
-| Triton extra | `triton>=3.8.0` for Python `<3.15`. Installing it does not make a CUDA-only kernel run on every device. |
-| CUDA/ROCm | Match the chosen kernel and PyTorch build. ROCm uses `cuda` devices in PyTorch, but has separate availability/capability checks. There is no single universal CUDA/ROCm minimum enforced by `GPTQModel.load()` itself. |
-| MLX extra | `mlx>=0.32.4`; `mlx_lm>=0.31.3` for Python `<3.11`, otherwise `mlx_lm>=0.32.2`. The loader performs its MLX conversion/runtime path and requires those optional packages. See [MLX Apple Silicon](MLX-Apple-Silicon). |
-| vLLM/SGLang | Optional engines with their own dependency/hardware matrices and distinct accepted formats. Use a dedicated engine environment; see [Serving](Serving). |
 
 ## Pitfalls and troubleshooting
 

@@ -1,12 +1,13 @@
-# What is Quantization?
+# What is Quantization? 🧠
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
+- [🚀 Try a first quantization](#-try-a-first-quantization)
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Concepts](#concepts)
 - [Usage and configuration examples](#usage-and-configuration-examples)
@@ -19,11 +20,29 @@
 </details>
 <!-- navigation:end -->
 
+Quantization can make an LLM smaller and cheaper to run by changing how its numbers are stored and computed. **New to model compression? Start here:** learn what to choose, try a first workflow, then explore the numerical details at your own pace.
+
+<a id="what-is-quantization"></a>
+
 ## Overview
+
+### 🧭 Pick the problem you want to solve
+
+| Your goal | Choose this when… | Consider another path when… |
+| --- | --- | --- |
+| Run an existing compressed model | You have a compatible checkpoint and want inference now → [Loading and Inference](Loading-and-Inference) | You need your own calibration domain or compression settings → [choose a method](Choosing-a-Method-and-Dtype) |
+| Compress a pretrained model | Weight memory or checkpoint size is the constraint; begin with calibrated [GPTQ](GPTQ) or [AWQ](AWQ) | You only need a quick calibration-free baseline → [RTN](GPTQ#quantize-without-calibration-using-rtn) |
+| Reduce activation operand precision too | Your target runtime has a compatible W4A8/W4A4 path → [QQQ](QQQ), [MACaQ](MACaQ), or explicit [GPTQ activation policies](FP8-and-NVFP4) | You want the simpler weight-only starting point → ordinary GPTQ/AWQ |
+| Preserve BF16 weight values exactly | You need lossless source-weight compression → [NF12](NF12) | You need a larger, lossy reduction → compare low-bit methods and evaluate quality |
+
+**Your route:** 🧭 [Choose and understand](#why-quantize-an-llm) · 🚀 [Try it](#-try-a-first-quantization) · 🔬 [Number representations](#concepts) and [runtime contracts](#method-format-and-backend-are-three-different-axes).
+
+> 💡 A smaller checkpoint, lower runtime memory, faster inference, and unchanged accuracy are four separate outcomes. Measure the ones that matter to your workload.
+
 
 Quantization represents numerical values with a smaller set of possible values than the original floating-point representation. For an LLM, the most common starting point is to replace FP16/BF16 linear-layer weights with low-bit integer codes plus the metadata needed to reconstruct their approximate values. The model still performs the same language-modeling task; the numerical representation and the implementation of some operations change.
 
-This page separates general quantization concepts from GPT-QModel's configuration and runtime contracts. The implementation descriptions and defaults below refer to GPT-QModel **7.8.0**, checked against source revision [`72cde6dbce65f5e22701cf7175f7cd00416fec12`](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12). Older checkpoints, older releases, and external inference engines can have different defaults or supported combinations.
+This page separates general quantization concepts from GPT-QModel's configuration and runtime contracts. The implementation descriptions and defaults below are checked against public source [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1) (package version `7.11.0` at that revision). Older checkpoints, older releases, and external inference engines can have different defaults or supported combinations.
 
 Start with [Installation and Quickstart](Installation-and-Quickstart) for a complete runnable workflow, or [QuantizeConfig Reference](QuantizeConfig-Reference) for the complete configuration surface.
 
@@ -40,6 +59,31 @@ The principal benefits are reduced weight storage and reduced memory traffic. Ha
 | Preserve quality at lower cost | Calibration and error compensation can limit degradation | Numerically identical logits or unchanged task accuracy |
 
 Ignoring metadata, `N` weights at `b` bits require `N * b / 8` bytes. Reducing a weight tensor from 16 to 4 bits gives a theoretical 4× reduction for that tensor. Scales, zero points, indices, codebooks, padding, biases, and unquantized tensors add storage. Runtime memory additionally includes activations, KV cache, working buffers, and allocator overhead. Quantization itself can require substantially more memory than inference because the source weights and calibration intermediates must be processed.
+
+## 🚀 Try a first quantization
+
+**Before you start:** install GPT-QModel for your platform, place an accessible supported dense text model in `./source-model`, and prepare `calibration.txt` with one representative text sample per line. Use real deployment-domain text with enough tokens to survive filtering; the default drops samples of 10 tokens or fewer. See [calibration guidance](#calibration-data) before a quality run.
+
+```python
+from pathlib import Path
+from gptqmodel import GPTQModel
+from gptqmodel.quantization import GPTQConfig
+
+calibration = [
+    text for text in Path("calibration.txt").read_text(encoding="utf-8").splitlines()
+    if text.strip()
+]
+qcfg = GPTQConfig(bits=4, group_size=128, sym=True)
+model = GPTQModel.load("./source-model", quantize_config=qcfg)
+model.quantize(calibration, batch_size=1)
+model.save("./model-gptq-4bit")
+```
+
+This is an ordinary **weight-only GPTQ** workflow: it observes activations during calibration, stores low-bit weights, and leaves the activation policy unset. `batch_size=1` limits examples per forward; it is not the calibration-set size. No number of lines or token length here is an accuracy recipe.
+
+NVIDIA CUDA and AMD ROCm require their matching PyTorch/runtime environment and a backend that explicitly supports that family, dtype, and shape. `AUTO` validates available implementations; it cannot create hardware support. Quantization also needs workspace beyond the final checkpoint size.
+
+**Next:** [reload and generate](Loading-and-Inference), then [evaluate against the original model](Evaluation). For a different recipe, continue to [Choosing a Method and Dtype](Choosing-a-Method-and-Dtype).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -122,7 +166,9 @@ For ordinary GPTQ, `bits=4` chooses the weight width and the model-loading `dtyp
 | INT8 | An 8-bit integer code: 256 possible codes. | Integer weight recipes can use `bits=8`; QQQ uses dynamic INT8 activation operands internally. A particular kernel can support only a subset of these uses. |
 | FP8 | An 8-bit floating-point encoding with sign/exponent/mantissa conventions; not uniformly spaced like an affine integer grid. | `FP8Config` supports format names such as `float8_e4m3fn` and `float8_e5m2`, plus scaled weight storage. The experimental `w4afp8` activation policy is separate. |
 | NVFP4 | E2M1 4-bit floating-point values with block scaling; more than the 4-bit payload is needed to describe a scaled tensor. | The W4A activation policy uses an E4M3 scale per 16 values plus an FP32 global scale. The GGUF NVFP4 weight layout is a separate serialization contract. |
-| MXFP4 | E2M1 4-bit floating-point values with microscaling, using an E8M0 shared scale for a 32-value block. | Supported as a GGUF quantization type. It is not the same layout as GPTQ INT4 or the `w4a_nvfp4` activation stream. |
+| MXFP4 | E2M1 4-bit floating-point values with microscaling, using an E8M0 shared scale for a 32-value block. | Used by [MACaQ](MACaQ) and available as a GGUF quantization type, with different method/layout contracts. It is not GPTQ INT4 or the `w4a_nvfp4` activation stream. |
+| Tenstorrent block floats | Vendor-specific shared-exponent groups with packed mantissa/sign codes. | The standalone CPU `ttbfp` helper supports `bf8_b`, `bf4_b`, and `bf2_b`; see the [CPU guide](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/tt-blockfloat-cpu.md). Its `make -C gptqmodel_ext/ttbfp` build is separate from package JIT extensions. |
+| NF12 | Lossless encoding of BF16 weights with a compact payload plus escape records and metadata. | Restores BF16 values exactly; total storage depends on escapes, so this is not a guaranteed fixed 12-bit lossy format. See [NF12](NF12). |
 
 FP8's E4M3 and E5M2 names describe exponent and mantissa bit allocations. More exponent bits and more mantissa bits trade dynamic range against local precision. The suffix and scale convention also matter. `FP8Config` recognizes `float8_e4m3fn`, `float8_e5m2`, `float8_e4m3fnuz`, `float8_e5m2fnuz`, and `float8_e8m0fnu`; recognizing a format name does not prove that every backend has native arithmetic for it.
 
@@ -139,7 +185,7 @@ q=\operatorname{clip}(\operatorname{round}(w/s)+z,0,2^b-1),
 
 The reconstructed weight is approximate because rounding discards information and clipping discards out-of-range magnitude. The zero point is the integer code representing real zero; it is not the minimum real value. For example, with `s=0.1`, `z=8`, and stored code `q=11`, the reconstructed value is `0.3`.
 
-This is the unsigned path in `gptqmodel/quantization/quantizer.py`. Some methods use a signed formulation, for which the code is clamped around zero and dequantization is simply `s * q`. FP4/FP8 encodings and vector codebooks use different decoding rules; the affine formula is not a universal decoder.
+This is the unsigned path in `gptqmodel/quantization/quantizer.py`. Some methods use a signed formulation, for which the code is clamped around zero and dequantization is simply `s * q`. FP4/FP8 encodings, block floats, and vector codebooks use different decoding rules; the affine formula is not a universal decoder.
 
 | Scheme | How the range is chosen | Zero-point consequence |
 | --- | --- | --- |
@@ -163,7 +209,7 @@ The fewer weights share a scale, the better the representation can adapt to loca
 
 For a linear-layer weight matrix with shape `[out_features, in_features]`, ordinary GPTQ groups input-feature columns within each output channel. With `group_size=128`, each output channel has a scale/zero per group of 128 input weights. With `group_size=-1`, the group spans the input dimension: there is still per-output-channel quantization, **not one scale for the entire matrix**. Reordering can require a `g_idx` mapping from original input positions to groups.
 
-For fresh GPTQ quantization with `group_size=-1`, explicitly set `act_group_aware=False`. Config normalization accepts `-1`, but `GPTQ._validate_act_group_aware_shape()` requires a positive group size when group-aware ordering is enabled. Ordinary GPTQ enables that ordering by default:
+For fresh GPTQ quantization with `group_size=-1`, explicitly set `act_group_aware=False` to make the full-row intent clear. At this source pin, config normalization disables group-aware ordering with a warning when `group_size <= 0`; older revisions rejected this combination later. Keep `static_groups=False` for full-row use. Ordinary positive-group GPTQ enables group-aware ordering by default:
 
 ```python
 from gptqmodel.quantization import GPTQConfig
@@ -205,7 +251,7 @@ The default `model.quantize()` batch size is 1; batch size changes memory/speed,
 | Perplexity | Exponentiated average negative log likelihood under a specified tokenization and evaluation protocol | How well a language model predicts held-out tokens; lower is better under the same protocol |
 | Task metrics | Accuracy or another task-specific score | Whether the compressed model still performs the target workload |
 
-For `N` weights and `T` evaluated tokens, the two scalar metrics above are:
+For `N` weights and `T` evaluated tokens, the weight error and perplexity definitions are (with `w_i` and `ŵ_i` the original/reconstructed weights, `x_t` the target token, and `p` the model probability):
 
 ```math
 \operatorname{MSE}=\frac{1}{N}\sum_i(w_i-\hat w_i)^2,
@@ -225,7 +271,7 @@ These are defaults for **ordinary `GPTQConfig()`**, also produced by a default `
 | Field | Declared / resolved default | Concept and behavior |
 | --- | --- | --- |
 | `bits` | `4` | Weight code width, not activation width. GPTQ config choices are 2, 3, 4, 5, 6, 7, 8. Five-, six-, and seven-bit GPTQ selects the planar `gptq_p` layout. |
-| `group_size` | `128` | Number of input weights per output-channel group; `-1` spans the input dimension and requires `act_group_aware=False` for the GPTQ solve. Config normalization checks positivity or `-1`; backend validation imposes narrower supported sets. |
+| `group_size` | `128` | Number of input weights per output-channel group; `-1` spans the input dimension and normalizes group-aware ordering off (set `act_group_aware=False` explicitly to avoid a warning). Config normalization checks positivity or `-1`; backend validation imposes narrower supported sets. |
 | `sym` | `True` | Symmetric weight quantization; it does not imply raw packed zero codes equal zero. |
 | `desc_act` | Declared `None`, resolved to `False` by `GPTQConfig.default_desc_act()` | Enables Hessian-diagonal-based descending activation ordering when explicitly true. Does not quantize activations. |
 | `act_group_aware` | Declared `None`, resolved to `True` for GPTQ | Group-aware activation ordering. Explicit `desc_act=True` disables this default unless the caller explicitly enabled both, which is rejected. |
@@ -298,15 +344,18 @@ This example is a configuration illustration, not a replacement for the complete
 
 ## Method, format, and backend are three different axes
 
+Add a fourth question before comparing names: **which number system is used?** INT4, FP8, and MXFP4 describe numerical representations; an algorithm chooses codes, a layout stores them, and a runtime executes them. GGUF is a family of block layouts/container workflows, not one dtype. [GSQ](GSQ) refines quantization choices and [EoRA](EoRA) supplies low-rank error compensation; neither replaces the base checkpoint's storage format. See [Dtypes and Formats](Dtypes-and-Formats).
+
+
 | Axis | Question it answers | Examples |
 | --- | --- | --- |
 | Method | How are quantization parameters/codes chosen? | GPTQ, AWQ, QQQ, ParoQuant, VPTQ; RTN as a calibration-free lifecycle |
 | Format | How are the resulting codes and metadata serialized? | `gptq`, `gptq_v2`, `gptq_p`, AWQ `gemm`, `gguf`, `exl3` |
 | Backend | What implementation executes or packs the representation? | `gptq_torch`, `marlin`, `gptq_exllama_v2`, `awq_torch`, `vllm`, `mlx` |
 
-The actual `METHOD` values are `gptq`, `gguf`, `fp8`, `bitsandbytes`, `qqq`, `awq`, `exl3`, `paroquant`, and `vptq`. There is **no `METHOD.RTN`**: `RTNConfig` selects the weight-only lifecycle and exports a compatible layout.
+At the source pin, `METHOD` values include `gptq`, `gguf`, `fp8`, `bitsandbytes`, `qqq`, `awq`, `exl3`, `paroquant`, `vptq`, `macaq`, `nf12`, and `tt-blockfloat`. These registry families cover algorithms and encoding lifecycles; their presence is not a hardware qualification. There is **no `METHOD.RTN`**: `RTNConfig` selects the weight-only lifecycle and exports a compatible layout.
 
-The actual `FORMAT` family values are `gptq`, `gptq_v2`, `gptq_p`, `gguf`, `fp8`, `bitsandbytes`, `marlin`, `bitblas`, `qqq`, `exl3`, `vptq`, `gemm`, `gemv`, `gemv_fast`, `llm-awq`, and `paroquant`. Concrete FP8/BitsAndBytes/GGUF configs can expose a more specific public `format` string, such as `float8_e4m3fn` or `nf4`, which is resolved to its family internally.
+The `FORMAT` family values are `gptq`, `gptq_v2`, `gptq_p`, `gguf`, `fp8`, `bitsandbytes`, `marlin`, `bitblas`, `qqq`, `exl3`, `vptq`, `nf12`, `tt_blockfloat`, `gemm`, `gemv`, `gemv_fast`, `llm-awq`, `paroquant`, and `mxfp4_macaq`. Concrete FP8/BitsAndBytes/GGUF configs can expose a more specific public `format` string, such as `float8_e4m3fn` or `nf4`, which is resolved to its family internally.
 
 A GPTQ-format checkpoint can run through Marlin without being saved in legacy Marlin format. Fresh quantization with `FORMAT.MARLIN` is rejected; use GPTQ output and select a compatible Marlin inference backend. Likewise, selecting `BACKEND.VLLM` does not convert an unsupported checkpoint into a format supported by vLLM.
 
@@ -361,7 +410,9 @@ The Torch decoder reconstructs the equivalent of `scales[g_idx] * (codes - zeros
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/72cde6dbce65f5e22701cf7175f7cd00416fec12):
+The [GPTQ paper](https://arxiv.org/abs/2210.17323) motivates second-order weight reconstruction; the [AWQ paper](https://arxiv.org/abs/2306.00978) motivates activation-aware scaling. GPT-QModel's exact API remains defined by its public source. New representation distinctions above follow [`config.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/config.py), [`NF12 encoding`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/nf12.py), and the [`ttbfp` README](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel_ext/ttbfp/README.md).
+
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1):
 
 - `README.md` — platform matrix, method/format/backend overview, and precision examples.
 - `docs/quantization-guide.md` — weight/activation distinction and end-to-end recipe map.

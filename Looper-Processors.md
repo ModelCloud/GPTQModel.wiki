@@ -1,11 +1,13 @@
-# Looper Processors
+# 🔁 Looper Processors
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
+- [🧭 Follow one layer through the pipeline](#-follow-one-layer-through-the-pipeline)
+- [🆕 Target-revision additions and dispatch](#-target-revision-additions-and-dispatch)
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Concepts: solve, replay, pack, finalize](#concepts-solve-replay-pack-finalize)
@@ -30,6 +32,37 @@
 
 </details>
 <!-- navigation:end -->
+
+<a id="looper-processors"></a>
+
+Understand who captures statistics, solves weights, replays activations, and installs packed modules. This reference is for contributors debugging calibration or implementing a processor—not a prerequisite for quantizing your first model.
+
+## 🧭 Follow one layer through the pipeline
+
+| Reading depth | Start here | What you get |
+| --- | --- | --- |
+| Choose / understand | [Solve, replay, pack, finalize](#concepts-solve-replay-pack-finalize) | Distinct operations and owners |
+| Practical debugging | [Processor selection](#processor-selection) and [input/output reference](#processor-inputoutput-reference) | The selected chain and the state it exchanges |
+| Theory / advanced | Processor-specific sections below and [continuation boundaries](#continuation-finalizer-errors-and-extension-boundaries) | Statistics, lifecycles, failure handling, and extension constraints |
+
+**Prerequisite:** understand the public [Quantization Lifecycle](Quantization-Lifecycle). Calibration-based processors and the weight-only lifecycle are different paths. A reconstructed weight used for replay is not the final packed inference representation; a solve loss is not held-out model quality.
+
+For the integrated target, compare this detailed reference with [BaseQModel](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/base.py) and the [looper source](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper). Method-specific objectives remain in each [method guide](Choosing-a-Method-and-Dtype).
+
+**Next:** trace the selected processor, then use [Developer Guide](Developer-Guide) for contribution rules or [Troubleshooting](Troubleshooting-and-FAQ) for user-facing failures.
+
+## 🆕 Target-revision additions and dispatch
+
+At the integrated target revision `13ee428f2`, [quantization_run_plan.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/quantization_run_plan.py) selects processor steps and resolves their classes. `BaseQModel._quantize_with_calibration()` instantiates that ordered plan and passes it to `ModuleLooper`; selection is not a plugin registry inside the looper. The historical inventory below predates these additions:
+
+| Path | Processor and lifecycle | Practical implication |
+| --- | --- | --- |
+| `METHOD.MACAQ` | [`MacaqProcessor`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/macaq_processor.py), direct `LoopProcessor` subclass; calibration capture and replay required | Captures Hessians, solves MXFP4 plus transform state, reconstructs original-frame weights for replay, and packs with a resolved MACaQ Torch/Triton backend. See [MACaQ](MACaQ) for math and limits. |
+| `FP8Config(gsq_calibration=True, ...)` | [`FP8GSQProcessor`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/fp8_gsq_processor.py), subclass of `WeightOnlyProcessor` but explicitly **not** weight-only at runtime | Requires enabled GSQ, calibration, and row/block scales. Captures statistics, fits FP8 bytes, replays reconstructed weights, and exports the fitted payload without refitting. See [FP8 GSQ](FP8-and-NVFP4#gsq-refinement). |
+| Ordinary NF12 conversion | `WeightOnlyProcessor` direct packing; `weight_only_nf12` log label | No activation solve; preserve BF16 bits and method-specific escape state. See [NF12](NF12). |
+| `tt-blockfloat` checkpoint loading | No quantization looper producer; `TTBlockfloatConfig` describes an inference checkpoint | Do not call `quantize()` to make this format. The dedicated script and standalone helper are separate routes in [Tenstorrent](Tenstorrent). |
+
+Ordinary FP8 conversion remains weight-only; the explicit calibrated GSQ mode above is the exception. The older signatures and inventory below remain scoped to their cited revision rather than a complete inventory of the integrated target.
 
 ## Overview
 

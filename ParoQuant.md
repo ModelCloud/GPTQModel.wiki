@@ -1,15 +1,16 @@
-# ParoQuant
+# 🔄 ParoQuant
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
-- [Concepts](#concepts)
 - [Usage](#usage)
+- [Concepts](#concepts)
+- [🧰 Advanced optimization choices](#-advanced-optimization-choices)
 - [Configuration reference](#configuration-reference)
 - [Optimization internals](#optimization-internals)
 - [Checkpoint and inference implementation](#checkpoint-and-inference-implementation)
@@ -22,13 +23,40 @@
 </details>
 <!-- navigation:end -->
 
+<a id="paroquant"></a>
+
+Learn a better coordinate system before storing four-bit weights. **For:** readers willing to spend calibration-time optimization on rotations and scales, then deploy a checkpoint whose runtime preserves those transforms.
+
 ## Overview
 
 ParoQuant quantizes linear weights in a learned, pairwise-rotated coordinate system. Calibration optimizes Givens-rotation angles and channel scales, then fine-tunes weights and quantizer parameters against floating-point reconstruction targets. Inference rotates activations and multiplies them by packed, transformed-domain weights.
 
 The method is `METHOD.PARO` (`"paroquant"`); its checkpoint format is `FORMAT.PAROQUANT` (`"paroquant"`). It is not an ordinary AWQ checkpoint, even though its integer weights use AWQ packing: the rotations and channel scales are part of the model and must be loaded with the weights.
 
-This reference describes the implementation at source revision [`1acb30fe920ce097a0a04686f1ba2dee84416287`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287). Backend support and optimization controls below refer to that revision.
+Configuration and backend distinctions on this page are checked against [`13ee428f`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/). The method originates in [ParoQuant research](https://openreview.net/forum?id=1USeVjsKau) and the [Z-Lab implementation](https://github.com/z-lab/paroquant). A declared backend is not a quality or speed qualification for every accelerator.
+
+### 🗺️ Pick your reading depth
+
+| Your goal | Start here |
+| --- | --- |
+| Choose and understand | The decision table below; compare [methods and dtypes](Choosing-a-Method-and-Dtype) |
+| Use it | [Quantize, save, and reload](#usage) |
+| Go deeper | [Concepts](#concepts) · [Optimization and runtime reference](#optimization-internals) · [Troubleshooting](#pitfalls-and-edge-cases) |
+
+### 🧭 Is ParoQuant the right path?
+
+| Choose this when… | Consider another path when… |
+| --- | --- |
+| You want to learn pairwise rotations and channel scales from calibration outputs | You want a simpler scalar checkpoint without a learned runtime transform: compare [GPTQ](GPTQ) and [AWQ](AWQ) |
+| You can afford two train-style optimization stages and measure held-out quality | You need direct weight-only packing with no activation capture: see [GGUF](GGUF) |
+| Your runtime loads ParoQuant weights **and** rotation side tensors | Your engine only accepts ordinary AWQ/GPTQ; matching INT4 packing alone is insufficient |
+
+### ✅ Before you start
+
+- Install [GPT-QModel](Installation-and-Quickstart), use a supported source model, and prepare representative calibration data. The Llama example may require accepting the model license and authenticating with Hugging Face.
+- Plan for **four-bit**, `sym=True` export. Groups must divide the input width and have even width; packed output width must be divisible by eight. Native NVIDIA CUDA and MLX add narrower shape requirements.
+- Start with `opt_scope="module"` so the unit of optimization is clear. Broader scopes use whole-layer targets and have different activation-memory costs, not simply more parallelism.
+- Pick the runtime for your actual hardware. Native NVIDIA CUDA, explicit AMD ROCm Triton, portable fallbacks, and Apple Silicon MLX are distinct paths; see [Backend reference](#backend-reference).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -48,16 +76,65 @@ This reference describes the implementation at source revision [`1acb30fe920ce09
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/paroquant.svg)
 <!-- workflow:end -->
 
+## Usage
+
+### Quantize, save, and reload
+
+Use representative calibration text or the supported tokenized calibration inputs described in [Quantization lifecycle](Quantization-Lifecycle). This example deliberately supplies the important choices rather than relying on unrelated base-configuration defaults:
+
+```python
+from datasets import load_dataset
+from gptqmodel import GPTQModel
+from gptqmodel.quantization import ParoConfig
+
+calibration = load_dataset(
+    "allenai/c4",
+    data_files="en/c4-train.00001-of-01024.json.gz",
+    split="train",
+).select(range(128))["text"]
+
+qcfg = ParoConfig(
+    bits=4,
+    group_size=128,
+    device="cuda:0",  # NVIDIA CUDA example.
+    sym=True,
+    krot=8,
+    opt_scope="module",
+    opt_quantizer_impl="reference",
+)
+model = GPTQModel.load("meta-llama/Llama-3.2-1B", quantize_config=qcfg)
+model.quantize(calibration, batch_size=1)
+model.save("llama-paroquant")
+```
+
+```python
+from gptqmodel import BACKEND, GPTQModel
+
+model = GPTQModel.load(
+    "llama-paroquant", device="cuda:0", backend=BACKEND.PAROQUANT_CUDA,
+)
+tokens = model.generate("Capital of France is", max_new_tokens=32)[0]
+print(model.tokenizer.decode(tokens))
+```
+
+For the Triton runtime, request `BACKEND.PAROQUANT_TRITON` explicitly; it declares NVIDIA CUDA and AMD ROCm, but its group/type/shape restrictions still apply and do not qualify every GPU architecture. On supported Apple Silicon systems, use the MLX backend described in [MLX on Apple Silicon](MLX-Apple-Silicon). Backend selection is independent of `opt_stage_impl`, `opt_pair_impl`, and `opt_quantizer_impl`: those choose calibration implementations, not the inference backend.
+
+### 🔎 Verify the saved model, not just the optimizer loss
+
+Reload through `GPTQModel.load`, generate a sanity check, and compare held-out quality with the dense source in [Evaluation](Evaluation). The sample count above is an API recipe, not a guarantee of adequate coverage. Preserve `pairs`, `theta`, `channel_scales`, and the ParoQuant config alongside the packed weights.
+
+If optimization exceeds memory, keep module scope first and distinguish calibration-forward batches from optimizer row minibatches. Then consult the scope guide below before increasing scope or enabling activation checkpointing. Neither lower optimizer loss nor successful serialization proves compatibility with another inference engine.
+
 ## Concepts
 
 ### Pairwise Givens rotations
 
-For every group of input channels, a rotation stage divides channels into disjoint pairs. For one pair with values $a,b$ and angle $\theta$, the reference implementation computes:
+For every group of input channels, a rotation stage divides channels into disjoint pairs. For one pair with values `a, b` and angle `θ`, the reference implementation computes:
 
-$$
+```math
 a'=a\cos\theta+b\sin\theta,\qquad
 b'=-a\sin\theta+b\cos\theta.
-$$
+```
 
 Stages are applied in order. The inverse reverses stage order and negates the angles. Pair indices are local to each group, not global feature indices. Groups must have even width, and the input width must be divisible by that width. `group_size=-1` is normalized to the complete input width.
 
@@ -65,19 +142,19 @@ Stages are applied in order. The inverse reverses stage order and negates the an
 
 ### Activation and weight transforms
 
-Let $R$ denote the combined orthogonal row-vector rotation and $D$ the diagonal matrix of bounded, learned channel scales. For row-vector activations $X$ and weights $W$ in `(out_features, in_features)` order, the optimizer forms:
+Let `R` denote the combined orthogonal row-vector rotation and `D` the diagonal matrix of bounded, learned channel scales. For row-vector activations `X` and weights `W` in `(out_features, in_features)` order, the optimizer forms:
 
-$$
+```math
 X_r=XD^{-1}R,\qquad W_r=WDR.
-$$
+```
 
-Without quantization, $X_rW_r^T=XW^T$. With transformed-domain pseudo-quantization $Q$, the replayed linear is:
+Without quantization, `XᵣWᵣᵀ = XWᵀ`. With transformed-domain pseudo-quantization `Q`, the replayed linear is:
 
-$$
+```math
 Y=X_rQ(W_r)^T+b.
-$$
+```
 
-The equivalent weight in the original input coordinate system is $Q(W_r)R^TD^{-1}$. The processor uses this pseudo-weight during calibration replay, but packs `Q(W_r)` for runtime. The saved `channel_scales` are **the reciprocal runtime scales** $D^{-1}$, not the unconstrained optimization parameter `channel_scales_opt`.
+The equivalent weight in the original input coordinate system is `Q(Wᵣ) Rᵀ D⁻¹`. The processor uses this pseudo-weight during calibration replay, but packs `Q(W_r)` for runtime. The saved `channel_scales` are **the reciprocal runtime scales** `D⁻¹`, not the unconstrained optimization parameter `channel_scales_opt`.
 
 ### Straight-through estimation
 
@@ -92,47 +169,27 @@ Two quantizer implementations must be distinguished:
 
 The public ParoQuant configuration requires `sym=True`; setting `sym=False` is not how to select the affine reference path. Four-bit symmetric quantization uses signed codes from `-8` to `7`, then exports an unsigned packed representation with zero point `8`. Affine quantization uses unsigned codes from `0` to `15`. Quantizer scales are bounded to `[1e-5, 1e5]`; these bounds are separate from the configurable **channel-scale** bounds.
 
-## Usage
+### 🧮 What is optimized?
 
-### Quantize, save, and reload
+For module scope, let `Y_fp = X W₀ᵀ + b` be the frozen floating-point target for calibration rows `X`, where `W₀` is the original weight. Let `W̃` be the optimization weight, `D` the positive bounded channel-scale matrix, and `R` the learned pairwise rotation. With transformed-domain pseudo-quantizer `Q_φ`, the prediction is
 
-Use representative calibration text or the supported tokenized calibration inputs described in [Quantization lifecycle](Quantization-Lifecycle). This example deliberately supplies the important choices rather than relying on unrelated base-configuration defaults:
-
-```python
-from datasets import load_dataset
-from gptqmodel import GPTQModel, QuantizeConfig
-from gptqmodel.quantization import FORMAT, METHOD
-
-calibration = load_dataset(
-    "allenai/c4",
-    data_files="en/c4-train.00001-of-01024.json.gz",
-    split="train",
-).select(range(128))["text"]
-
-qcfg = QuantizeConfig(
-    method=METHOD.PARO,
-    format=FORMAT.PAROQUANT,
-    bits=4,
-    group_size=128,
-    sym=True,
-    krot=8,
-    opt_scope="module",
-    opt_quantizer_impl="reference",
-)
-model = GPTQModel.load("meta-llama/Llama-3.2-1B", quantize_config=qcfg)
-model.quantize(calibration, batch_size=1)
-model.save("llama-paroquant")
+```math
+\widehat Y=(XD^{-1}R)\,Q_{\phi}(\widetilde WDR)^T+b.
 ```
 
-```python
-from gptqmodel import BACKEND, GPTQModel
+The stage runners minimize mean smooth-L1 reconstruction error. For residual entries `eⱼ = Ŷⱼ − Y_fp,ⱼ` and `M` compared output elements, the default loss is
 
-model = GPTQModel.load("llama-paroquant", backend=BACKEND.PAROQUANT_CUDA)
-tokens = model.generate("Capital of France is", max_new_tokens=32)[0]
-print(model.tokenizer.decode(tokens))
+```math
+\mathcal L=\frac1M\sum_j
+\begin{cases}
+\tfrac12e_j^2,& |e_j|<1,\\
+|e_j|-\tfrac12,& |e_j|\ge1.
+\end{cases}
 ```
 
-For the Triton runtime, request `BACKEND.PAROQUANT_TRITON`. On supported Apple Silicon systems, use the MLX backend described in [MLX on Apple Silicon](MLX-Apple-Silicon). Backend selection is independent of `opt_stage_impl`, `opt_pair_impl`, and `opt_quantizer_impl`: those choose calibration implementations, not the inference backend.
+The rotation stage updates angles/scales with a pseudo-quantizer; the fine-tuning stage holds the rotation parameters fixed and updates weights/quantizer parameters. STE supplies surrogate gradients through rounding/clipping, so this is not exact differentiation of an integer optimization problem. Grouped scopes compare replayed **layer** outputs instead of independent linear outputs. See the [module optimizer](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/paroquant/optimization.py) and [grouped runners](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/paroquant_processor.py).
+
+## 🧰 Advanced optimization choices
 
 ### Choose optimization scope
 
@@ -147,8 +204,9 @@ Compute-block buckets are `attn_qkv` (`q_proj`, `k_proj`, `v_proj`), `attn_o` (`
 `opt_gradient_checkpointing` trades recomputation for activation memory during optimization. It does not save progress for resuming a run, and neither a best-state snapshot nor `model.save()` is a quantization continuation checkpoint. See [Quantization Lifecycle](Quantization-Lifecycle) for the separate continuation API.
 
 ```python
-qcfg = QuantizeConfig(
-    method=METHOD.PARO,
+from gptqmodel.quantization import ParoConfig
+
+qcfg = ParoConfig(
     bits=4,
     group_size=128,
     sym=True,
@@ -237,6 +295,9 @@ The return contract is `ParoQuantOptimizationResult`: `pseudo_weight`, `pack_wei
 
 The exact optimizer entry-point signature is:
 
+<details>
+<summary>Developer API signatures (not a runnable example)</summary>
+
 ```python
 def optimize_paroquant_linear(
     *,
@@ -276,7 +337,10 @@ def optimize_paroquant_linear(
     scale_clamp_min: float = PAROQUANT_OPT_SCALE_CLAMP_MIN_DEFAULT,
     scale_clamp_max: float = PAROQUANT_OPT_SCALE_CLAMP_MAX_DEFAULT,
 ) -> ParoQuantOptimizationResult:
+    ...
 ```
+
+</details>
 
 Notice that this low-level function defaults `quantizer_impl` to `"fast"`, whereas `ParoConfig.opt_quantizer_impl` defaults to `"reference"`. The processor passes the configuration explicitly.
 
@@ -353,6 +417,7 @@ def apply_paroquant_rotation(
     scales: Optional[torch.Tensor] = None,
     group_size: int = 128,
 ) -> torch.Tensor:
+    ...
 ```
 
 Use `apply_paroquant_rotation_autograd` for its custom fused-backward dispatch; the reference and vectorized helpers expose the same argument structure. Rotation launch selection has process-local and optional disk caches keyed by runtime/hardware identity. These caches store launch decisions, not expanded weights.
@@ -412,7 +477,7 @@ The MLX export packer forms `8 * scale` and the affine code expression in FP32 b
 
 `gptqmodel/utils/paroquant_benchmark.py` provides dense baselines, prefix-layer/single-module/selected-module dynamic masks, quantize-save-reload evaluation, module/region timing tables, and CUDA-versus-Triton-versus-dense kernel comparisons. Kernel measurements capture real module inputs and report maximum/mean absolute differences as well as latency. Evaluation helpers are imported from `tests/eval.py`, so this is checkout tooling, not a self-contained installed-package benchmark.
 
-Its default model/calibration locations are local `/monster/data/model/...` paths. Adapt them to your installation before running it. The utility's default row counts and evaluation suite are benchmark choices, not additional public quantizer defaults. See [Evaluation](Evaluation) for model-quality measurement.
+Its model/calibration defaults are checkout-specific. Supply your own accessible model and calibration paths before running it. The utility's default row counts and evaluation suite are benchmark choices, not additional public quantizer defaults. See [Evaluation](Evaluation) for model-quality measurement.
 
 ## GSQ refinement
 

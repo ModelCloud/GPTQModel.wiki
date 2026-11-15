@@ -1,15 +1,15 @@
-# AWQ
+# AWQ 🎯
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
+- [Usage](#usage)
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Concepts](#concepts)
-- [Usage](#usage)
 - [Configuration reference](#configuration-reference)
 - [Implementation and looper integration](#implementation-and-looper-integration)
 - [The `quantization/awq/` package](#the-quantizationawq-package)
@@ -24,7 +24,22 @@
 </details>
 <!-- navigation:end -->
 
+AWQ uses representative inputs to find channel scales that make low-bit weight rounding less harmful. **For model authors targeting AWQ-compatible inference:** begin with a 4-bit GEMM checkpoint, verify its quality, and choose a runtime that matches your device.
+
+<a id="awq"></a>
+
 ## Overview
+
+### 🧭 Is AWQ a good fit?
+
+| Choose this when… | Consider another path when… |
+| --- | --- |
+| Your deployment reads AWQ checkpoints, and you can collect representative calibration inputs | You need a calibration-free baseline → [RTN](GPTQ#quantize-without-calibration-using-rtn) |
+| You want activation-aware **weight** scale/clip search while keeping ordinary floating-point activation interfaces | You specifically need dynamic INT8 activation operands → [QQQ](QQQ), or compare [MACaQ](MACaQ) for MXFP4 W4A4 |
+| You can validate the model's scaling groups and the target backend's layout/shape constraints | Your runtime expects GPTQ layouts → [GPTQ](GPTQ), or compare the [method guide](Choosing-a-Method-and-Dtype) |
+
+**Your route:** 🧭 [Choose the method](#overview) · 🚀 [Quantize, save, and load](#usage) · 🔬 [Why scaling works](#concepts), [controls](#configuration-reference), and [kernel reference](#awq-inference-kernels).
+
 
 AWQ is GPT-QModel's activation-aware weight-quantization method. It uses calibration activations to search for channel scales that reduce the reconstruction error of low-bit weights, folds those scales into adjacent operations, optionally clips weight groups, and packs the resulting weights for inference. Activations are not converted to INT4 by this procedure: a 4-bit AWQ checkpoint is a weight-only quantized model whose computation dtype depends on the selected inference kernel.
 
@@ -40,87 +55,16 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes the implementation at [source revision `1acb30fe920ce097a0a04686f1ba2dee84416287`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
-
-<!-- workflow:start -->
-## Workflow at a glance
-
-![Scale search versus sparse-coverage fallback. AWQ chooses a per-module route inside a calibrated layer pass.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/awq.svg)
-
-**Reading the diagram:** These are alternative module paths within AWQ, not calibration-free RTN. Clipping defaults on; fallback does not invoke the generic RTN processor.
-
-<details>
-<summary>Text version of the workflow</summary>
-
-- **Normal calibration coverage:** Capture scaling groups → Search 20 ratios → Fold scales → Quantize and pack.
-- **Fallback selected:** Check coverage → Skip scale and clip → Quantize and pack.
-
-</details>
-
-[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/awq.svg)
-<!-- workflow:end -->
-
-## Concepts
-
-### Why activation-aware scaling helps
-
-For a linear operation, let `X` contain calibration activations and `W` contain weights. Applying an invertible diagonal channel scale `s` gives the same full-precision operation when weights are multiplied by `s` and their inputs are divided by `s`. Quantizing the scaled weights, however, changes the rounding error. AWQ searches for a scale that makes this error less damaging to the layer's output.
-
-The scale-search docstring expresses the objective as:
-
-```text
-L(s) = || Q(W * s) (s^-1 * X) - W * X ||
-```
-
-`Q` here is pseudo-quantization: round and clamp to integer codes, then reconstruct floating-point weights. The implementation measures mean-squared output reconstruction error. It does not keep selected channels permanently in full precision, nor does it choose scales from weight magnitudes alone.
-
-For each model-defined scaling group, the processor computes:
-
-* `x_mean`: mean absolute calibration activation per input channel, using FP32 accumulation.
-* `w_mean`: mean normalized absolute weight magnitude per input channel across the group's linears. Weight groups are normalized by their maximum magnitude plus `1e-6` before accumulation; the implementation streams the linears instead of concatenating all their weights.
-
-With the default processor setting `duo_scaling=True`, a candidate is:
-
-```text
-s = x_mean^r / (w_mean^(1-r) + 1e-4)
-```
-
-With `duo_scaling=False`, it is `s = x_mean^r`. Both branches clamp the candidate scales to at least `1e-4`. The current search tries 20 ratios, `r = i / 20` for `i = 0..19`, thus `0.00, 0.05, ..., 0.95`. Each candidate is normalized by `sqrt(s.max() * s.min())` and sanitized for non-finite values. The candidate weights are pseudo-quantized, the inspected module is replayed, and the lowest reconstruction loss wins. Original weights are restored between candidates and after the search.
-
-When a previous-subset weight-scale hint is available, `_compute_best_scale()` first multiplies `w_mean` by that hint. Candidate products are rebuilt from pristine master weights rather than repeatedly multiplying and dividing the previous candidate. Selection uses strict `<`, so equal finite losses retain the first minimum.
-
-### Group quantization and zero points
-
-`group_size` partitions the input-feature dimension of each weight row. Positive values require compatible dimensions; `-1` denotes one group across the row. The quantizer's basic arithmetic is:
-
-| Mode | Scale and integer range | Reconstruction |
-| --- | --- | --- |
-| Asymmetric, `sym=False` | `scale = clamp(max-min, min=1e-5) / (2^bits-1)`; `zero = clamp(-round(min/scale), 0, 2^bits-1)` | `(clamp(round(w/scale)+zero, 0, 2^bits-1)-zero)*scale` |
-| Symmetric, `sym=True` | `scale = clamp(max(abs(w)), min=1e-5) / (2^(bits-1)-1)`; signed codes in `[-2^(bits-1), 2^(bits-1)-1]` | Signed code times scale. Packing shifts codes to unsigned and supplies `zero = 2^(bits-1)` without changing the reconstructed value. |
-
-Consequently, a symmetric AWQ checkpoint still has affine zero-point data. `sym=True` does not mean that its packed zero-point tensor can be discarded. In the GEMM representation, dequantization is `(integer_weight - integer_zero) * scale`, not GPTQ's legacy on-disk zero-minus-one convention.
-
-### Clipping is a second search
-
-After scales have been applied, AWQ can narrow a group's weight range before the final pseudo-quantization. `_compute_best_clip()` evaluates calibration-weighted group outputs, not just the distance between original and quantized weights. It computes an original group product, evaluates clipped and quantized group products, averages squared error over sampled tokens, and selects a bound for each output-channel/group pair.
-
-The current defaults and boundaries are important:
-
-| Item | Implementation |
-| --- | --- |
-| Clipping enabled | `AWQProcessor.apply_clip = True`. |
-| Search signature defaults | `n_grid=20`, `max_shrink=0.5`, `n_sample_token=512`. |
-| Candidate count | `int(max_shrink * n_grid)`, which is 10 by default. |
-| Actual default range multipliers | `1 - i/20` for `i=0..9`: `1.00, 0.95, ..., 0.55`. The endpoint `0.50` is **not** evaluated. |
-| Initial bound | Maximum absolute weight within each group; clipping is symmetric about zero, including when the quantizer uses asymmetric zero points. |
-| Token sampling | Flatten activations, then take every `max(1, token_count // n_sample_token)`th row. This is a stride target, not a strict cap of exactly 512 rows. |
-| Output-channel batching | 256 when the output-channel count is divisible by 256; otherwise 64. The output-channel count must be divisible by the chosen batch size. |
-| Excluded names | Any linear name containing `q_`, `k_`, `query`, `key`, or `Wqkv`; the code avoids these because q/k attention products make precise clipping difficult. This is substring matching, not a semantic attention classifier. |
-| Ties and invalid candidates | First minimum wins; NaN errors are mapped to infinity for selection. |
-
-Candidate, token, and product work is chunked. For FP16/BF16 weights, shrink factors are FP32 and their multiplication order is preserved before casting products back to weight dtype. These details are part of the numerical behavior, not merely performance tuning.
+This page describes public source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 ## Usage
+
+### ✅ Before you start
+
+Install GPT-QModel for your platform and choose a supported model whose weights you can access. The first recipe also uses the `datasets` package. You need representative calibration text and memory for source weights, captured features, reference outputs, and search workspace; the final INT4 checkpoint size is not the quantization-memory requirement.
+
+Start with `FORMAT.GEMM` unless your deployment requires a different AWQ layout. Native NVIDIA CUDA kernels and AMD ROCm paths are separate choices: compatible ROCm GEMM paths include the declared Triton implementation or portable Torch; native CUDA GEMV/fast extensions do not become ROCm kernels through hipify. Check the [backend reference](#awq-inference-kernels) before choosing a specific implementation.
+
 
 ### Quantize and save
 
@@ -212,6 +156,92 @@ llm_awq_config = AWQConfig(format=FORMAT.LLM_AWQ)
 
 Choose before quantization. In `BaseQModel.quantize()`, GEMV_FAST and LLM_AWQ automatically set `pack_dtype=torch.int16`; the default for GEMM/GEMV is `torch.int32`. Native fast inference is FP16, and the loader enforces the fast formats' dtype requirements. Do not select a fast layout solely because of its name: format compatibility can be more restrictive than GEMM's range of inference backends.
 
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Scale search versus sparse-coverage fallback. AWQ chooses a per-module route inside a calibrated layer pass.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/awq.svg)
+
+**Reading the diagram:** These are alternative module paths within AWQ, not calibration-free RTN. Clipping defaults on; fallback does not invoke the generic RTN processor.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Normal calibration coverage:** Capture scaling groups → Search 20 ratios → Fold scales → Quantize and pack.
+- **Fallback selected:** Check coverage → Skip scale and clip → Quantize and pack.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/awq.svg)
+<!-- workflow:end -->
+
+## Concepts
+
+### Why activation-aware scaling helps
+
+Think of channel scaling as moving numerical range between an input channel and its weights. Before rounding, the two changes cancel; after rounding, some scale choices preserve the observed outputs better. AWQ searches those choices, then folds the winning scale into supported neighboring operations.
+
+For a linear layer, use row-token inputs `X ∈ ℝ^(T×K)`, weights `W ∈ ℝ^(N×K)`, and a positive diagonal channel-scale matrix `D = diag(s) ∈ ℝ^(K×K)`. Here `T` is the number of calibration rows, `K` the input width, and `N` the output width. Then `X Wᵀ = (X D⁻¹)(W D)ᵀ`. A shape-explicit version of the reconstruction objective is:
+
+```math
+\min_{s>0}\;\frac{1}{TN}\left\|XW^T-(XD^{-1})Q(WD)^T\right\|_F^2.
+```
+
+`Q` rounds/clamps weights and reconstructs them on the candidate quantization grid. The implementation searches a finite candidate family and can inspect a larger module rather than just this one linear; it is not an exact optimization over every positive scale vector.
+
+The scale-search docstring uses the equivalent channel-by-token shorthand (a different orientation from the shape-explicit formula above):
+
+```text
+L(s) = || Q(W * s) (s^-1 * X) - W * X ||
+```
+
+`Q` here is pseudo-quantization: round and clamp to integer codes, then reconstruct floating-point weights. The implementation measures mean-squared output reconstruction error. It does not keep selected channels permanently in full precision, nor does it choose scales from weight magnitudes alone.
+
+For each model-defined scaling group, the processor computes:
+
+* `x_mean`: mean absolute calibration activation per input channel, using FP32 accumulation.
+* `w_mean`: mean normalized absolute weight magnitude per input channel across the group's linears. Weight groups are normalized by their maximum magnitude plus `1e-6` before accumulation; the implementation streams the linears instead of concatenating all their weights.
+
+With the default processor setting `duo_scaling=True`, a candidate is:
+
+```text
+s = x_mean^r / (w_mean^(1-r) + 1e-4)
+```
+
+With `duo_scaling=False`, it is `s = x_mean^r`. Both branches clamp the candidate scales to at least `1e-4`. The current search tries 20 ratios, `r = i / 20` for `i = 0..19`, thus `0.00, 0.05, ..., 0.95`. Each candidate is normalized by `sqrt(s.max() * s.min())` and sanitized for non-finite values. The candidate weights are pseudo-quantized, the inspected module is replayed, and the lowest reconstruction loss wins. Original weights are restored between candidates and after the search.
+
+When a previous-subset weight-scale hint is available, `_compute_best_scale()` first multiplies `w_mean` by that hint. Candidate products are rebuilt from pristine master weights rather than repeatedly multiplying and dividing the previous candidate. Selection uses strict `<`, so equal finite losses retain the first minimum.
+
+### Group quantization and zero points
+
+`group_size` partitions the input-feature dimension of each weight row. Positive values require compatible dimensions; `-1` denotes one group across the row. The quantizer's basic arithmetic is:
+
+| Mode | Scale and integer range | Reconstruction |
+| --- | --- | --- |
+| Asymmetric, `sym=False` | `scale = clamp(max-min, min=1e-5) / (2^bits-1)`; `zero = clamp(-round(min/scale), 0, 2^bits-1)` | `(clamp(round(w/scale)+zero, 0, 2^bits-1)-zero)*scale` |
+| Symmetric, `sym=True` | `scale = clamp(max(abs(w)), min=1e-5) / (2^(bits-1)-1)`; signed codes in `[-2^(bits-1), 2^(bits-1)-1]` | Signed code times scale. Packing shifts codes to unsigned and supplies `zero = 2^(bits-1)` without changing the reconstructed value. |
+
+Consequently, a symmetric AWQ checkpoint still has affine zero-point data. `sym=True` does not mean that its packed zero-point tensor can be discarded. In the GEMM representation, dequantization is `(integer_weight - integer_zero) * scale`, not GPTQ's legacy on-disk zero-minus-one convention.
+
+### Clipping is a second search
+
+After scales have been applied, AWQ can narrow a group's weight range before the final pseudo-quantization. `_compute_best_clip()` evaluates calibration-weighted group outputs, not just the distance between original and quantized weights. It computes an original group product, evaluates clipped and quantized group products, averages squared error over sampled tokens, and selects a bound for each output-channel/group pair.
+
+The current defaults and boundaries are important:
+
+| Item | Implementation |
+| --- | --- |
+| Clipping enabled | `AWQProcessor.apply_clip = True`. |
+| Search signature defaults | `n_grid=20`, `max_shrink=0.5`, `n_sample_token=512`. |
+| Candidate count | `int(max_shrink * n_grid)`, which is 10 by default. |
+| Actual default range multipliers | `1 - i/20` for `i=0..9`: `1.00, 0.95, ..., 0.55`. The endpoint `0.50` is **not** evaluated. |
+| Initial bound | Maximum absolute weight within each group; clipping is symmetric about zero, including when the quantizer uses asymmetric zero points. |
+| Token sampling | Flatten activations, then take every `max(1, token_count // n_sample_token)`th row. This is a stride target, not a strict cap of exactly 512 rows. |
+| Output-channel batching | 256 when the output-channel count is divisible by 256; otherwise 64. The output-channel count must be divisible by the chosen batch size. |
+| Excluded names | Any linear name containing `q_`, `k_`, `query`, `key`, or `Wqkv`; the code avoids these because q/k attention products make precise clipping difficult. This is substring matching, not a semantic attention classifier. |
+| Ties and invalid candidates | First minimum wins; NaN errors are mapped to infinity for selection. |
+
+Candidate, token, and product work is chunked. For FP16/BF16 weights, shrink factors are FP32 and their multiplication order is preserved before casting products back to weight dtype. These details are part of the numerical behavior, not merely performance tuning.
+
 ## Configuration reference
 
 ### `AWQConfig` and its inheritance
@@ -235,12 +265,12 @@ class AWQConfig(PreProcessorConfig):
 | --- | --- |
 | `method` | `METHOD.AWQ`; `allowed_quant_methods()` returns `(METHOD.AWQ,)`. |
 | `format` | Defaults to `FORMAT.GEMM`. |
-| `scale_search_chunked_activations` | `True`; generate reference outputs in replay chunks, initially stage them on CPU, and score candidate outputs chunk by chunk. The scorer then retains all reference chunks on the inspected module's device; this is not a GPU-residency cap. `False` restores the legacy eager reference/candidate path. Serialized into quantization metadata. |
+| `scale_search_chunked_activations` | `True`; generate reference outputs in replay chunks on the inspection device and score candidate outputs chunk by chunk. The scorer retains all reference chunks on that device; this is not a GPU-residency cap. `False` restores the legacy eager reference/candidate path. Serialized into quantization metadata. |
 | `default_desc_act()` | `False`. The inherited constructor field starts as `None` and resolves to AWQ's method default. |
 | `supported_export_formats()` | `AWQ_EXPORT_FORMATS`: `GEMM`, `GEMV`, `GEMV_FAST`, `MARLIN`, `BITBLAS`, `LLM_AWQ`. Membership does not imply that fresh quantization supports every format. |
 | Output compatibility fields | Writes `zero_point = not sym`, `version = format`, and `format = format`, in addition to common method/quantization serialization. |
 
-The complete inherited public field surface is listed below. Defaults are constructor declarations unless a resolved default is explicitly stated. Not every shared option changes AWQ's search algorithm; in particular, GPTQ Hessian/damping controls are not AWQ controls.
+Selected inherited public fields are listed below; use [QuantizeConfig Reference](QuantizeConfig-Reference) for the full surface. Defaults are constructor declarations unless a resolved default is explicitly stated. Not every shared option changes AWQ's search algorithm; in particular, GPTQ Hessian/damping controls are not AWQ controls.
 
 | Field | Default | AWQ/shared behavior |
 | --- | --- | --- |
@@ -301,6 +331,7 @@ The source's smoother constructor is:
 
 ```python
 def __init__(self, steps: int = 32, maxshrink: float = 0.8, group_size_threshold: int = 128):
+    ...
 ```
 
 The memory-budget config fields are:
@@ -348,6 +379,7 @@ def load(
     adapter_sha256: Optional[str] = None,
     **kwargs,
 ):
+    ...
 ```
 
 The quantization entry point is defined in `gptqmodel/models/base.py`:
@@ -369,6 +401,7 @@ def quantize(
     embed_quant_mode: Optional[QuantizeEmbed] = None,
     checkpoint: Optional["CheckpointConfig"] = None,
 ) -> Dict[str, List[Dict[str, str]]]:
+    ...
 ```
 
 The AWQ-specific processor signature in `gptqmodel/looper/awq_processor.py` is:
@@ -384,6 +417,7 @@ def __init__(
     forward: Optional[ForwardConfig] = None,
     calculate_w_wq_diff: bool = False,
 ):
+    ...
 ```
 
 The model sets `AWQ_BATCH_SIZE` from the requested quantization batch size and schedules shared preprocessors before `AWQProcessor`. Its execution configuration requires forwards by default, enables activation capture, requests replay after processing, and permits early stopping of subset forwards:
@@ -422,13 +456,13 @@ Chunked scale search is enabled by default. It prepares the inspected module's d
 
 Weight statistics stream across linears, and activation sums use chunked FP32 reductions; computing `inp.abs()` still materializes an activation-sized tensor. Large original-weight master copies may be staged on the host when their combined size exceeds `max_chunk_memory`. Replay sizing now uses **all elements per leading-dimension row**: `x.numel() // x.shape[0]`, not just hidden width. For `[batch, sequence, hidden]`, the sequence length therefore counts toward the estimate; input, output, and CPU-reference copies contribute a factor of three, with at least two bytes per element. This is still a heuristic, not an exact bound on module intermediates or total scale-search memory. Disabling `scale_search_chunked_activations` restores the eager path that assembles full reference/candidate outputs.
 
-The replay machinery sanitizes kwargs against each module's actual forward signature, removes `use_cache`, aligns masks and positional metadata to the replay input, and handles rotary-device placement. Typed rotary modules receive the replayed layer's type, including types stored on nested `self_attn`. Packed activation rows cannot automatically reuse an arbitrary original attention mask or position-ID tensor; incompatible metadata is repacked or dropped. A model definition can override the default aggregation policy; returning `None` restores legacy batch-concat/latest-capture behavior for that module. Models can opt into preserving explicit position embeddings through their AWQ policy.
+The replay machinery sanitizes kwargs against each module's actual forward signature, removes `use_cache`, aligns masks and positional metadata to the replay input, and handles rotary-device placement. Typed rotary modules receive the replayed layer's type, including types stored on nested `self_attn`. Packed activation rows cannot automatically reuse an arbitrary original attention mask or position-ID tensor. Token-row provenance lets replay reconstruct document/position structure from captured masks (including block-diagonal additive masks where applicable); incompatible positional metadata is rebuilt or dropped. This bounded replay mask can itself require quadratic storage in the retained row count. A model definition can override the default aggregation policy; returning `None` restores legacy batch-concat/latest-capture behavior for that module. Models can opt into preserving explicit position embeddings through their AWQ policy.
 
 The default retention bound is `min(total_rows, max(largest_batch_rows, non_empty_batch_count))`. Sampling is deterministic and includes every non-empty batch within that bound, rather than keeping only the final, shortest document. Sibling projections reading the same activation share one host capture, including under `torch.inference_mode()`; masked captures are not shared. Per-layer finalization releases the raw captures. This bounds the replay tensor, not the peak memory of the entire calibration run.
 
 ### Scaling groups follow actual data flow
 
-Before calibration, AWQ checks each included Linear's input width against its configured group size. If it does not divide, AWQ selects the largest supported positive divisor no larger than the requested group, otherwise per-channel `-1`. It records exact per-module `dynamic` overrides ahead of broader rules, preserving the other resolved settings so search, packing, save, and reload agree. Excluded modules and an unquantized LM head are not retuned.
+Before calibration, AWQ asks the selected packing kernel whether each included Linear can use its configured group size, checking both input and output widths where that kernel requires it. If needed, it tries supported positive sizes no larger than the request, then per-channel `-1`. If none validates, it leaves the setting unchanged for later validation rather than claiming the shape is supported. Exact per-module `dynamic` overrides preserve resolved settings so search, packing, save, and reload agree. Excluded modules and an unquantized LM head are not retuned. See [the pinned processor](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/awq_processor.py).
 
 Offset-gain norm folds (such as Gemma's `1 + weight`) renormalize scales by their peak when it exceeds one, avoiding an unrepresentable BF16 `1 + weight` round trip. Captured features and non-quantized consumers use that same effective scale. Ordinary multiplicative-gain norms keep their prior behavior.
 
@@ -436,7 +470,7 @@ Tree order alone does not establish a valid fold source. Sandwich post-norms (`:
 
 One gain norm has one merged scaling group: routed/shared experts and parallel attention/MLP branches using that norm are scaled together. Shared `:in=<tag>` metadata resolves parallel branches to the same source. Non-quantized consumers such as the router and `shared_expert_gate` receive the same scale during both search and folding, preserving routing. DeepSeek MLA producer/consumer projections use separate sequential subsets.
 
-If no usable group exists, AWQ still pseudo-quantizes and packs the layer with `scales_list=[]`; it does not finalize an unquantized layer or leave missing `q_zeros`. See the source contracts for [scaling groups](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/awq-scaling-groups.md) and [calibration aggregation](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/awq-calibration-aggregation.md).
+If no usable group exists, AWQ still pseudo-quantizes and packs the layer with `scales_list=[]`; it does not finalize an unquantized layer or leave missing `q_zeros`. See the source contracts for [scaling groups](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/awq-scaling-groups.md) and [calibration aggregation](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/awq-calibration-aggregation.md).
 
 This is why new architectures need model-specific grouping and capture policies, not just a list of all `nn.Linear` modules. See [Model definitions and module tree](Model-Definitions-and-Module-Tree).
 
@@ -461,6 +495,7 @@ def _compute_best_scale(
     bits: Optional[int | List[int]] = None,
     group_sizes: Optional[int | List[int]] = None,
 ):
+    ...
 ```
 
 ```python
@@ -474,6 +509,7 @@ def _compute_best_clip(
     bits: Optional[int] = None,
     group_size: Optional[int] = None,
 ):
+    ...
 ```
 
 `_compute_loss()` flattens reference and candidate outputs, compares them in chunks, subtracts in the output dtype, casts the differences to FP32, and sums their squares in FP32 with an FP64 running total. It divides by the number of output elements. The chunked replay path uses the same reconstruction objective and avoids assembling one contiguous reference tensor, but retains its complete reference as a list of device-resident chunks. These paths need not have identical floating-point reduction order for different chunk boundaries.
@@ -482,7 +518,7 @@ Asymmetric pseudo-quantization includes zero in each group's fitted range, preve
 
 When a group lacks sufficient calibration coverage, configured fallback decisions can exclude it from normal AWQ scaling/clipping. AWQ's fallback implementation calls `apply_quant(..., scales_list=[])`: direct pseudo-quantization rather than a call to the separate generic RTN processor. Do not assume that `Fallback.smooth` or a generic RTN `SmoothMSE` policy will be applied by this AWQ fallback path. For token-row aggregation, fallback coverage uses raw routed token counts rather than the deliberately bounded retained sample; other aggregation modes use retained rows when available.
 
-With fallback disabled, empty tensors present in the input-feature map trigger a `RuntimeError`. This is not a universal guarantee that every invalid scaling group raises: missing feature-map entries and predecessor/linear dimension mismatches can be filtered out. If the model supplies no scaling configuration, or filtering leaves no valid groups and no fallback work, the layer is finalized without normal AWQ search. Inspect warnings and actual quantized modules when adding an architecture or diagnosing incomplete quantization.
+With fallback disabled, empty tensors present in the input-feature map trigger a `RuntimeError`. This is not a universal guarantee that every invalid scaling group raises: missing feature-map entries and predecessor/linear dimension mismatches can be filtered out. If no usable scaling group remains, the processor still pseudo-quantizes and packs with an empty scale list; normal activation-aware scale search has not run. Inspect warnings and actual quantized modules when adding an architecture or diagnosing incomplete quantization.
 
 The displayed per-module loss is the associated scale-search reconstruction loss. Modules without an applicable scale-search result are logged as `"not applicable"`; it is not a perplexity, model accuracy score, or universal GPTQ-comparable loss. Retained-token logging also must not be confused with the number of original calibration examples. Evaluate the saved model separately; see [Evaluation](Evaluation).
 
@@ -504,7 +540,7 @@ Scale and clip **searches** live in `AWQProcessor`; the AWQ package provides tra
 
 `apply_scale(module, scales_list, input_feat_dict=None)` dispatches according to predecessor type. Norm-to-linear folding resolves the actual gain parameterization with a live probe: plain gain uses `weight / scale`; offset gain uses `(1 + weight) / scale - 1` in FP32 before restoring storage dtype. This is not a fixed Gemma class list or a source-text heuristic. If gain semantics cannot be resolved, the group is logged and skipped without mutating norm weights, consumer weights, or captured features. Linear-to-linear folding divides the appropriate trailing predecessor weights/bias and multiplies one or several downstream linears. Activation-to-linear folding uses a scaled activation wrapper. When features are supplied, the same input-channel scale is divided out of captured downstream inputs. `apply_clip(module, clip_list)` reshapes weights into clip groups, clamps, and restores the module's prior device placement after working on its execution device.
 
-The predecessor is the last width-matching gain norm feeding the block, excluding definition leaves tagged `:postnorm`. In particular, LFM3 post-operator/post-FFN residual norms must not receive the input scale. If the remaining fallback is itself a declared post-norm, AWQ skips that block. See [normalization selection](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/awq-norm-selection.md).
+The predecessor is the last width-matching gain norm feeding the block, excluding definition leaves tagged `:postnorm`. In particular, LFM3 post-operator/post-FFN residual norms must not receive the input scale. If the remaining fallback is itself a declared post-norm, AWQ skips that block. See [normalization selection](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/awq-norm-selection.md).
 
 The standalone calibration helper has this source signature:
 
@@ -517,6 +553,7 @@ def get_calib_dataset(
     split="train",
     text_column="text",
 ):
+    ...
 ```
 
 `"pileval"` resolves to `mit-han-lab/pile-val-backup`, validation split; other dataset strings use the requested split. String datasets are shuffled with seed 42. It accepts lists of text or token-ID lists, skips empty or overlong examples, concatenates accepted tokens, and returns only full `max_seq_len` blocks, dropping the final partial block. `n_samples` counts accepted input examples, not returned blocks. Supply nonempty data with enough accepted tokens: the helper is not an empty-dataset recovery mechanism. Its defaults are not defaults for `model.quantize()`.
@@ -624,6 +661,7 @@ def awq_gemm_triton(
     num_warps: int | None = None,
     num_stages: int | None = None,
 ) -> torch.Tensor:
+    ...
 ```
 
 FP32 accumulation defaults to enabled here too. Split-K 1 overwrites an uninitialized output buffer; multi-split execution starts with a zeroed accumulation buffer and uses atomic additions. `output_dtype` controls the final cast, not an alternative packed representation.
@@ -669,9 +707,9 @@ The optional dependency in this revision is `bitblas==0.1.0.post1`; the runtime 
 
 `AwqTorchLinear` uses `dequantize_gemm()` followed by `matmul_fp32_reduce()`, keeping packed weights as persistent state and constructing dense weights only for the current computation. It accepts 2–8-bit GEMM packing and preserves input dtype at output. FP16/BF16 inputs use that compute dtype; other input dtypes are cast to FP16 internally and restored at output. Its current `forward()` deliberately remains the dense reference path and does not invoke its CPU-AVX512 helper methods. Select `AWQ_TORCH_CPU_AVX512` explicitly, or use `AUTO` to choose a compatible packed kernel, for that optimized BF16 path. The portable implementation does not promise the latency or peak workspace of a fused packed kernel.
 
-`dequantize_gemm()` now reconstructs packed weights in group-aligned input-row tiles instead of expanding group scales/zeros and column reorder indices across the full matrix. The temporary decode workspace is bounded by a tile; the dense weight still exists only for the current forward, never as a persistent cache. The result matches the prior arithmetic for bits 2, 3, 4, and 8, and ragged input-feature tails retain their last group's scale while returning exactly `in_features` rows. A missing packed zero-point tensor raises `ValueError`; `group_size=-1` treats the whole row as one group. See the [AWQ dequantization flow and measured memory](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/awq-dequantize-tiling.md). These are portable Torch decoding changes, not new configuration flags or automatic selection of a fused backend.
+`dequantize_gemm()` now reconstructs packed weights in group-aligned input-row tiles instead of expanding group scales/zeros and column reorder indices across the full matrix. The temporary decode workspace is bounded by a tile; the dense weight still exists only for the current forward, never as a persistent cache. The result matches the prior arithmetic for bits 2, 3, 4, and 8, and ragged input-feature tails retain their last group's scale while returning exactly `in_features` rows. A missing packed zero-point tensor raises `ValueError`; `group_size=-1` treats the whole row as one group. See the [AWQ dequantization flow and measured memory](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/awq-dequantize-tiling.md). These are portable Torch decoding changes, not new configuration flags or automatic selection of a fused backend.
 
-Stored scales and bias retain their source precision through `pack()`, `post_init()`, and repeated forwards with different activation dtypes. The model loader restores Torch AWQ's checkpoint scales and bias after Accelerate's model-dtype cast. Forward converts scales only for the current computation and moves bias without narrowing it; a wider or incomparable-dtype bias is added to the FP32 reduction before the final output cast. An FP16 call therefore cannot permanently zero a tiny BF16 scale used by a later BF16 call, and a stored FP32 bias is not overflowed or rounded before cancellation. These guarantees concern the portable Torch implementation, not the separate operand contracts of native AWQ GEMM/GEMV kernels. See the [runtime precision flow](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/awq-runtime-dtype-precision.md).
+Stored scales and bias retain their source precision through `pack()`, `post_init()`, and repeated forwards with different activation dtypes. The model loader restores Torch AWQ's checkpoint scales and bias after Accelerate's model-dtype cast. Forward converts scales only for the current computation and moves bias without narrowing it; a wider or incomparable-dtype bias is added to the FP32 reduction before the final output cast. An FP16 call therefore cannot permanently zero a tiny BF16 scale used by a later BF16 call, and a stored FP32 bias is not overflowed or rounded before cancellation. These guarantees concern the portable Torch implementation, not the separate operand contracts of native AWQ GEMM/GEMV kernels. See the [runtime precision flow](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/awq-runtime-dtype-precision.md).
 
 Groups larger than the decode tile budget are split across bounded row tiles instead of forcing a full-group temporary, including whole-row `group_size=-1`. With autograd enabled and trainable scales, partial groups use out-of-place integer differences so later tile updates cannot invalidate saved tensors needed for scale gradients. No-grad execution can still use fused output writes. These bounds cover decode workspace, not the call-local dense output matrix.
 
@@ -716,11 +754,17 @@ The operation wrappers have these source signatures:
 
 ```python
 def awq_gemm_forward(input, qweight, scales, qzeros, split_k_iters, fp32_accum: bool):
+    ...
 def awq_dequantize_weights(qweight, scales, qzeros, split_k_iters, thx, thy, dbg):
+    ...
 def awq_gemmv2_forward(input, qweight, scales, qzeros, group_size, split_k_iters):
+    ...
 def awq_gemv_forward(input, qweight, scales, qzeros, group_size):
+    ...
 def awq_fast_gemm_forward_prefill(input, qweight, scales, qzeros):
+    ...
 def awq_fast_gemv_forward_decode(input, qweight, scales, qzeros, m, n, k, group_size):
+    ...
 ```
 
 These are internal packed-tensor interfaces, not a calibration API. Their argument order is significant: qlinear callers arrange their stored buffers to match these wrappers.
@@ -768,7 +812,9 @@ The source revision declares Python >= 3.10, `torch>=2.13.0,<2.14.0` on Python <
 
 ## Source files
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287).
+Research background: [AWQ: Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration](https://arxiv.org/abs/2306.00978). The search grids, config names, and packing behavior documented here follow GPT-QModel rather than another library's AWQ API.
+
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1).
 
 | Area | Key paths |
 | --- | --- |
@@ -795,6 +841,8 @@ Paths below are relative to the [verified source tree](https://github.com/ModelC
 | Dependency requirements | `pyproject.toml`, `requirements.txt` |
 
 ## See also
+
+**Next:** [reload your checkpoint](Loading-and-Inference), [measure quality](Evaluation), or compare [methods and dtypes](Choosing-a-Method-and-Dtype).
 
 * [What is quantization?](What-Is-Quantization)
 * [Installation and quickstart](Installation-and-Quickstart)

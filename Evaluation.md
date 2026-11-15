@@ -1,16 +1,19 @@
-# Evaluation
+# 📏 Evaluation
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
+- [🧭 Pick a question, then a measurement](#-pick-a-question-then-a-measurement)
+- [🚀 Use it: one controlled comparison](#-use-it-one-controlled-comparison)
 - [Workflow at a glance](#workflow-at-a-glance)
+- [Evalution: the current benchmark path](#evalution-the-current-benchmark-path)
 - [Choose the appropriate measurement](#choose-the-appropriate-measurement)
 - [Dependencies, devices, and reproducibility](#dependencies-devices-and-reproducibility)
-- [Evalution: the current benchmark path](#evalution-the-current-benchmark-path)
+- [🔬 Go deeper: metrics, data, and regression evidence](#-go-deeper-metrics-data-and-regression-evidence)
 - [Perplexity and compact quality comparisons](#perplexity-and-compact-quality-comparisons)
 - [Data preparation helpers: `utils/data.py`](#data-preparation-helpers-utilsdatapy)
 - [Calibration normalization: `utils/calibration.py`](#calibration-normalization-utilscalibrationpy)
@@ -25,11 +28,46 @@
 </details>
 <!-- navigation:end -->
 
+<a id="evaluation"></a>
+
+Find out whether a smaller checkpoint is good enough for your task—not just whether it loads. **For:** model authors comparing recipes and application teams checking quality before deployment.
+
 ## Overview
 
 Quantization quality needs more than a successful load or plausible generated sentence. GPT-QModel's current model-test evaluation delegates benchmark execution to [Evalution](https://github.com/ModelCloud/Evalution), while repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
 
-This page documents source revision [`e088f0d23`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
+This page documents source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
+
+## 🧭 Pick a question, then a measurement
+
+| Your question | Start with | What a pass does **not** establish |
+| --- | --- | --- |
+| Did quantization break my prompts? | Dense-versus-quantized rendered prompts, input IDs, masks, template versions | A benchmark score or kernel accuracy bound |
+| Did task accuracy change? | Same downstream task/protocol on dense and quantized checkpoints | Universal quality across tasks or backend/device qualification |
+| Did language modeling drift? | Same-tokenization perplexity on held-out text | Reasoning/chat quality or a score comparable across different window/token protocols |
+| Is this implementation numerically faithful? | Independent reference/oracle and tensor-level kernel checks | Full-model task acceptance |
+| Does save/reload preserve behavior? | Lifecycle test, packed-state checks, then saved-checkpoint evaluation | Performance at production batch/context sizes |
+
+**Prerequisites:** a reproducible dense baseline, a saved quantized checkpoint, separate evaluation data, compatible runtime dependencies, and a fixed prompt/scoring protocol. Evalution is a separate public package. Repository test helpers require a source checkout; do not assume `tests.eval` ships as an installed public API.
+
+## 🚀 Use it: one controlled comparison
+
+1. Run one small downstream task on the dense source first. Keep the task version, dataset revision/split/row IDs, few-shot examples, template, tokenizer, generation settings, and metric key.
+2. Reload the **saved** quantized model and repeat that protocol without changing the prompt to make a result look better. Keep calibration examples out of evaluation unless the protocol explicitly calls for overlap.
+3. Compare the exact metric and inspected responses, then increase the sample budget. Use the first compact [Evalution example](#evalution-the-current-benchmark-path); the [CLI](#cli-helper) is another source-checkout route.
+4. Record differences as both raw scores and deltas. A tiny smoke run is for wiring, not an accuracy claim; do not invent an acceptance threshold from it.
+
+| Record for each result | Why it matters |
+| --- | --- |
+| Dense/quantized checkpoint revisions and source revision | Same model name can resolve to different files |
+| Backend, device family, activation dtype, dependency versions | NVIDIA CUDA, AMD ROCm, CPU and external engines can follow different arithmetic/runtime paths |
+| Exact metric key, parser, sample count, seed, protocol | `acc`, normalized log-likelihood, exact match, and perplexity are not interchangeable |
+| Rendered prompts and token IDs for a few shared rows | Separates tokenizer/template issues from weight-quantization effects |
+
+If dense and quantized both fail similarly, investigate tokenization/template or evaluator configuration first. Reusable tokenizer normalization belongs in [Tokenicer](https://github.com/ModelCloud/Tokenicer), not an ad hoc model-loader patch.
+
+
+Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/calibration.py). Examples and declarations target [revision `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1); older pinned citations below retain their original evidence scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -49,39 +87,6 @@ This page documents source revision [`e088f0d23`](https://github.com/ModelCloud/
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/evaluation.svg)
 <!-- workflow:end -->
 
-## Choose the appropriate measurement
-
-| Measurement | What it establishes | Relevant implementation |
-|---|---|---|
-| Downstream benchmark accuracy | Correctness on a named task, prompt protocol, dataset, and answer parser. | Evalution; `tests/eval.py`; `scripts/eval_model.py`. |
-| Perplexity | Average next-token prediction loss on a fixed token corpus/windowing protocol. | `scripts/benchmark_vptq.py::_perplexity`. |
-| Calibration quality/data fidelity | What examples and token/mask distributions the quantizer actually consumed. | `utils/calibration.py`; `utils/data.py`. |
-| Numerical kernel validation | Packed-format decoding, arithmetic, dtype, and layout correctness against an independent reference. | Kernel tests and `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`. |
-| Model lifecycle regression | Source load, quantize, save, reload, generation, and expected task metrics. | `tests/models/model_test.py` and model-specific subclasses. |
-| Paired same-weight activation experiment | Effect of activation policy while controlling the saved GPTQ weights and prompt protocol. | `tests/models/w4a_quality_regression.py` and W4A evidence artifacts. |
-
-Do not substitute one row for another. A kernel can pass numerical tests while downstream accuracy regresses; a short perplexity run is not a full reasoning benchmark; a metadata-only runtime comparison is not fresh quantization validation.
-
-## Dependencies, devices, and reproducibility
-
-| Component | Requirement/boundary at this revision |
-|---|---|
-| Python | `>=3.10` in `pyproject.toml`. |
-| Evalution | Optional `eval` extra declares `Evalution>=0.0.17`; `tests/eval.py` imports it on demand and raises an installation error when absent. |
-| Core tokenizer/data dependencies | `tokenicer>=0.0.14`, `datasets>=5.1.0`, `pypcre>=0.6.6` in `requirements.txt`. |
-| Core Torch/Transformers declarations | `torch>=2.13.0,<2.14.0` on Python <3.11 or `>=2.15.0` on Python >=3.11; `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 in the current requirements. Historical artifact versions below differ intentionally. |
-| Model tests | `test` extra includes `pytest>=9.1.1`, `pytest-timeout>=2.4.0`, `parameterized>=0.9.0`. Large model fixtures and dataset access are separate requirements. |
-| Engine evaluations | vLLM/SGLang optional environments and accepted checkpoint formats apply; see [Serving](Serving). |
-| CUDA/ROCm/MLX | Use a backend supported by the actual hardware/build. No single CUDA/ROCm minimum belongs to the generic evaluation helper. Standalone MMLU-Pro counts prompt tokens on CPU and moves generation batches to `model.device`; the VPTQ comparison script still explicitly requires a CUDA device. Neither establishes blanket device/backend support. |
-
-```shell
-pip install 'gptqmodel[eval]' --no-build-isolation
-# For repository regression tests as well:
-pip install 'gptqmodel[test]' --no-build-isolation
-```
-
-Record at least checkpoint revision/hashes, runtime revision, dependency versions, device/backend, dtype, tokenizer/template version, dataset revision/split/hash, selected rows, seed, batch size, prompt limits, few-shot construction, generation settings, answer parser, and exact metric key. Seeded greedy generation does not remove every protocol or floating-point dependency.
-
 ## Evalution: the current benchmark path
 
 ### Relationship to the external repository
@@ -98,13 +103,13 @@ run = (
         backend="marlin",
         device="cuda:0",
     )
-    .model(eval.Model(path="ModelCloud/Llama-3.2-1B-Instruct-gptqmodel-4bit-vortex-v1"))
+    .model(eval.Model(path="ModelCloud/Llama-3.2-1B-Instruct-gptqmodel-4bit-vortex-v2.5"))
     .run(eval.benchmarks.gsm8k_platinum(apply_chat_template=True, batch_size=16))
 )
 print(run.to_dict()["tests"][0]["metrics"])
 ```
 
-Those explicit backend/device/batch values are an example, not defaults for every task or machine. Consult the installed Evalution version for its broader benchmark API.
+Those explicit backend/device/batch values are an example, not defaults for every task or machine. This example selects **Marlin on NVIDIA CUDA**; it is not an AMD ROCm recipe. On AMD, choose an explicitly ROCm-compatible backend for the saved layout and confirm the evaluator's installed adapter accepts it. Consult the installed Evalution version for its broader benchmark API.
 
 ### Repository `evaluate()` signature
 
@@ -180,7 +185,7 @@ The Python builder also accepts nonempty `mmlu_pro:<subset>` values and callable
 | Generative GSM8K/MMLU-Pro defaults | `max_new_tokens=256`, `do_sample=False`, `temperature=0.0`, unless provided through the relevant settings/suite kwargs. |
 | Explicit `suite_kwargs` | Usually win because task defaults use `setdefault`. Do not accidentally specify contradictory generation settings in two places. |
 | `streaming` | Normalized to `stream` when `stream` is absent; removed when both appear. Here this means **dataset streaming**, not token streaming. |
-| Local MMLU/GSM8K fixtures | Uses `/monster/data/model/dataset/hails-mmlu_no_train` or `/monster/data/model/dataset/gsm8k` when they exist; otherwise leaves normal dataset defaults. These are maintainer fixture paths, not prerequisites for all users. |
+| Local MMLU/GSM8K fixtures | The source-checkout helper can prefer configured local fixtures when present; otherwise it leaves normal dataset defaults. Record the actual source/revision used. No maintainer-specific directory is required. |
 | `gen_kwargs` string | Comma-separated items containing `=`; scalar coercion handles booleans, null/none, integers, floats, otherwise strings. Items without `=` are ignored. Prefer a mapping for complex values. |
 
 The builder does not forward every parsed `gen_kwargs` field to every task. Its explicit generative defaults read `max_new_tokens`, `do_sample`, and `temperature`; additional task-specific settings should be supplied through an appropriate `suite_kwargs` field supported by that factory. Generic suites do not automatically inherit all chat/generation flags.
@@ -251,6 +256,45 @@ The CLI does not create output parent directories; the example creates `results/
 The script loads a `BaseQModel` first, then evaluates selected tasks and prints metrics. Unlike direct `evaluate(..., output_path="results.json")`, this CLI saves **aggregated task metrics only**, not the complete Evalution `RunResult` with per-row samples and execution metadata. Use the Python helper or Evalution directly when those records are required. The CLI evaluates its live wrapper with the helper's default `llm_backend="gptqmodel"`; `--backend` controls checkpoint loading and is not a switch to Evalution's VLLM/SGLang engine classes. For external-engine evaluation, call `evaluate()` with a model path, suitable `model_args`, and either `llm_backend="vllm"` or `llm_backend="sglang"` instead.
 
 The script sets CUDA device ordering and allocator defaults; on Darwin it sets MPS fallback if unset. Do not infer that every model/backend in the test suite works on MPS from that convenience setting.
+
+## Choose the appropriate measurement
+
+| Measurement | What it establishes | Relevant implementation |
+|---|---|---|
+| Downstream benchmark accuracy | Correctness on a named task, prompt protocol, dataset, and answer parser. | Evalution; `tests/eval.py`; `scripts/eval_model.py`. |
+| Perplexity | Average next-token prediction loss on a fixed token corpus/windowing protocol. | `scripts/benchmark_vptq.py::_perplexity`. |
+| Calibration quality/data fidelity | What examples and token/mask distributions the quantizer actually consumed. | `utils/calibration.py`; `utils/data.py`. |
+| Numerical kernel validation | Packed-format decoding, arithmetic, dtype, and layout correctness against an independent reference. | Kernel tests and `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`. |
+| Model lifecycle regression | Source load, quantize, save, reload, generation, and expected task metrics. | `tests/models/model_test.py` and model-specific subclasses. |
+| Paired same-weight activation experiment | Effect of activation policy while controlling the saved GPTQ weights and prompt protocol. | `tests/models/w4a_quality_regression.py` and W4A evidence artifacts. |
+
+Do not substitute one row for another. A kernel can pass numerical tests while downstream accuracy regresses; a short perplexity run is not a full reasoning benchmark; a metadata-only runtime comparison is not fresh quantization validation.
+
+## Dependencies, devices, and reproducibility
+
+| Component | Requirement/boundary at this revision |
+|---|---|
+| Python | `>=3.10` in `pyproject.toml`. |
+| Evalution | Optional `eval` extra declares `Evalution>=0.0.17`; `tests/eval.py` imports it on demand and raises an installation error when absent. |
+| Core tokenizer/data dependencies | `tokenicer>=0.0.14`, `datasets>=5.1.0`, `pypcre>=0.6.6` in `requirements.txt`. |
+| Core Torch/Transformers declarations | `torch>=2.13.0,<2.14.0` on Python <3.11 or `>=2.15.0` on Python >=3.11; `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 in the current requirements. Historical artifact versions below differ intentionally. |
+| Model tests | `test` extra includes `pytest>=9.1.1`, `pytest-timeout>=2.4.0`, `parameterized>=0.9.0`. Large model fixtures and dataset access are separate requirements. |
+| Engine evaluations | vLLM/SGLang optional environments and accepted checkpoint formats apply; see [Serving](Serving). |
+| CUDA/ROCm/MLX | Use a backend supported by the actual hardware/build. No single CUDA/ROCm minimum belongs to the generic evaluation helper. Standalone MMLU-Pro counts prompt tokens on CPU and moves generation batches to `model.device`; the VPTQ comparison script still explicitly requires a CUDA device. Neither establishes blanket device/backend support. |
+
+```shell
+pip install 'gptqmodel[eval]' --no-build-isolation
+# For repository regression tests as well:
+pip install 'gptqmodel[test]' --no-build-isolation
+```
+
+Record at least checkpoint revision/hashes, runtime revision, dependency versions, device/backend, dtype, tokenizer/template version, dataset revision/split/hash, selected rows, seed, batch size, prompt limits, few-shot construction, generation settings, answer parser, and exact metric key. Seeded greedy generation does not remove every protocol or floating-point dependency.
+
+## 🔬 Go deeper: metrics, data, and regression evidence
+
+For perplexity, the usual definition is $\operatorname{PPL}=\exp(-\frac{1}{N}\sum_{i=1}^{N}\log p_\theta(t_i\mid t_{<i}))$, where $t_i$ is a scored token, $N$ is the number of scored targets, and log is natural log. Tokenization, window context, masking, and which targets count in $N$ all matter. The compact helper below scores shifted targets within **non-overlapping** windows, so it is not interchangeable with a sliding-window protocol. Lower perplexity is better under the same protocol, not a guarantee of better task accuracy.
+
+Use the data-helper sections when debugging calibration/evaluation input boundaries. The historical W4A section is evidence about its recorded run, not a fresh qualification of this revision.
 
 ## Perplexity and compact quality comparisons
 

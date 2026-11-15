@@ -1,5 +1,47 @@
 [
   {
+    "page": "GSQ",
+    "title": "Refinement, staged training, and budget allocation",
+    "subtitle": "Choose an optional quality workflow; keep the base method's checkpoint format.",
+    "lanes": [
+      {
+        "label": "Local scalar refinement",
+        "steps": [
+          {"title": "Run the base quantizer", "detail": "Create the method's ordinary codes and metadata."},
+          {"title": "Refine candidates", "detail": "Optimize a supported local reconstruction objective."},
+          {"title": "Keep a winning export", "detail": "Retain the initializer unless the hard candidate improves it."},
+          {"title": "Pack normally", "detail": "Save the existing method's supported layout."}
+        ]
+      },
+      {
+        "label": "Staged dense-model training",
+        "steps": [
+          {"title": "Start with dense weights", "detail": "Use a supported Llama or Qwen3 training entry point."},
+          {"title": "Reconstruct each block", "detail": "Fit Q/K, then attention V/O, then the MLP."},
+          {"title": "Pack before continuing", "detail": "Export GPTQ or AWQ, then capture the next block's inputs."},
+          {"title": "Evaluate and save", "detail": "Keep the selected epoch and its configuration metadata."}
+        ]
+      },
+      {
+        "label": "Format-aware reconstruction allocation",
+        "steps": [
+          {"title": "Measure candidate options", "detail": "Compare compatible AWQ, EXL3, or GGUF choices."},
+          {"title": "Apply a packed budget", "detail": "Trade reconstruction error against actual stored weight bytes."},
+          {"title": "Export selected options", "detail": "This allocator does not run GSQ gradient training."}
+        ]
+      }
+    ],
+    "note": "These are alternative workflows, not a new dtype or universal accuracy guarantee. Check the page for each path's model, format, and configuration limits.",
+    "sources": [
+      "gptqmodel/quantization/gsq_scalar.py",
+      "gptqmodel/quantization/gsq_training.py",
+      "gptqmodel/looper/gsq_training_model.py",
+      "gptqmodel/quantization/gsq_training_config.py",
+      "gptqmodel/quantization/rco.py",
+      "gptqmodel/quantization/rco_formats.py"
+    ]
+  },
+  {
     "page": "Home",
     "title": "From source model to deployment",
     "subtitle": "Choose a preparation path, then save, reload, evaluate, and deploy.",
@@ -278,7 +320,8 @@
     ]
   },
   {
-    "page": "Checkpoint-Formats-and-Compatibility",
+    "page": "Packing-Formats-and-Compatibility",
+    "asset": "checkpoint-formats-and-compatibility.svg",
     "title": "Portable artifacts and runtime layouts",
     "subtitle": "A format label, tensor layout and executable backend must agree.",
     "lanes": [

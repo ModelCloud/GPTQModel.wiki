@@ -1,9 +1,12 @@
-# DeepSeek V4.1 Flash: checkpoint module inventory
+# 🔎 DeepSeek V4.1 Flash: checkpoint module inventory
 
 <!-- navigation:start -->
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
+
 <details>
 <summary>On this page</summary>
 
+- [🧭 Read this as an integration audit](#-read-this-as-an-integration-audit)
 - [Pinned evidence](#pinned-evidence)
 - [Whole-checkpoint view](#whole-checkpoint-view)
 - [One backbone decoder layer](#one-backbone-decoder-layer)
@@ -13,6 +16,24 @@
 
 </details>
 <!-- navigation:end -->
+
+<a id="deepseek-v41-flash-checkpoint-module-inventory"></a>
+
+Use a pinned checkpoint inventory to plan an integration without confusing architecture evidence with working model support. This page is for model-definition contributors and reviewers auditing DeepSeek V4.1 Flash weight ownership.
+
+## 🧭 Read this as an integration audit
+
+| Reading depth | Jump to | What it establishes |
+| --- | --- | --- |
+| Choose / understand | [Pinned evidence](#pinned-evidence) and [whole checkpoint](#whole-checkpoint-view) | What was inspected and the scope of the inventory |
+| Practical usage | [Reproduce without loading weights](#reproduce-the-inventory-without-loading-weights) | Metadata-only inventory, not model execution |
+| Theory / advanced | [Decoder layer](#one-backbone-decoder-layer), [tags](#translating-evidence-into-definition-tags), [scale ownership](#saved-scales-versus-runtime-memory) | Source-to-runtime obligations and remaining integration work |
+
+**Support boundary rechecked:** the public [registry at `13ee428f2`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/auto.py) has `deepseek_v4`, not `deepseek_v41`. This inventory is **not** a claim that V4.1 Flash loads, quantizes, or runs in GPT-QModel. Historical Transformers observations below remain dated evidence, not claims about every later installation.
+
+**Before you start:** use the exact public checkpoint metadata revision below; do not download weight shards merely to count keys. Read [Module Plans](Module-Plan-Guide) and distinguish decoder coverage from whole-checkpoint provenance.
+
+**Next:** resolve the documented integration gaps and add required model-specific tests before proposing support; use [Supported Models](Supported-Models) for architectures already in the registry.
 
 [Documentation home](Home) · [Model definitions reference](Model-Definitions-and-Module-Tree) · [Repository source](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/docs/deepseek-v41-module-inventory.md)
 

@@ -1,20 +1,24 @@
-# Installation and Quickstart
+# 🚀 Installation and Quickstart
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
+- [🧭 Choose your first win](#-choose-your-first-win)
+- [✅ Before you begin](#-before-you-begin)
 - [Workflow at a glance](#workflow-at-a-glance)
-- [Requirements and platform selection](#requirements-and-platform-selection)
 - [Install GPT-QModel](#install-gpt-qmodel)
 - [Check the environment before downloading a model](#check-the-environment-before-downloading-a-model)
+- [Inference only](#inference-only)
 - [End-to-end quickstart: GPTQ W4A16](#end-to-end-quickstart-gptq-w4a16)
 - [Calibration inputs accepted by the native text workflow](#calibration-inputs-accepted-by-the-native-text-workflow)
 - [Choose method, format, and backend independently](#choose-method-format-and-backend-independently)
 - [Apple Silicon: native MLX path](#apple-silicon-native-mlx-path)
+- [🔬 Go deeper: requirements, formats, and APIs](#-go-deeper-requirements-formats-and-apis)
+- [Requirements and platform selection](#requirements-and-platform-selection)
 - [Public APIs and implementation internals](#public-apis-and-implementation-internals)
 - [Troubleshooting and edge cases](#troubleshooting-and-edge-cases)
 - [Source files](#source-files)
@@ -23,15 +27,35 @@
 </details>
 <!-- navigation:end -->
 
+<a id="installation-and-quickstart"></a>
+
+Get from a clean Python environment to your first generated answer—or create your own smaller checkpoint. **For:** new users and engineers trying GPT-QModel on a new machine.
+
 ## Overview
 
-GPT-QModel provides model loading, post-training quantization, checkpoint saving, and quantized inference. Start by choosing hardware/runtime dependencies and a quantization configuration, then prepare a dense model with `GPTQModel.load(..., quantize_config=...)`. The GPTQ quickstart below calls `model.quantize(calibration)`, saves the result, reloads the saved checkpoint, and generates text.
+Start with **inference** if you only want to use a smaller model. Quantize only when you need a new recipe, your own source model, or different quality/size trade-offs. Loading an existing quantized checkpoint needs no calibration dataset.
 
-Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
+## 🧭 Choose your first win
 
-This page documents **GPT-QModel 7.11.0**, verified against source revision [`1acb30fe920ce097a0a04686f1ba2dee84416287`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+| Your goal | Choose this when | Consider another path when | Start here |
+| --- | --- | --- | --- |
+| Run a ready-made model | A compatible quantized checkpoint already exists | You need to change its precision or recipe | [Inference only](#inference-only) |
+| Create a GPTQ checkpoint | You have a dense source and representative calibration data | You cannot budget calibration and solver memory | [GPTQ quickstart](#end-to-end-quickstart-gptq-w4a16); compare RTN below |
+| Try GPTAQ | You want GPTQ's additional asymmetric-calibration correction | You need the supported checkpoint/resume workflow; GPTAQ is excluded | [Recipe choices](#choose-method-format-and-backend-independently) · [GPTQ](GPTQ) |
+| Convert without calibration | A calibration-free RTN/FP8/GGUF/BitsAndBytes workflow fits the target runtime | Your accuracy target needs activation-aware calibration | [Method choices](#choose-method-format-and-backend-independently) |
+| Use Apple Silicon | You want native MLX quantization or a compatible MLX runtime | You are following a Torch CUDA/ROCm example unchanged | [Native MLX](#apple-silicon-native-mlx-path) |
 
-For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
+Not sure what W4A16 means? [What is Quantization?](What-Is-Quantization) explains it. For a broader decision, use [Choosing a Method and Dtype](Choosing-a-Method-and-Dtype) and [Dtypes and Formats](Dtypes-and-Formats).
+
+## ✅ Before you begin
+
+- Use Python **3.10+**, with a patched Torch release matching your OS and hardware: **2.13.x or >=2.15.0**. Python 3.10 uses the 2.13.x line in this revision's requirements. See [the runtime safety gate](#pytorch-runtime-safety-gate).
+- Install the appropriate **NVIDIA CUDA** or **AMD ROCm** Torch build before judging GPU availability. ROCm uses Torch's `cuda:N` runtime spelling; that does not grant support for NVIDIA-only kernels. [Platform details](#hardware-and-operating-systems) cover CPU, Apple, Intel, Ascend, Windows, and Tenstorrent.
+- Plan model/download access and disk space. Quantizing needs the source weights, calibration inputs, solver workspaces, and export/offload storage—not just the size of the final 4-bit weights.
+- Native package extensions may JIT-compile at first use. A working compiler and matching CUDA/HIP development toolkit may be required even after pip succeeds. Dedicated serving engines should use separate environments.
+
+
+Public source for this guide: [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/pyproject.toml) · [requirements.txt](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/requirements.txt) · [gptqmodel/version.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/version.py) · [docs/quantization-guide.md](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/quantization-guide.md). Examples and declarations target [revision `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1); older pinned citations below retain their original evidence scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -51,6 +75,313 @@ For the meaning of W4A16, scales, grouping, and activation precision, first read
 
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/installation-and-quickstart.svg)
 <!-- workflow:end -->
+
+## Install GPT-QModel
+
+Use one environment per application or serving engine. In particular, vLLM and SGLang impose their own Torch/Transformers constraints; do not install every engine extra into one environment and assume their requirements are compatible.
+
+### pip
+
+The documented base install is:
+
+```bash
+pip install -v gptqmodel
+```
+
+For an explicit interpreter and an isolated environment on a POSIX shell:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -v gptqmodel
+python -m pip check
+```
+
+On Windows, activate the environment using the activation script appropriate to your shell, or invoke its Python executable directly. A successful package installation does not establish accelerator availability or compile all JIT kernels.
+
+### uv
+
+The README also documents:
+
+```bash
+uv pip install -v gptqmodel
+```
+
+A complete environment setup is:
+
+```bash
+uv venv .venv
+source .venv/bin/activate
+uv pip install -v gptqmodel
+uv pip check
+```
+
+Use either pip or uv for the environment you are maintaining; the two base install commands are alternatives, not required sequential steps.
+
+## Check the environment before downloading a model
+
+```python
+import platform
+import sys
+
+import torch
+import transformers
+import gptqmodel
+
+print("Python:", sys.version)
+print("Platform:", platform.platform())
+print("GPTQModel:", gptqmodel.__version__)
+print("Transformers:", transformers.__version__)
+print("Torch:", torch.__version__)
+print("Torch CUDA build:", torch.version.cuda)
+print("Torch HIP build:", torch.version.hip)
+print("CUDA/HIP devices available:", torch.cuda.is_available())
+if torch.cuda.is_available():
+    for index in range(torch.cuda.device_count()):
+        print(index, torch.cuda.get_device_name(index))
+        if torch.version.hip is None:
+            print("  compute capability:", torch.cuda.get_device_capability(index))
+if hasattr(torch.backends, "mps"):
+    print("MPS available:", torch.backends.mps.is_available())
+if hasattr(torch, "xpu"):
+    print("XPU available:", torch.xpu.is_available())
+```
+
+This reports availability; it does not prove that a particular model/backend combination is supported. `gptqmodel.__version__` is the public package version imported from `gptqmodel/version.py`. The startup banner also reports GPT-QModel, Transformers, and Torch versions.
+
+For package metadata without importing GPT-QModel's runtime:
+
+```bash
+python -m pip show GPTQModel torch transformers
+python -m pip check
+```
+
+In a source checkout, also record:
+
+```bash
+git rev-parse HEAD
+```
+
+Record the exact model revision, quantization configuration, dataset selection, Python and package versions, driver/toolkit, device, and backend with any quality or performance report.
+
+## Inference only
+
+After installation and the environment check, use a supported quantized model ID or local checkpoint. No calibration is required. This public checkpoint is also used by the repository README:
+
+```python
+from gptqmodel import GPTQModel
+
+model = GPTQModel.load("ModelCloud/Llama-3.2-1B-Instruct-gptqmodel-4bit-vortex-v2.5", device="cuda:0")
+tokens = model.generate("The capital of France is", max_new_tokens=16)[0]
+print(model.tokenizer.decode(tokens, skip_special_tokens=True))
+```
+
+After completing the quantization recipe below, use its output directory, or replace it with a compatible quantized repository ID. Do not invent a repository suffix and assume that checkpoint exists. For batching, tokenized inputs, adapters, and device placement, see [Loading and Inference](Loading-and-Inference).
+
+## End-to-end quickstart: GPTQ W4A16
+
+This recipe uses the registered dense causal model `Qwen/Qwen3-0.6B` on one CUDA/HIP-visible GPU, following the repository's quantization guide. The explicit native GPTQ Torch backend favors a transparent baseline over maximum throughput. NVIDIA and AMD installations still need their appropriate Torch build and model/kernel compatibility. The example requires model/dataset download access; gated models additionally require access approval and authentication.
+
+The configuration below uses the public `QuantizeConfig` factory. With the default method and format, it constructs a `GPTQConfig`. Constructing the config **before** loading the dense model tells the loader to prepare it for quantization; the reloaded quantized checkpoint supplies its own saved configuration.
+
+```python
+import gc
+
+import torch
+from datasets import load_dataset
+from gptqmodel import BACKEND, GPTQModel, QuantizeConfig
+
+model_id = "Qwen/Qwen3-0.6B"
+quant_path = "Qwen3-0.6B-GPTQ-W4A16"
+device = ("cuda:0",)  # Constrain source quantization to this logical GPU.
+model_dtype = torch.float16
+backend = BACKEND.GPTQ_TORCH
+
+quantize_config = QuantizeConfig(
+    bits=4,
+    group_size=128,
+    sym=True,
+    desc_act=False,
+)
+
+calibration = None
+if quantize_config.requires_calibration_dataset():
+    dataset = load_dataset(
+        "allenai/c4",
+        data_files="en/c4-train.00001-of-01024.json.gz",
+        split="train",
+        streaming=True,
+    )
+    calibration = [row["text"] for row in dataset.take(256)]
+
+model = GPTQModel.load(
+    model_id,
+    quantize_config=quantize_config,
+    device=device,
+    dtype=model_dtype,
+)
+if calibration is not None:
+    calibration = [
+        model.tokenizer(text, truncation=True, max_length=512, return_tensors="pt")
+        for text in calibration
+    ]
+model.quantize(calibration, batch_size=1, backend=backend)
+model.save(quant_path)
+
+del model
+del calibration
+gc.collect()
+torch.cuda.empty_cache()
+
+loaded = GPTQModel.load(
+    quant_path,
+    device=device,
+    dtype=model_dtype,
+    backend=backend,
+)
+output_ids = loaded.generate(
+    "The capital of France is",
+    max_new_tokens=16,
+    do_sample=False,
+)[0]
+print(loaded.tokenizer.decode(output_ids, skip_special_tokens=True))
+```
+
+The decoded sequence includes the prompt under the ordinary Transformers generation path. The sample disables sampling and uses the default tensor return, so indexing `[0]` selects the first generated sequence. Other generation options or external engines can return different objects; do not assume this exact indexing works with `return_dict_in_generate=True`.
+
+Use `device="cuda:0"` for an explicitly single-device inference reload, or keep the one-element device tuple. On AMD ROCm the tuple still uses the HIP runtime spelling `cuda:0`; choose a backend that explicitly supports ROCm.
+
+The 256 examples, each truncated explicitly to at most 512 tokens before quantization, are a bounded starting recipe, not a universal quality recommendation. Choose a finite representative dataset for your workload and hold out separate evaluation data. Use a new output directory for each recipe. A generated sentence confirms basic operation, not acceptable perplexity or downstream accuracy.
+
+After validating the native checkpoint, try a compatible optimized backend. If continuing in the same process, release the previous runtime before loading another copy:
+
+```python
+del loaded
+gc.collect()
+torch.cuda.empty_cache()
+```
+
+Then reload with auto selection:
+
+```python
+from gptqmodel import BACKEND, GPTQModel
+
+loaded = GPTQModel.load(
+    "Qwen3-0.6B-GPTQ-W4A16",
+    device="cuda:0",
+    backend=BACKEND.AUTO,
+)
+```
+
+Do not pass the dense-model quantization configuration again just to load the saved checkpoint. `GPTQModel.load` detects recognized saved quantization metadata and dispatches to quantized loading.
+
+## Calibration inputs accepted by the native text workflow
+
+`BaseQModel.quantize` delegates ordinary text preparation to `prepare_calibration_dataset` in `gptqmodel/utils/calibration.py`. Its runtime normalization supports more shapes than the older public type annotation alone suggests.
+
+| Input form | Example structure | Behavior / requirement |
+| --- | --- | --- |
+| List of strings | `["representative passage ...", ...]` | Tokenized with the model's tokenizer |
+| List of text dictionaries | `[{"text": "representative passage ..."}, ...]` | Uses the `text` field |
+| Token dictionaries | `[{"input_ids": [1, 2, ...], "attention_mask": [1, 1, ...]}, ...]` | Converts IDs to long tensors; a missing mask is filled with ones |
+| List of token sequences | `[[1, 2, ...], [1, 8, ...]]` | Each inner integer list/tuple is one sample |
+| Tensor samples | A list of 1D or 2D ID tensors | Converted to 2D long tensors; invalid ID ranks are rejected |
+| Chat dictionaries | `[{"messages": [{"role": "user", "content": "..."}]}]` | Prefers `apply_template`; otherwise uses `apply_chat_template` only when a chat template is available. Without a usable template function, a supplied `text` field can be used as fallback |
+| Hugging Face `Dataset` / `IterableDataset` | Rows with a supported structure | Materialized into a list; select a bounded subset before passing a large stream |
+| Other finite iterables | Iterable yielding supported samples | Materialized before preparation; not an unbounded streaming quantizer |
+
+Text examples, including chat examples, require a usable tokenizer. Pretokenized IDs must correspond to the model's tokenizer and intended prompt formatting.
+
+```python
+# Example for a model already loaded with a quantization config.
+texts = [
+    "Use complete, representative passages from the target application here.",
+    "Include the languages and prompt structures the deployed model will see.",
+]
+tokenized = [model.tokenizer(text, return_tensors="pt") for text in texts]
+model.quantize(tokenized, batch_size=1)
+```
+
+**API demo only:** these two tiny strings illustrate input structure, not an accuracy recipe or sufficient calibration set. Run quantization once on a freshly prepared model, not again on an already quantized instance.
+
+Important edge cases:
+
+- A single bare string is rejected as the dataset. Wrap samples in a collection.
+- Although the public annotation includes `List[int]`, the ordinary normalization helper iterates samples and rejects scalar token IDs. Use `List[List[int]]` or dictionaries for token sequences, not a single flat dataset of integers.
+- An empty dataset is rejected. With the default `calibration_data_min_length=10`, samples with token length **<=10** are removed; filtering can leave no useful calibration data.
+- Default `calibration_sort="desc"` sorts by descending sample length. `"asc"` and `"shuffle"` are also implemented; `None` preserves the prepared order.
+- `calibration_concat_size` defaults to `None`. When configured, it controls sequence concatenation/block formation, not the number of calibration samples.
+- `batch_size=1` is the default. Some model definitions disable batching and override larger values. For batch-capable models, batching counts outer dataset items; a 2D sample can contribute multiple token rows. Prefer one sequence per item when controlling the number of rows per batch.
+- The helper trims rows exceeding the model-config context limit it detects, keeping the left or right end according to `tokenizer.truncation_side` (independently of padding side). Set an explicit tokenizer `max_length` and `truncation=True` to impose a smaller calibration budget; `batch_size` alone does not bound sequence length.
+- Multimodal preparation is model-specific. Use the model's processor and required image/audio/video inputs rather than assuming the generic text forms cover every model.
+- For configurations returning `requires_calibration_dataset() == False`, the supported weight-only lifecycle can use `calibration=None`.
+
+See [Quantization Lifecycle](Quantization-Lifecycle) and [Multimodal and MoE Models](Multimodal-and-MoE-Models).
+
+## Choose method, format, and backend independently
+
+[MACaQ](MACaQ) adds calibrated MXFP4 W4A4/W4A16 through `MacaqConfig`, `FORMAT.MXFP4_MACAQ`, and `MACAQ_TORCH`/`MACAQ_TRITON`. Apple Silicon's `MLX` backend also accepts native MACaQ and NF12 packed checkpoints on compatible models. These formats are not interchangeable with ordinary GPTQ or generic MXFP4 files.
+
+The **method** describes the quantization recipe, the **format** describes serialized tensors, and the **backend** selects a runtime implementation. A compatible combination must satisfy all three axes plus dtype, dimensions, and device.
+
+| Starting recipe | Configuration | Calibration | Initial backend / layout guidance |
+| --- | --- | --- | --- |
+| GPTQ W4A16 | `GPTQConfig(bits=4, group_size=128)` | Required | Default `gptq` layout; `GPTQ_TORCH` baseline, then `AUTO` or a validated optimized GPTQ kernel |
+| GPTAQ (GPTQ variant) | `GPTQConfig(bits=4, group_size=128, gptaq=GPTAQConfig(alpha=0.25))` | Required, including pristine-input capture | Same GPTQ storage family; extra calibration correction, not a separate dtype; no checkpoint/resume |
+| AWQ W4A16 | `AWQConfig(bits=4, group_size=128, sym=False)` | Required | Default `gemm`; `AWQ_TORCH` baseline |
+| Round-to-nearest | `RTNConfig(bits=4, group_size=128)` | Not required | Default GPTQ export; no Hessian compensation and potentially different quality |
+| QQQ W4A8 | `QQQConfig(bits=4, group_size=128, sym=True, desc_act=False)` | Required | `qqq` layout; `QQQ` accelerated or `QQQ_TORCH` native alternative; no GPTQ-style activation reordering |
+| FP8 weights | `FP8Config(bits=8, format="float8_e4m3fn", weight_scale_method="row")` | Not required | `FP8_TORCH`; this is not an activation-quantization switch |
+| GGUF | `GGUFConfig(bits=4, format="q_k_m")` | Not required | GGUF block layout; `GGUF_TORCH` baseline, other GGUF engines subject to their own contract |
+| BitsAndBytes NF4 | `BitsAndBytesConfig(bits=4, format="nf4", compress_statistics=False)` | Not required | `BITSANDBYTES`; see its reload caveat below |
+| EXL3 | `EXL3Config(bits=4.0, codebook="mcg")` | Required | `EXL3_EXLLAMA_V3` for quantization; integer trellis depth 1..8, not GPTQ INT4; mixed averages use per-module integer widths |
+| VPTQ | `VPTQConfig(vector_lens=[-1, 8], num_centroids=[-1, 4096], num_res_centroids=[-1, 16])` | Required | `VPTQ_TORCH` baseline; codebook sizes determine nominal bits per weight |
+| ParoQuant | `ParoConfig(bits=4, group_size=128)` | Required, with optimization | `paroquant` layout; compatible CUDA/Triton runtime and optimization budget |
+
+The configuration classes in the table are importable from `gptqmodel.quantization`:
+
+```python
+from gptqmodel import AWQConfig, GPTAQConfig, GPTQConfig, RTNConfig
+
+qcfg = GPTQConfig(bits=4, group_size=128)
+gptaq_cfg = GPTQConfig(bits=4, group_size=128, gptaq=GPTAQConfig(alpha=0.25))
+# Or choose one of these instead, before loading a fresh model:
+awq_cfg = AWQConfig(bits=4, group_size=128, sym=False)
+rtn_cfg = RTNConfig(bits=4, group_size=128)
+```
+
+Choose one config for a **freshly loaded source model**. GPTQ uses activation statistics and error compensation; GPTAQ adds pristine-versus-quantized input correction; RTN rounds weights without that calibration replay. None promises the same quality, even if the exported layout is GPTQ. See the [GPTQ guide](GPTQ) for intuition, objectives, and advanced settings.
+
+Use `qcfg.requires_calibration_dataset()` when sharing workflow code across methods. The term “weight-only lifecycle” in the code means calibration-free lifecycle, not every recipe that leaves inference activations in floating point.
+
+## Apple Silicon: native MLX path
+
+MLX is optional and is validated for Darwin/arm64 with Metal available. Install:
+
+```bash
+python -m pip install "gptqmodel[mlx]"
+```
+
+The README's direct dense-to-MLX quantization entry point is:
+
+```python
+from gptqmodel import GPTQModel
+
+GPTQModel.quantize_mlx(
+    "Qwen/Qwen3-0.6B",
+    "./qwen3-mlx-gptq",
+    method="gptq",  # "awq" is also supported by this entry point
+    bits=4,
+    group_size=64,
+    num_samples=128,
+)
+```
+
+The output is an MLX-LM checkpoint and can be loaded with `mlx_lm.load`. For this path GPTQ uses MLX calibration/weight updates, with Cholesky factorization on the CPU stream; AWQ uses MLX-LM's scale/clip search. A custom `calibration_data` MLX token array can be supplied; it must be a nonempty 2D array, not the Torch workflow's list of text strings. AWQ additionally requires a model type present in MLX-LM's `AWQ_MODEL_CONFIGS`. This entry point is separate from the ordinary Torch `model.quantize` quickstart. Native checkpoint conversion/inference through `BACKEND.MLX` has additional format/group/shape constraints. See [MLX Apple Silicon](MLX-Apple-Silicon).
+
+## 🔬 Go deeper: requirements, formats, and APIs
+
+The first examples are complete above. Use this reference when selecting a different platform, debugging a dependency/build issue, or adapting a recipe.
 
 ## Requirements and platform selection
 
@@ -118,6 +449,7 @@ The README's platform matrix lists the following support. This is a **platform o
 | Linux / Huawei Ascend | Ascend 910B with `torch-npu` / CANN | Native Torch methods are the documented route. Follow the device vendor's environment requirements. |
 | Linux / Intel or AMD CPU | AVX/AMX entries in the support matrix | Portable Torch first; optimized INT8, ATen INT4, AVX512-BF16, and other paths have their own feature checks. |
 | Linux / Tenstorrent | Qualified Blackhole p300c stack, isolated CPython 3.12 environment | Packed 4-bit GPTQ through `GPTQ_TT_XLA` or explicit native `GPTQ_TTNN`, BF16 activations. Use the [dedicated runtime manifest and installer](Tenstorrent#install-the-tenstorrent-runtime), whose CPU Torch/PJRT pins differ from the normal base requirements. |
+| CPU / Tenstorrent block-float formats | `bf8_b`, `bf4_b`, `bf2_b` on ordinary CPUs | Packed block-float execution is separate from owning Tenstorrent hardware or a TTNN/PJRT runtime. See [Tenstorrent](Tenstorrent). |
 | macOS / Apple Silicon | M1+ | Torch MPS/CPU, or optional MLX conversion/native MLX quantization. MLX requires Apple Silicon and Metal availability. |
 | Windows 11 / NVIDIA or CPU | NVIDIA/CPU entries in the support matrix | The README lists Torch. Do not assume the Linux CUDA-kernel matrix applies unchanged. |
 
@@ -133,54 +465,12 @@ AllSpark adds an explicit W8A16 route for NVIDIA compute capability 8.0–12.0 a
 
 The experimental W4A FP8 stream requires Linux CUDA SM89+ and Triton with the Gluon `mma_v2` FP8 GEMM (the API first appears in Triton 3.6.0); activation packing runs on older Triton builds, but the GEMM launch raises a named error. The NVFP4 stream documents the GB10/SM121 path; its validator requires compute capability >=12.1 and native Torch FP4/block-scaled GEMM APIs, and its plain-`tl.jit` packer does not need Gluon. These are **not** the requirements for ordinary GPTQ W4A16. See [FP8 and NVFP4](FP8-and-NVFP4).
 
-## Install GPT-QModel
-
-Use one environment per application or serving engine. In particular, vLLM and SGLang impose their own Torch/Transformers constraints; do not install every engine extra into one environment and assume their requirements are compatible.
-
-### pip
-
-The documented base install is:
-
-```bash
-pip install -v gptqmodel
-```
-
-For an explicit interpreter and an isolated environment on a POSIX shell:
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -v gptqmodel
-python -m pip check
-```
-
-On Windows, activate the environment using the activation script appropriate to your shell, or invoke its Python executable directly. A successful package installation does not establish accelerator availability or compile all JIT kernels.
-
-### uv
-
-The README also documents:
-
-```bash
-uv pip install -v gptqmodel
-```
-
-A complete environment setup is:
-
-```bash
-uv venv .venv
-source .venv/bin/activate
-uv pip install -v gptqmodel
-uv pip check
-```
-
-Use either pip or uv for the environment you are maintaining; the two base install commands are alternatives, not required sequential steps.
-
 ### Install from source
 
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 1acb30fe920ce097a0a04686f1ba2dee84416287
+git checkout --detach 13ee428f2177eda9fc0255d7963af02bcdd3f0a1
 python -m pip install -v .
 ```
 
@@ -275,235 +565,9 @@ Common Torch JIT failure diagnostics include the resolved `ninja`/`cmake` paths 
 
 See [Kernel Backends Reference](Kernel-Backends-Reference) and [Troubleshooting and FAQ](Troubleshooting-and-FAQ) for detailed contracts and diagnostics.
 
-## Check the environment before downloading a model
+### 🧱 Tenstorrent formats: CPU helper versus package extensions
 
-```python
-import platform
-import sys
-
-import torch
-import transformers
-import gptqmodel
-
-print("Python:", sys.version)
-print("Platform:", platform.platform())
-print("GPTQModel:", gptqmodel.__version__)
-print("Transformers:", transformers.__version__)
-print("Torch:", torch.__version__)
-print("Torch CUDA build:", torch.version.cuda)
-print("Torch HIP build:", torch.version.hip)
-print("CUDA/HIP devices available:", torch.cuda.is_available())
-if torch.cuda.is_available():
-    for index in range(torch.cuda.device_count()):
-        print(index, torch.cuda.get_device_name(index))
-        if torch.version.hip is None:
-            print("  compute capability:", torch.cuda.get_device_capability(index))
-if hasattr(torch.backends, "mps"):
-    print("MPS available:", torch.backends.mps.is_available())
-if hasattr(torch, "xpu"):
-    print("XPU available:", torch.xpu.is_available())
-```
-
-This reports availability; it does not prove that a particular model/backend combination is supported. `gptqmodel.__version__` is the public package version imported from `gptqmodel/version.py`. The startup banner also reports GPT-QModel, Transformers, and Torch versions.
-
-For package metadata without importing GPT-QModel's runtime:
-
-```bash
-python -m pip show GPTQModel torch transformers
-python -m pip check
-```
-
-In a source checkout, also record:
-
-```bash
-git rev-parse HEAD
-```
-
-Record the exact model revision, quantization configuration, dataset selection, Python and package versions, driver/toolkit, device, and backend with any quality or performance report.
-
-## End-to-end quickstart: GPTQ W4A16
-
-This recipe uses the supported dense causal model `Qwen/Qwen3-0.6B` on one CUDA/HIP-visible GPU, following the repository's quantization guide. The explicit native GPTQ Torch backend favors a transparent baseline over maximum throughput. NVIDIA and AMD installations still need their appropriate Torch build and model/kernel compatibility. The example requires model/dataset download access; gated models additionally require access approval and authentication.
-
-The configuration below uses the public `QuantizeConfig` factory. With the default method and format, it constructs a `GPTQConfig`. Constructing the config **before** loading the dense model tells the loader to prepare it for quantization; the reloaded quantized checkpoint supplies its own saved configuration.
-
-```python
-import gc
-
-import torch
-from datasets import load_dataset
-from gptqmodel import BACKEND, GPTQModel, QuantizeConfig
-
-model_id = "Qwen/Qwen3-0.6B"
-quant_path = "Qwen3-0.6B-GPTQ-W4A16"
-device = "cuda:0"
-model_dtype = torch.float16
-backend = BACKEND.GPTQ_TORCH
-
-quantize_config = QuantizeConfig(
-    bits=4,
-    group_size=128,
-    sym=True,
-    desc_act=False,
-)
-
-calibration = None
-if quantize_config.requires_calibration_dataset():
-    dataset = load_dataset(
-        "allenai/c4",
-        data_files="en/c4-train.00001-of-01024.json.gz",
-        split="train",
-        streaming=True,
-    )
-    calibration = [row["text"] for row in dataset.take(256)]
-
-model = GPTQModel.load(
-    model_id,
-    quantize_config=quantize_config,
-    device=device,
-    dtype=model_dtype,
-)
-if calibration is not None:
-    calibration = [
-        model.tokenizer(text, truncation=True, max_length=512, return_tensors="pt")
-        for text in calibration
-    ]
-model.quantize(calibration, batch_size=1, backend=backend)
-model.save(quant_path)
-
-del model
-del calibration
-gc.collect()
-torch.cuda.empty_cache()
-
-loaded = GPTQModel.load(
-    quant_path,
-    device=device,
-    dtype=model_dtype,
-    backend=backend,
-)
-output_ids = loaded.generate(
-    "The capital of France is",
-    max_new_tokens=16,
-    do_sample=False,
-)[0]
-print(loaded.tokenizer.decode(output_ids, skip_special_tokens=True))
-```
-
-The decoded sequence includes the prompt under the ordinary Transformers generation path. The sample disables sampling and uses the default tensor return, so indexing `[0]` selects the first generated sequence. Other generation options or external engines can return different objects; do not assume this exact indexing works with `return_dict_in_generate=True`.
-
-The 256 examples, each truncated explicitly to at most 512 tokens before quantization, are a bounded starting recipe, not a universal quality recommendation. Choose a finite representative dataset for your workload and hold out separate evaluation data. Use a new output directory for each recipe. A generated sentence confirms basic operation, not acceptable perplexity or downstream accuracy.
-
-After validating the native checkpoint, try a compatible optimized backend. If continuing in the same process, release the previous runtime before loading another copy:
-
-```python
-del loaded
-gc.collect()
-torch.cuda.empty_cache()
-```
-
-Then reload with auto selection:
-
-```python
-from gptqmodel import BACKEND, GPTQModel
-
-loaded = GPTQModel.load(
-    "Qwen3-0.6B-GPTQ-W4A16",
-    device="cuda:0",
-    backend=BACKEND.AUTO,
-)
-```
-
-Do not pass the dense-model quantization configuration again just to load the saved checkpoint. `GPTQModel.load` detects recognized saved quantization metadata and dispatches to quantized loading.
-
-### Inference only
-
-If you already have a supported quantized model ID or local checkpoint, no calibration is required to run it:
-
-```python
-from gptqmodel import GPTQModel
-
-model = GPTQModel.load("Qwen3-0.6B-GPTQ-W4A16", device="cuda:0")
-tokens = model.generate("The capital of France is", max_new_tokens=16)[0]
-print(model.tokenizer.decode(tokens, skip_special_tokens=True))
-```
-
-Use the directory produced above, or replace it with a compatible quantized repository ID. Do not invent a repository suffix and assume that checkpoint exists. For batching, tokenized inputs, adapters, and device placement, see [Loading and Inference](Loading-and-Inference).
-
-## Calibration inputs accepted by the native text workflow
-
-`BaseQModel.quantize` delegates ordinary text preparation to `prepare_calibration_dataset` in `gptqmodel/utils/calibration.py`. Its runtime normalization supports more shapes than the older public type annotation alone suggests.
-
-| Input form | Example structure | Behavior / requirement |
-| --- | --- | --- |
-| List of strings | `["representative passage ...", ...]` | Tokenized with the model's tokenizer |
-| List of text dictionaries | `[{"text": "representative passage ..."}, ...]` | Uses the `text` field |
-| Token dictionaries | `[{"input_ids": [1, 2, ...], "attention_mask": [1, 1, ...]}, ...]` | Converts IDs to long tensors; a missing mask is filled with ones |
-| List of token sequences | `[[1, 2, ...], [1, 8, ...]]` | Each inner integer list/tuple is one sample |
-| Tensor samples | A list of 1D or 2D ID tensors | Converted to 2D long tensors; invalid ID ranks are rejected |
-| Chat dictionaries | `[{"messages": [{"role": "user", "content": "..."}]}]` | Prefers `apply_template`; otherwise uses `apply_chat_template` only when a chat template is available. Without a usable template function, a supplied `text` field can be used as fallback |
-| Hugging Face `Dataset` / `IterableDataset` | Rows with a supported structure | Materialized into a list; select a bounded subset before passing a large stream |
-| Other finite iterables | Iterable yielding supported samples | Materialized before preparation; not an unbounded streaming quantizer |
-
-Text examples, including chat examples, require a usable tokenizer. Pretokenized IDs must correspond to the model's tokenizer and intended prompt formatting.
-
-```python
-# Example for a model already loaded with a quantization config.
-texts = [
-    "Use complete, representative passages from the target application here.",
-    "Include the languages and prompt structures the deployed model will see.",
-]
-tokenized = [model.tokenizer(text, return_tensors="pt") for text in texts]
-model.quantize(tokenized, batch_size=1)
-```
-
-This illustrates input structure, not a sufficient two-example calibration set. Run quantization once on a freshly prepared model, not again on an already quantized instance.
-
-Important edge cases:
-
-- A single bare string is rejected as the dataset. Wrap samples in a collection.
-- Although the public annotation includes `List[int]`, the ordinary normalization helper iterates samples and rejects scalar token IDs. Use `List[List[int]]` or dictionaries for token sequences, not a single flat dataset of integers.
-- An empty dataset is rejected. With the default `calibration_data_min_length=10`, samples with token length **<=10** are removed; filtering can leave no useful calibration data.
-- Default `calibration_sort="desc"` sorts by descending sample length. `"asc"` and `"shuffle"` are also implemented; `None` preserves the prepared order.
-- `calibration_concat_size` defaults to `None`. When configured, it controls sequence concatenation/block formation, not the number of calibration samples.
-- `batch_size=1` is the default. Some model definitions disable batching and override larger values. For batch-capable models, batching counts outer dataset items; a 2D sample can contribute multiple token rows. Prefer one sequence per item when controlling the number of rows per batch.
-- The helper trims rows exceeding the model-config context limit it detects, keeping the left or right end according to `tokenizer.padding_side`. Set an explicit tokenizer `max_length` and `truncation=True` to impose a smaller calibration budget; `batch_size` alone does not bound sequence length.
-- Multimodal preparation is model-specific. Use the model's processor and required image/audio/video inputs rather than assuming the generic text forms cover every model.
-- For configurations returning `requires_calibration_dataset() == False`, the supported weight-only lifecycle can use `calibration=None`.
-
-See [Quantization Lifecycle](Quantization-Lifecycle) and [Multimodal and MoE Models](Multimodal-and-MoE-Models).
-
-## Choose method, format, and backend independently
-
-[MACaQ](MACaQ) adds calibrated MXFP4 W4A4/W4A16 through `MacaqConfig`, `FORMAT.MXFP4_MACAQ`, and `MACAQ_TORCH`/`MACAQ_TRITON`. Apple Silicon's `MLX` backend also accepts native MACaQ and NF12 packed checkpoints on compatible models. These formats are not interchangeable with ordinary GPTQ or generic MXFP4 files.
-
-The **method** describes the quantization recipe, the **format** describes serialized tensors, and the **backend** selects a runtime implementation. A compatible combination must satisfy all three axes plus dtype, dimensions, and device.
-
-| Starting recipe | Configuration | Calibration | Initial backend / layout guidance |
-| --- | --- | --- | --- |
-| GPTQ W4A16 | `GPTQConfig(bits=4, group_size=128)` | Required | Default `gptq` layout; `GPTQ_TORCH` baseline, then `AUTO` or a validated optimized GPTQ kernel |
-| AWQ W4A16 | `AWQConfig(bits=4, group_size=128, sym=False)` | Required | Default `gemm`; `AWQ_TORCH` baseline |
-| Round-to-nearest | `RTNConfig(bits=4, group_size=128)` | Not required | Default GPTQ export; no Hessian compensation and potentially different quality |
-| QQQ W4A8 | `QQQConfig(bits=4, group_size=128, sym=True, desc_act=False)` | Required | `qqq` layout; `QQQ` accelerated or `QQQ_TORCH` native alternative; no GPTQ-style activation reordering |
-| FP8 weights | `FP8Config(bits=8, format="float8_e4m3fn", weight_scale_method="row")` | Not required | `FP8_TORCH`; this is not an activation-quantization switch |
-| GGUF | `GGUFConfig(bits=4, format="q_k_m")` | Not required | GGUF block layout; `GGUF_TORCH` baseline, other GGUF engines subject to their own contract |
-| BitsAndBytes NF4 | `BitsAndBytesConfig(bits=4, format="nf4", compress_statistics=False)` | Not required | `BITSANDBYTES`; see its reload caveat below |
-| EXL3 | `EXL3Config(bits=4.0, codebook="mcg")` | Required | `EXL3_EXLLAMA_V3` for quantization; integer trellis depth 1..8, not GPTQ INT4; mixed averages use per-module integer widths |
-| VPTQ | `VPTQConfig(vector_lens=[-1, 8], num_centroids=[-1, 4096], num_res_centroids=[-1, 16])` | Required | `VPTQ_TORCH` baseline; codebook sizes determine nominal bits per weight |
-| ParoQuant | `ParoConfig(bits=4, group_size=128)` | Required, with optimization | `paroquant` layout; compatible CUDA/Triton runtime and optimization budget |
-
-The configuration classes in the table are importable from `gptqmodel.quantization`:
-
-```python
-from gptqmodel.quantization import AWQConfig, GPTQConfig, RTNConfig
-
-qcfg = GPTQConfig(bits=4, group_size=128)
-# Or choose one of these instead, before loading a fresh model:
-awq_cfg = AWQConfig(bits=4, group_size=128, sym=False)
-rtn_cfg = RTNConfig(bits=4, group_size=128)
-```
-
-Use `qcfg.requires_calibration_dataset()` when sharing workflow code across methods. The term “weight-only lifecycle” in the code means calibration-free lifecycle, not every recipe that leaves inference activations in floating point.
+`bf8_b`, `bf4_b`, and `bf2_b` have CPU implementations; they are not generic IEEE FP8/FP4/INT2 names. Native Tenstorrent runtime installation is a separate route. The standalone **`ttbfp` Makefile helper** in the public source builds `libttbfp.so` with `make` (C++/OpenMP), with its NumPy Python interface; `make cuda` is optional. This is not the same build as the package's first-use JIT block-float extensions. Installing GPT-QModel does not run the standalone Makefile, and rebuilding that library does not rebuild a package JIT cache. Follow the [helper README](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel_ext/ttbfp/README.md#5-build-and-test) for that path, or [Tenstorrent](Tenstorrent) for native devices and portable checkpoint loading.
 
 ### Defaults and compatibility decisions
 
@@ -524,31 +588,6 @@ Use `qcfg.requires_calibration_dataset()` when sharing workflow code across meth
 The repository's BitsAndBytes recipe warns that FP16 scale casting and compressed 4-bit statistics can cause reload issues. Its conservative NF4/FP4 recipe disables statistics compression and reloads with `dtype=torch.float32`; that reload is not W4A16. Do not silently substitute it into the FP16 quickstart above without retaining its dtype override. See [BitsAndBytes](BitsAndBytes).
 
 For vLLM and SGLang, validate the engine's supported checkpoint method, format, bits, dtype, and hardware before deployment. A native GPT-QModel success does not establish external-engine compatibility. See [Serving](Serving), [HuggingFace Integration](HuggingFace-Integration), and [Packing Formats and Compatibility](Packing-Formats-and-Compatibility).
-
-## Apple Silicon: native MLX path
-
-MLX is optional and is validated for Darwin/arm64 with Metal available. Install:
-
-```bash
-python -m pip install "gptqmodel[mlx]"
-```
-
-The README's direct dense-to-MLX quantization entry point is:
-
-```python
-from gptqmodel import GPTQModel
-
-GPTQModel.quantize_mlx(
-    "Qwen/Qwen3-0.6B",
-    "./qwen3-mlx-gptq",
-    method="gptq",  # "awq" is also supported by this entry point
-    bits=4,
-    group_size=64,
-    num_samples=128,
-)
-```
-
-The output is an MLX-LM checkpoint and can be loaded with `mlx_lm.load`. For this path GPTQ uses MLX calibration/weight updates, with Cholesky factorization on the CPU stream; AWQ uses MLX-LM's scale/clip search. A custom `calibration_data` MLX token array can be supplied; it must be a nonempty 2D array, not the Torch workflow's list of text strings. AWQ additionally requires a model type present in MLX-LM's `AWQ_MODEL_CONFIGS`. This entry point is separate from the ordinary Torch `model.quantize` quickstart. Native checkpoint conversion/inference through `BACKEND.MLX` has additional format/group/shape constraints. See [MLX Apple Silicon](MLX-Apple-Silicon).
 
 ## Public APIs and implementation internals
 

@@ -1,11 +1,12 @@
-# Model Definitions and Module Tree
+# 🌳 Model Definitions and Module Tree
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
+- [🧭 Start with the plan, then the implementation](#-start-with-the-plan-then-the-implementation)
 - [Current module-plan guide](#current-module-plan-guide)
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
@@ -25,6 +26,24 @@
 
 </details>
 <!-- navigation:end -->
+
+<a id="model-definitions-and-module-tree"></a>
+
+Learn how GPT-QModel maps checkpoint architectures to explicit weight-owning module declarations. This page is for contributors adding an architecture and readers debugging a missing, incorrectly grouped, or wrongly quantized module.
+
+## 🧭 Start with the plan, then the implementation
+
+| Reading depth | Read | Use it to… |
+| --- | --- | --- |
+| Choose / understand | [Current module-plan guide](#current-module-plan-guide) and [Overview](#overview) | Separate wrapper, tree, plan, and live modules |
+| Practical usage | [Inspect a plan](Module-Plan-Guide#inspect-a-loaded-model) and [adding an architecture](#usage-and-adding-an-architecture) | Find the owning declaration and its required tests |
+| Theory / advanced | [Traversal and derived plans](#traversal-and-derived-plans), [loading](#loading-and-dispatch), and [saving](#saving-and-checkpoint-preservation) | Understand consumers and lifecycle boundaries |
+
+**Before you start:** obtain the GPT-QModel wrapper, not just the underlying Transformers model, and identify the checkpoint's `model_type`. Registry membership is not whole-checkpoint coverage. Decoder declarations include checkpoint-owned non-quantized weights; embeddings, vision towers, and auxiliary modules outside decoder regions need separate auditing.
+
+The retained reference cites the implementation it was written against. Compare version-sensitive behavior with the [target source](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models) and [module-plan tests](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/tests/module_tree).
+
+**Next:** use [Module Plans](Module-Plan-Guide) for API recipes and tags, or [Supported Models](Supported-Models) for registry lookup.
 
 ## Current module-plan guide
 

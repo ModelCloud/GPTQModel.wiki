@@ -1,16 +1,19 @@
-# Memory, Offload, and Multi-GPU
+# 🧠 Memory, Offload, and Multi-GPU
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
+- [🧭 Match the pressure to the control](#-match-the-pressure-to-the-control)
+- [🚀 Use it: choose a small, explicit scope first](#-use-it-choose-a-small-explicit-scope-first)
+- [Usage examples](#usage-examples)
 - [Workflow at a glance](#workflow-at-a-glance)
+- [🔬 Go deeper: storage, scheduling, and allocator behavior](#-go-deeper-storage-scheduling-and-allocator-behavior)
 - [Concepts: what occupies memory](#concepts-what-occupies-memory)
 - [Configuration reference](#configuration-reference)
-- [Usage examples](#usage-examples)
 - [Implementation internals](#implementation-internals)
 - [Pitfalls and operational checks](#pitfalls-and-operational-checks)
 - [Source files](#source-files)
@@ -19,11 +22,127 @@
 </details>
 <!-- navigation:end -->
 
+<a id="memory-offload-and-multi-gpu"></a>
+
+Choose the memory control that matches the stage consuming your RAM or VRAM, and keep multi-GPU expectations realistic. **For:** users fitting larger quantization jobs and engineers planning inference placement.
+
 ## Overview
 
 GPT-QModel has several independent memory and placement controls: quantization calculation pools, calibration-cache placement, optional forward data parallelism, lazy checkpoint materialization, and completed-module disk offload. These controls solve different problems. Merely exposing more GPUs does not enable parallel quantization, and inference `device_map="auto"` is not the quantization pool scheduler.
 
-This page describes commit [`1acb30fe9`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287). Device availability, model-definition strategy support, quantization method, Python threading mode, host RAM, and disk bandwidth affect the actual execution path.
+This page describes commit [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). Device availability, model-definition strategy support, quantization method, Python threading mode, host RAM, and disk bandwidth affect the actual execution path.
+
+## 🧭 Match the pressure to the control
+
+| Pressure / goal | Start here | Trade-off / when to reconsider |
+| --- | --- | --- |
+| Source weights exceed host RAM | Lazy safetensors loading; optional per-layer [resharding](#resharding-existing-checkpoints) | Still needs active tensors and I/O; resharding does not change precision |
+| Calibration activations fill RAM/VRAM | Bound dataset/sequence length/batch size, then choose cache placement | GPU cache storage competes with solves and forward replicas; `InputCache` is not a generation KV cache |
+| Completed quantized layers crowd memory | `offload_to_disk=True` with fast, adequately sized scratch | CPU staging and active solve memory remain; keep working files alive until save finishes |
+| Dense quantization work should span devices | Balanced **dense** strategy and an explicit pool | More transfers/workspace; no promise of equal VRAM or speedup |
+| MoE expert quantization should span devices | Balanced **MoE** strategy and an explicit pool | Separate from the dense pool; actual parallelism depends on method/model and free-threaded runtime |
+| Saved model should span inference devices | `device_map` / explicit loader device sequence | Not the quantization scheduler or tensor parallelism; KV cache and per-device kernel support still matter |
+
+## 🚀 Use it: choose a small, explicit scope first
+
+Before adding devices, complete the [single-device quickstart](Installation-and-Quickstart#end-to-end-quickstart-gptq-w4a16), identify the failing memory stage, and reserve host RAM/disk headroom. On **NVIDIA CUDA**, use a matching CUDA Torch/toolkit; on **AMD ROCm**, use a matching HIP/ROCm stack and an explicitly ROCm-compatible backend. Both use Torch runtime names such as `cuda:0`, not the same kernel matrix.
+
+The examples below are **configuration templates**: replace the model/data placeholders with a supported source and representative calibration. Choose dense versus MoE deliberately. Keep source files, offload scratch, resumable state, and final exported checkpoints in separate directories.
+
+## Usage examples
+
+### Balanced MoE quantization
+
+Select devices before Python starts. Device names inside the process use logical ordinals after visibility filtering.
+
+```bash
+CUDA_VISIBLE_DEVICES=0,1 PYTHON_GIL=0 python quantize_moe.py
+```
+
+```python
+from gptqmodel import GPTQModel, QuantizeConfig
+from gptqmodel.quantization.config import VramStrategy
+
+quant_config = QuantizeConfig(
+    bits=4,
+    group_size=128,
+    device="cuda:0",
+    moe_vram_strategy=VramStrategy.BALANCED,
+    moe_vram_strategy_devices=["cuda:0", "cuda:1"],
+)
+
+model = GPTQModel.load("MODEL_REPO_OR_LOCAL_PATH", quant_config, dtype="bfloat16")
+# Supply calibration_dataset using the normal quantize() dataset contract.
+model.quantize(calibration_dataset)
+model.save("My-MoE-GPTQ")
+```
+
+This follows `docs/multi_gpu_quantization.md`: the dense strategy remains at its default EXCLUSIVE setting while routed expert families are balanced. For parallel expert quantization, the Python build must support free threading and its GIL must actually be disabled. `PYTHON_GIL=0` cannot make a conventional Python build free-threaded. Startup logging reports dense/MoE pools, routing mode, and GIL/parallel eligibility; visibility alone is not evidence of concurrent quantization.
+
+### Balanced dense groups and explicit offload storage
+
+```python
+from gptqmodel import QuantizeConfig
+from gptqmodel.quantization.config import VramStrategy
+
+quant_config = QuantizeConfig(
+    bits=4,
+    group_size=128,
+    device="cuda:0",
+    dense_vram_strategy=VramStrategy.BALANCED,
+    dense_vram_strategy_devices=["cuda:0", "cuda:1"],
+    offload_to_disk=True,
+    offload_to_disk_path="/fast-scratch/gptq-offload",
+    calibration_data_device="cpu",
+    auto_forward_data_parallel=False,
+)
+```
+
+Use a dedicated writable scratch directory with sufficient free space. Disabling automatic forward replication can reduce clone-induced VRAM pressure but is not a general speedup guarantee. Balanced placement still preserves calculation-group co-location.
+
+### Filter devices explicitly
+
+```python
+from gptqmodel import QuantizeConfig
+
+quant_config = QuantizeConfig(
+    device="cuda:0",
+    compute_device_filter=lambda devices: [d for d in devices if d.index in (1, 2)],
+)
+```
+
+The callback receives the discovered compute-device list. If only device zero is available, the example returns an empty list and the documented warning/fallback applies. Explicit dense/MoE lists must refer to the resulting eligible pool, not physical IDs hidden by `CUDA_VISIBLE_DEVICES`.
+
+### Multi-GPU inference is a different operation
+
+```python
+from gptqmodel import BACKEND, GPTQModel
+
+model = GPTQModel.load(
+    "/models/my-quantized-checkpoint",
+    backend=BACKEND.AUTO,
+    device_map="auto",
+)
+```
+
+Inference device-map placement does not enable the quantization calculation scheduler. Conversely, dense/MoE strategy fields do not configure inference tensor parallelism. Device-map normalization ignores Accelerate `"disk"` entries for kernel selection and excludes CPU offload entries from accelerator-family validation; an all-CPU map retains CPU as its target. For concrete retained targets, the local selector validates each exact ordinal, rejects mixed accelerator families/different GPU compute capabilities, and requires a backend compatible with those targets. CPU entries still participate in a separate offload-safety check: AUTO skips kernels whose initialization cannot run with CPU-resident weights, and explicit incompatible kernels raise. See [Inference Backends](Inference-Backends).
+
+For native quantized inference, `max_memory={0: "4GiB", "cpu": "8GiB"}` restricts placement to those keys, in insertion order. Positive integer bytes or size strings are accepted. The loader estimates parameter/buffer bytes and greedily places indivisible units (embeddings, decoder layers, untied head); a tied head follows the embedding without consuming a second budget. A unit that cannot fit raises before loading rather than oversubscribing silently. This is a weight-placement estimate, not a limit on activation/KV/workspace memory. Do not combine `max_memory` with an explicit device-map dictionary; use either budgets or an explicit map. Concrete device-map strings such as `"cpu"`/`"cuda:0"` are root-map shorthand. An explicit `device` that disagrees with the map's family is rejected. [Source contract](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/kernel-dispatch-cpu.md).
+
+Native Q1_0 GGUF loading has a separate memory-sensitive profile decision. In the `from_pretrained()` path, when native Q1_0 is detected and no quantization configuration is supplied, AUTO resolves to FAST and uses dense Hugging Face GGUF import; a requested non-AUTO backend is ignored on that dense path. LOW_MEMORY instead permits redirection into quantized loading. A quantized source file therefore does not by itself guarantee packed resident weights. This profile handling is not applied by `GPTQModel.load()`'s already-quantized `from_quantized()` branch. See [Inference Backends](Inference-Backends) and [GGUF](GGUF).
+
+### ✅ A memory checklist after the first run
+
+- Measure **each** device's live allocations and allocator reservations; neither is the same as total process memory. Compare the actual failing stage, not only idle VRAM.
+- Reduce calibration sequence length/batch size if capture/replay dominates. Turn off `auto_forward_data_parallel` separately if replicas dominate. Disk offload does not shrink an active Hessian/factorization workspace.
+- `max_memory` is a placement estimate for weights/modules, not a hard limit on activations, generation KV cache, temporary dequantization, or runtime workspaces.
+- Check effective logical ordinals after visibility filtering. After `CUDA_VISIBLE_DEVICES=2`, physical GPU 2 generally appears as `cuda:0` in that process.
+- More GPUs do not imply tensor parallelism, equal memory, lower peak memory, or faster quantization. P2P transfer safety and sharded inference safety are separate checks.
+
+Next: [stage-specific troubleshooting](Troubleshooting-and-FAQ#cuda-oom-during-quantization), [lifecycle and save boundaries](Quantization-Lifecycle), or [loading and inference placement](Loading-and-Inference).
+
+
+Public source for this guide: [docs/multi_gpu_quantization.md](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/multi_gpu_quantization.md) · [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/config.py) · [gptqmodel/looper/stage_inputs_capture.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/stage_inputs_capture.py) · [gptqmodel/utils/p2p.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/p2p.py). Examples and declarations target [revision `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1); older pinned citations below retain their original evidence scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -44,6 +163,10 @@ This page describes commit [`1acb30fe9`](https://github.com/ModelCloud/GPTQModel
 
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/memory-offload-and-multi-gpu.svg)
 <!-- workflow:end -->
+
+## 🔬 Go deeper: storage, scheduling, and allocator behavior
+
+Use the reference below to separate original source storage, active working tensors, replay data, packed completed modules, and final saved files. None is interchangeable with the others; free-threaded Python also does not make every Torch API thread-safe.
 
 ## Concepts: what occupies memory
 
@@ -169,88 +292,6 @@ GPTQ logs this escape hatch when native-allocator Hessian OOM handling falls bac
 On ROCm, the non-native `cudaMallocAsync` backend is **not** a P2P workaround: even ordinary `Tensor.copy_` produced mismatched bytes in the tested configuration. GPT-QModel classifies its cross-device links as degraded and stages covered transfers through pinned host memory; see [allocator-managed peer access](#allocator-managed-peer-access). Prefer the native allocator for multi-GPU ROCm workloads.
 
 On the async backend, `torch.cuda.memory_snapshot()` and `torch.cuda.memory._record_memory_history()` are unsupported. Allocation/reservation statistics, `memory_summary()`, `mem_get_info()`, and `empty_cache()` remain available. `expandable_segments` is a native-allocator feature and is ignored by the async backend.
-
-## Usage examples
-
-### Balanced MoE quantization
-
-Select devices before Python starts. Device names inside the process use logical ordinals after visibility filtering.
-
-```bash
-CUDA_VISIBLE_DEVICES=0,1 PYTHON_GIL=0 python quantize_moe.py
-```
-
-```python
-from gptqmodel import GPTQModel, QuantizeConfig
-from gptqmodel.quantization.config import VramStrategy
-
-quant_config = QuantizeConfig(
-    bits=4,
-    group_size=128,
-    device="cuda:0",
-    moe_vram_strategy=VramStrategy.BALANCED,
-    moe_vram_strategy_devices=["cuda:0", "cuda:1"],
-)
-
-model = GPTQModel.load("MODEL_REPO_OR_LOCAL_PATH", quant_config, dtype="bfloat16")
-# Supply calibration_dataset using the normal quantize() dataset contract.
-model.quantize(calibration_dataset)
-model.save("My-MoE-GPTQ")
-```
-
-This follows `docs/multi_gpu_quantization.md`: the dense strategy remains at its default EXCLUSIVE setting while routed expert families are balanced. For parallel expert quantization, the Python build must support free threading and its GIL must actually be disabled. `PYTHON_GIL=0` cannot make a conventional Python build free-threaded. Startup logging reports dense/MoE pools, routing mode, and GIL/parallel eligibility; visibility alone is not evidence of concurrent quantization.
-
-### Balanced dense groups and explicit offload storage
-
-```python
-from gptqmodel import QuantizeConfig
-from gptqmodel.quantization.config import VramStrategy
-
-quant_config = QuantizeConfig(
-    bits=4,
-    group_size=128,
-    device="cuda:0",
-    dense_vram_strategy=VramStrategy.BALANCED,
-    dense_vram_strategy_devices=["cuda:0", "cuda:1"],
-    offload_to_disk=True,
-    offload_to_disk_path="/fast-scratch/gptq-offload",
-    calibration_data_device="cpu",
-    auto_forward_data_parallel=False,
-)
-```
-
-Use a dedicated writable scratch directory with sufficient free space. Disabling automatic forward replication can reduce clone-induced VRAM pressure but is not a general speedup guarantee. Balanced placement still preserves calculation-group co-location.
-
-### Filter devices explicitly
-
-```python
-from gptqmodel import QuantizeConfig
-
-quant_config = QuantizeConfig(
-    device="cuda:0",
-    compute_device_filter=lambda devices: [d for d in devices if d.index != 0],
-)
-```
-
-The callback receives the discovered compute-device list. If only device zero is available, the example returns an empty list and the documented warning/fallback applies. Explicit dense/MoE lists must refer to the resulting eligible pool, not physical IDs hidden by `CUDA_VISIBLE_DEVICES`.
-
-### Multi-GPU inference is a different operation
-
-```python
-from gptqmodel import BACKEND, GPTQModel
-
-model = GPTQModel.load(
-    "/models/my-quantized-checkpoint",
-    backend=BACKEND.AUTO,
-    device_map="auto",
-)
-```
-
-Inference device-map placement does not enable the quantization calculation scheduler. Conversely, dense/MoE strategy fields do not configure inference tensor parallelism. Device-map normalization ignores Accelerate `"disk"` entries for kernel selection and excludes CPU offload entries from accelerator-family validation; an all-CPU map retains CPU as its target. For concrete retained targets, the local selector validates each exact ordinal, rejects mixed accelerator families/different GPU compute capabilities, and requires a backend compatible with those targets. CPU entries still participate in a separate offload-safety check: AUTO skips kernels whose initialization cannot run with CPU-resident weights, and explicit incompatible kernels raise. See [Inference Backends](Inference-Backends).
-
-For native quantized inference, `max_memory={0: "4GiB", "cpu": "8GiB"}` restricts placement to those keys, in insertion order. Positive integer bytes or size strings are accepted. The loader estimates parameter/buffer bytes and greedily places indivisible units (embeddings, decoder layers, untied head); a tied head follows the embedding without consuming a second budget. A unit that cannot fit raises before loading rather than oversubscribing silently. This is a weight-placement estimate, not a limit on activation/KV/workspace memory. Do not combine `max_memory` with an explicit device-map dictionary; use either budgets or an explicit map. Concrete device-map strings such as `"cpu"`/`"cuda:0"` are root-map shorthand. An explicit `device` that disagrees with the map's family is rejected. [Source contract](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/kernel-dispatch-cpu.md).
-
-Native Q1_0 GGUF loading has a separate memory-sensitive profile decision. In the `from_pretrained()` path, when native Q1_0 is detected and no quantization configuration is supplied, AUTO resolves to FAST and uses dense Hugging Face GGUF import; a requested non-AUTO backend is ignored on that dense path. LOW_MEMORY instead permits redirection into quantized loading. A quantized source file therefore does not by itself guarantee packed resident weights. This profile handling is not applied by `GPTQModel.load()`'s already-quantized `from_quantized()` branch. See [Inference Backends](Inference-Backends) and [GGUF](GGUF).
 
 ## Implementation internals
 

@@ -1,13 +1,16 @@
-# Quantization Lifecycle
+# 🔄 Quantization Lifecycle
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
+- [🧭 Choose the path before you load](#-choose-the-path-before-you-load)
+- [🚀 Use it: prepare → quantize → save](#-use-it-prepare--quantize--save)
 - [Workflow at a glance](#workflow-at-a-glance)
+- [🔬 Go deeper: orchestration and ownership](#-go-deeper-orchestration-and-ownership)
 - [Concepts and ownership](#concepts-and-ownership)
 - [Public entry point](#public-entry-point)
 - [End-to-end call graph](#end-to-end-call-graph)
@@ -29,6 +32,10 @@
 </details>
 <!-- navigation:end -->
 
+<a id="quantization-lifecycle"></a>
+
+Understand what happens between loading dense weights and saving a reusable quantized checkpoint, so you can plan calibration, memory, and recovery. **For:** recipe authors and engineers debugging a quantization run.
+
 ## Overview
 
 `BaseQModel.quantize()` converts a loaded source model into a model whose selected modules contain packed quantized weights. It is not one model-wide weight conversion: the calibration path captures the decoder's initial inputs, replays layers in model-defined calculation groups, collects algorithm-specific statistics, solves each selected module, replays the reconstructed weights, and finally packs and optionally offloads the replacements.
@@ -40,7 +47,75 @@ There are two distinct execution paths:
 | Calibration-based | `quantize_config.uses_weight_only_lifecycle()` returns `False` | `ModuleLooper` | Input capture, subset statistics, and post-process replay as required by the processors |
 | Weight-only | That method returns `True` | `WeightOnlyLooper` with `WeightOnlyProcessor` | None; conversion uses the source weights directly |
 
-This page follows the implementation at source revision [`39b62765e03b30901a60efad38f2ccfd994e605f`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+This page follows the implementation at source revision [`13ee428f2177eda9fc0255d7963af02bcdd3f0a1`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+
+## 🧭 Choose the path before you load
+
+| Choice | Choose this when | What you pay for / when to reconsider |
+| --- | --- | --- |
+| GPTQ: `GPTQConfig(...)` | You want calibration-statistic-guided weight error compensation | Representative inputs, Hessian/solver memory, and layer replay; not a quality guarantee |
+| GPTAQ: `GPTQConfig(gptaq=GPTAQConfig(...))` | You want GPTQ with correction informed by pristine-versus-quantized inputs | Extra pristine-input work and storage; excluded from resumable checkpoints in this source |
+| RTN: `RTNConfig(...)` | You need calibration-free weight rounding and a simpler conversion lifecycle | No GPTQ calibration compensation; evaluate its quality separately even with the same GPTQ export format |
+| Other method | Your target number system/runtime requires it | Check `requires_calibration_dataset()` and `uses_weight_only_lifecycle()` instead of guessing from bit width |
+
+These are **recipes/lifecycles**, not three interchangeable storage dtypes. RTN can write a GPTQ-family layout without running the GPTQ solver. GPTQ W4A16 is still calibration-based even though activations remain floating point at inference. See [GPTQ](GPTQ) for algorithm intuition/math and [Choosing a Method and Dtype](Choosing-a-Method-and-Dtype) for broader trade-offs.
+
+## 🚀 Use it: prepare → quantize → save
+
+Before running: use a registered dense model, a compatible backend/device, and a **bounded representative calibration corpus**. A quantization run may need substantially more memory than the final packed checkpoint. Keep original source files, temporary offload, resume state, and final export in separate locations.
+
+### Minimal calibration-based use
+
+```python
+from gptqmodel import GPTQModel, QuantizeConfig
+
+config = QuantizeConfig(
+    bits=4,
+    group_size=128,
+    device="cuda:0",
+    offload_to_disk=True,
+    offload_to_disk_path="./quant-work/offload",
+)
+model = GPTQModel.load("MODEL_REPO_OR_LOCAL_PATH", config, dtype="bfloat16")
+
+# API demo only: replace these two tiny strings with a representative corpus.
+calibration = [
+    "A representative calibration passage with enough tokens to pass length filtering.",
+    "Another representative passage covering the language and tasks used by the model.",
+]
+quantization_log = model.quantize(calibration, batch_size=1, calibration_sort="desc")
+model.save("./quantized-model")
+```
+
+The small list illustrates the API, not a calibration-quality recommendation. `LoopProcessor` warns when the supplied dataset has fewer than `256` items or the prepared average input length is below `256`; these are warnings, not minimum-size validation gates.
+
+### 🧩 Swap the recipe, not the save contract
+
+```python
+from gptqmodel import GPTAQConfig, GPTQConfig, RTNConfig
+
+# Pick ONE before loading a fresh source model:
+gptq = GPTQConfig(bits=4, group_size=128)
+gptaq = GPTQConfig(bits=4, group_size=128, gptaq=GPTAQConfig(alpha=0.25))
+rtn = RTNConfig(bits=4, group_size=128)
+```
+
+For RTN, load the fresh source with `rtn` and call `model.quantize(calibration=None)`; the weight-only orchestrator does not capture calibration forwards. For GPTQ/GPTAQ, supply the actual calibration corpus. `model.quantize(...)` mutates the wrapper and returns **logs**, not a replacement model. Save with `model.save(...)`, then reload the saved artifact for quality and runtime checks.
+
+### ✅ What should exist after each boundary?
+
+| Boundary | What you have | What you do not have yet |
+| --- | --- | --- |
+| `GPTQModel.load(..., quantize_config=...)` | Prepared source model and selected recipe | Quantized weights |
+| Capture/solve/replay | Statistics and temporary reconstructed weights used for subsequent calibration | A final exported model; `InputCache` is not a generation KV cache |
+| Finalize/pack | Packed modules plus optional temporary offload backing | A durable inference checkpoint unless saved |
+| `model.save(...)` | Final inference artifact with config/tokenizer and packed payload | Proof of accuracy or serving-engine compatibility |
+| `CheckpointConfig` boundary | Supported continuation state and referenced working files | An inference export, or permission to change run identity |
+
+Next: [evaluate the saved checkpoint](Evaluation), [understand memory pressure](Memory-Offload-and-Multi-GPU), or [inspect resume restrictions](#9-checkpoints-and-continuationresume).
+
+
+Public source for this guide: [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/base.py) · [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/config.py) · [gptqmodel/looper/module_looper.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/module_looper.py) · [gptqmodel/looper/weight_only_looper.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/weight_only_looper.py). Examples and declarations target [revision `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1); older pinned citations below retain their original evidence scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -59,6 +134,10 @@ This page follows the implementation at source revision [`39b62765e03b30901a60ef
 
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/quantization-lifecycle.svg)
 <!-- workflow:end -->
+
+## 🔬 Go deeper: orchestration and ownership
+
+Follow the numbered stages for the calibration path, then the separate weight-only path. The same source model can require different workspaces and replay depending on the chosen method; a packed bit width alone cannot predict peak memory.
 
 ## Concepts and ownership
 
@@ -129,31 +208,6 @@ Fusion remains disabled unless explicitly requested through loading,
 plan after successful quantization. To obtain an inspectable plan afterward,
 use `plan = model.fuse()`; `quantize()` does not return it. An unqualified
 definition raises, while a qualified plan can contain only skipped groups.
-
-### Minimal calibration-based use
-
-```python
-from gptqmodel import GPTQModel, QuantizeConfig
-
-config = QuantizeConfig(
-    bits=4,
-    group_size=128,
-    device="cuda:0",
-    offload_to_disk=True,
-    offload_to_disk_path="./quant-work/offload",
-)
-model = GPTQModel.load("MODEL_REPO_OR_LOCAL_PATH", config, dtype="bfloat16")
-
-# Supply representative text from your own calibration corpus.
-calibration = [
-    "A representative calibration passage with enough tokens to pass length filtering.",
-    "Another representative passage covering the language and tasks used by the model.",
-]
-quantization_log = model.quantize(calibration, batch_size=1, calibration_sort="desc")
-model.save("./quantized-model")
-```
-
-The small list illustrates the API, not a calibration-quality recommendation. `LoopProcessor` warns when the supplied dataset has fewer than `256` items or the prepared average input length is below `256`; these are warnings, not minimum-size validation gates.
 
 ## End-to-end call graph
 
@@ -645,7 +699,7 @@ Input/output embedding fast conversion on this path currently supports RTN only.
 | Already quantized model | Ordinary `quantize()` rejects it unless an embedding request applies | Use the explicit supported conversion/requantization workflow; do not call the ordinary path blindly |
 | Missing calibration | Calibration lifecycle chosen with `calibration=None` | Supply data or intentionally select a weight-only config |
 | Empty/invalid calibration | Processor/helper length, shape, mask, tokenizer, or type validation | Check prepared data and ensure length filtering leaves usable examples |
-| Calibration minimum argument appears ineffective | Public argument is not forwarded in this revision | Account for the documented implementation caveat; do not rely on the warning's suggested call alone |
+| Short calibration samples disappear or the minimum seems ineffective | Ordinary preparation removes rows of length <= the forwarded minimum; model adapters can differ | Inspect prepared token lengths, masks, and model-specific preparation; see [minimum-length forwarding](#2-calibration-data-ingestion) |
 | Stop-forward exception during capture | The internal sentinel intentionally aborts the unused model tail | Do not catch/suppress arbitrary forward errors as if they were this sentinel |
 | Missing/weak expert coverage | Routing sent few/no calibration tokens to an expert | Inspect coverage, routing policy, fallback, and dynamic exclusions; improve representative calibration |
 | EXL3 missing Hessian/no samples | Processor validates capture before solving | Fix capture/coverage; ordinary fallback is not a blanket substitute |

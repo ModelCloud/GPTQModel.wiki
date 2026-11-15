@@ -1,11 +1,12 @@
-# GPT-QModel Documentation
+# 🏠 GPT-QModel Documentation
 
 <!-- navigation:start -->
 <details>
 <summary>On this page</summary>
 
-- [Workflow at a glance](#workflow-at-a-glance)
 - [Find your starting point](#find-your-starting-point)
+- [🧭 Read at your depth](#-read-at-your-depth)
+- [Workflow at a glance](#workflow-at-a-glance)
 - [Getting started](#getting-started)
 - [Quantization methods](#quantization-methods)
 - [Complementary configs](#complementary-configs)
@@ -17,9 +18,33 @@
 </details>
 <!-- navigation:end -->
 
-GPT-QModel is an extensible platform for LLM quantization, calibration, validation, and deployment across diverse hardware accelerators. This wiki is the full documentation site: it covers the concepts behind quantization, every supported quantization method, the complete `QuantizeConfig` surface, the quantize→save→load→inference lifecycle, every inference kernel backend, and the internals needed to extend the project.
+<a id="gpt-qmodel-documentation"></a>
 
-New here? Read **[What is Quantization?](What-Is-Quantization)** for the concepts (W4A16, group size, symmetric vs asymmetric), then **[Installation and Quickstart](Installation-and-Quickstart)** for a runnable end-to-end workflow.
+**Make a model smaller, check what changed, and run it on a compatible runtime.** GPT-QModel brings quantization, calibration, evaluation, conversion, and inference into one workflow.
+
+This wiki is for builders compressing their first model, operators loading existing checkpoints, and contributors extending model or kernel support. Start with your task; the implementation details are here when you need them.
+
+## Find your starting point
+
+| I want to… | Start here | Then |
+| --- | --- | --- |
+| Understand quantization without getting lost in jargon | [What is Quantization?](What-Is-Quantization) | [Choose a method and dtype](Choosing-a-Method-and-Dtype) |
+| Pick a recipe for my hardware and data | [Choosing a Method and Dtype](Choosing-a-Method-and-Dtype) | [Dtypes and Formats](Dtypes-and-Formats) · [Backends](Inference-Backends) |
+| Quantize my first model | [Installation and Quickstart](Installation-and-Quickstart) | [Lifecycle](Quantization-Lifecycle) · [Evaluation](Evaluation) |
+| Run a checkpoint I already have | [Loading and Inference](Loading-and-Inference) | [Packing compatibility](Packing-Formats-and-Compatibility) · [Serving](Serving) |
+| Fit a larger model or resume work | [Memory, Offload, and Multi-GPU](Memory-Offload-and-Multi-GPU) | [Lifecycle and recovery](Quantization-Lifecycle) |
+| Fix unexpected output or a loading error | [Troubleshooting and FAQ](Troubleshooting-and-FAQ) | [Evaluation](Evaluation) · [Supported Models](Supported-Models) |
+| Add a model, method, or backend | [Developer Guide](Developer-Guide) | [Module plans](Module-Plan-Guide) · [Processors](Looper-Processors) |
+
+## 🧭 Read at your depth
+
+1. **Choose and understand:** plain-English value, audience, decision tables, prerequisites, and honest limits.
+2. **Use it:** practical load → quantize/convert → save → reload examples, with hardware and calibration requirements.
+3. **Go deeper:** intuition, defined math/number representations, advanced configuration, internals, and source/research citations.
+
+Method pages follow this progression while retaining their detailed references. Short calibration strings are **API demos**, never accuracy recipes. For real decisions, use representative calibration and disjoint evaluation data.
+
+> **Keep the layers separate:** an algorithm chooses weights; a number representation defines their values; a checkpoint layout/container stores them; a backend executes them. GSQ refinement, EoRA adapters, and fusion are additional choices—not replacement dtypes.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -40,86 +65,72 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/home.svg)
 <!-- workflow:end -->
 
-## Find your starting point
-
-| I want to… | Start here | Continue with |
-| --- | --- | --- |
-| Understand W4A16, W8A8, groups, and scales | [What is Quantization?](What-Is-Quantization) | [Methods](#quantization-methods) · [Configuration](QuantizeConfig-Reference) |
-| Quantize my first model | [Installation and Quickstart](Installation-and-Quickstart) | [Quantization Lifecycle](Quantization-Lifecycle) · [Evaluation](Evaluation) |
-| Load an existing quantized model | [Loading and Inference](Loading-and-Inference) | [Inference Backends](Inference-Backends) · [Serving](Serving) |
-| Choose hardware or solve a compatibility error | [Packing Formats](Packing-Formats-and-Compatibility) | [Kernel Reference](Kernel-Backends-Reference) · [Troubleshooting](Troubleshooting-and-FAQ) |
-| Reduce memory use or resume interrupted work | [Memory, Offload, and Multi-GPU](Memory-Offload-and-Multi-GPU) | [Checkpoint and resume lifecycle](Quantization-Lifecycle#9-checkpoints-and-continuationresume) |
-| Add a model, method, or kernel | [Developer Guide](Developer-Guide) | [Model Definitions](Model-Definitions-and-Module-Tree) · [Looper Processors](Looper-Processors) |
-
-**Keep three choices separate:** the **method** computes a quantized representation, the **format** defines its saved tensors, and the **backend** executes it. Changing a backend is not a new quantization method. Calibration is required by some methods, not all.
-
 ## Getting started
 
-- [What is Quantization?](What-Is-Quantization) — core concepts: PTQ vs QAT, weight-only vs weight+activation, W4A16/W8A8 notation, group size, sym/asym, packing and dequant math.
-- [Installation and Quickstart](Installation-and-Quickstart) — install paths, extras, hardware requirements, and a complete quantize→save→load→generate walkthrough.
-- [QuantizeConfig Reference](QuantizeConfig-Reference) — every field of `BaseQuantizeConfig`/`QuantizeConfig` and every sub-config dataclass, with declared types, defaults, and normalization rules.
-- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility) — every `FORMAT` value, `quantize_config.json` fields, and HF/optimum interoperability.
+- [What is Quantization?](What-Is-Quantization) — storage/quality tradeoffs, W4A16 notation, groups, and scalar reconstruction.
+- [Choosing a Method and Dtype](Choosing-a-Method-and-Dtype) — hardware-aware and calibration-aware shortlists, without universal rankings.
+- [Dtypes and Formats](Dtypes-and-Formats) — source versus stored versus activation dtype; nominal payload versus actual memory.
+- [Installation and Quickstart](Installation-and-Quickstart) — prerequisites and first end-to-end workflow.
+- [QuantizeConfig Reference](QuantizeConfig-Reference) — exported configs, fields, defaults, and normalization.
+- [Packing Formats and Compatibility](Packing-Formats-and-Compatibility) — saved tensor contracts and interoperability.
 
 ## Quantization methods
 
-- [MACaQ](MACaQ) — calibrated MXFP4 weights and activations (W4A4), with Torch, CUDA/ROCm Triton, and Apple Silicon MLX inference.
-- [GPTQ, GPTAQ, and RTN](GPTQ) — calibrated Hessian-based solvers, GPTQ serialization variants, and calibration-free round-to-nearest.
-- [AWQ](AWQ) — activation-aware weight quantization with scale/clip search.
-- [QQQ](QQQ) — Hessian-compensated 4-bit weights and dynamic INT8 activations; no automatic model rotation.
-- [VPTQ](VPTQ) — vector-quantized weights with learned codebooks.
-- [ParoQuant](ParoQuant) — pairwise rotation quantization with optimized Givens rotations.
-- [EXL3 (ExLlamaV3)](EXL3) — integer trellis-width quantization with per-module mixed-width allocation for the exllamav3 ecosystem.
-- [FP8 and NVFP4](FP8-and-NVFP4) — FP8 weight formats, W4A-FP8 and NVFP4 activation paths.
-- [NF12](NF12) — calibration-free, lossless BF16 weight compression with CUDA, RDNA4 HIP, and Torch codec paths.
-- [Tenstorrent and Block-Float Checkpoints](Tenstorrent) — packed GPTQ on XLA/TTNN, native `bf4_b`/`bf8_b` conversion, and CUDA/ROCm/standalone CPU execution.
-- [Native TT Llama execution](Tenstorrent#device-resident-llama-prefill-and-decode) — explicit out-axis checkpoints, sequential GPTQ conversion, paged KV, chunked prefill, and traced greedy decode; separate from the GPTQ backends and HTTP server.
-- [GGUF](GGUF) — GGML block types, GPT-QModel checkpoint directories, and eligible `.gguf` import paths; not a standalone `.gguf` exporter.
-- [BitsAndBytes](BitsAndBytes) — NF4/FP4/INT8 bitsandbytes quantization.
-- [GSQ](GSQ) — opt-in scalar refinement, staged dense-Llama/Qwen3 training, staged GPTQ per-block/per-projection RCO, and separate [reconstruction allocation for AWQ/EXL3/GGUF](GSQ#format-aware-allocation-for-awq-exl3-and-gguf) under packed-weight budgets.
+| Your direction | Full guides: practical examples → intuition/math → advanced controls |
+| --- | --- |
+| Scalar integer quantization | [GPTQ / GPTAQ / RTN](GPTQ) · [AWQ](AWQ) |
+| Low-precision activations | [QQQ: INT4 + INT8](QQQ) · [MACaQ: MXFP4](MACaQ) · [FP8 and NVFP4 streams](FP8-and-NVFP4) |
+| Alternative low-bit representations | [EXL3](EXL3) · [VPTQ](VPTQ) · [ParoQuant](ParoQuant) |
+| Calibration-free weight packing | [FP8](FP8-and-NVFP4) · [BitsAndBytes NF4 / FP4 / INT8](BitsAndBytes) · [GGUF block families](GGUF) · [RTN](GPTQ) |
+| Exact BF16 weight compression | [NF12](NF12) — variable escape overhead; not guaranteed fixed-size lossy 12-bit quantization |
+| Shared-exponent block floats / card execution | [Tenstorrent](Tenstorrent) — distinguish model checkpoints, native card routes, and standalone CPU `bf8_b` / `bf4_b` / `bf2_b` kernels |
+
+GGUF is not one dtype. FP4, NF4, MXFP4 and NVFP4 are not interchangeable. See [Dtypes and Formats](Dtypes-and-Formats) before comparing bit-width labels.
 
 ## Complementary configs
 
-Config modifiers that attach to several quantization lifecycles rather than standalone methods.
-
-- [Rotations, Smoothing, and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning) — Hadamard/random rotations, weight-block smoothing, FOEM, GAR, and post-quant norm refinement.
-- [EoRA (Eigenspace Low-Rank Adapter)](EoRA) — post-quantization accuracy recovery adapters.
-- [MSEConfig (`mse=`)](QuantizeConfig-Reference#mseconfig) — calibration-workspace budgets and MSE objective controls shared across methods.
-- [Automatic source storage (`auto_dtype_cast=`)](NF12#automatic-nf12-source-storage-during-quantization) — default lossless NF12 storage for eligible calibration sources; original source bits are restored before quantization, independently of the requested output format. Use `"off"` to keep dense sources.
-- [SmootherConfig / Smooth* descriptors](QuantizeConfig-Reference#every-smooth-method) — clip/smoothing methods (SmoothPercentile, SmoothPercentileAsymmetric, SmoothMAD, SmoothMSE, SmoothOutlier, SmoothSoftNorm, SmoothLog, SmoothRowCol) usable with any lifecycle that accepts preprocessors.
+- [GSQ](GSQ) — eligible scalar refinement, staged training and format-aware reconstruction allocation.
+- [EoRA](EoRA) — low-rank error recovery on supported calibrated paths.
+- [Rotations, Smoothing, and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning) — optional preprocessing/recovery and lifecycle limits.
+- [Projection Fusion](Projection-Fusion) — opt-in packed-layout execution, not a new checkpoint format.
+- [MSEConfig](QuantizeConfig-Reference#mseconfig) and [smoothing descriptors](QuantizeConfig-Reference#every-smooth-method) — detailed controls.
+- [Automatic NF12 source storage](NF12#automatic-nf12-source-storage-during-quantization) — independent of final output format.
 
 ## Using a quantized model
 
-- [Loading and Inference](Loading-and-Inference) — `GPTQModel.load` reference, quantized-model detection, `generate()`, adapters, device maps.
-- [Post-quantization Projection Fusion](Projection-Fusion) — opt-in QKV/gate-up execution, plan inspection, model qualification, native backend limits, and packed-weight storage.
-- [Inference Backends](Inference-Backends) — the complete `BACKEND` enum: AUTO selection, per-backend device/arch requirements, format compatibility.
-- [Kernel Backends Reference](Kernel-Backends-Reference) — per-family `qlinear` kernels (Marlin, Machete, Swordfish, ExLlama, Triton, Torch, BitBLAS, GGUF, AWQ, W4A, MLX) and their packing layouts.
-- [Serving (OpenAI Server, vLLM, SGLang)](Serving) — serving quantized checkpoints through the built-in OpenAI-compatible server, vLLM, and SGLang.
-- [Evaluation](Evaluation) — perplexity, MMLU-Pro, lm-eval, and accuracy-validation tooling.
-- [Troubleshooting and FAQ](Troubleshooting-and-FAQ) — environment variables, common errors, and compatibility pitfalls.
+- [Loading and Inference](Loading-and-Inference) — detection, placement, generation, and adapter loading.
+- [Inference Backends](Inference-Backends) — AUTO selection and per-backend requirements.
+- [Kernel Backends Reference](Kernel-Backends-Reference) — packed operators, native constraints, and portable paths.
+- [Serving](Serving) — built-in OpenAI-compatible server and external engines.
+- [Evaluation](Evaluation) — dense baselines, held-out metrics, and reproducible comparisons.
+- [Troubleshooting and FAQ](Troubleshooting-and-FAQ) — compatibility, memory, calibration, and runtime controls.
 
 ## Platform support
 
-- [Memory, Offload, and Multi-GPU](Memory-Offload-and-Multi-GPU) — VRAM strategies, DeviceThreadPool, LazyTurtle, disk offload, multi-GPU quantization, and [byte-preserving checkpoint resharding](Memory-Offload-and-Multi-GPU#resharding-existing-checkpoints).
-- [MLX (Apple Silicon)](MLX-Apple-Silicon) — the complete MLX backend and `GPTQModel.quantize_mlx`.
-- [Hugging Face Integration](HuggingFace-Integration) — transformers/optimum compatibility, hub uploads, PEFT, hf_kernels.
-- [Supported Models](Supported-Models) — the complete model registry: every supported `model_type`, its creator, Hugging Face base weights, and definition class.
-- [Multimodal and MoE Models](Multimodal-and-MoE-Models) — vision/audio towers and mixture-of-experts quantization.
+**NVIDIA CUDA and AMD ROCm are distinct support families.** A Triton implementation or Torch `cuda` device name is not proof of every vendor/architecture's support. Check the selected backend's actual declarations and architecture/dtype/shape gates. A support claim is not benchmark or numerical qualification.
+
+- [Memory, Offload, and Multi-GPU](Memory-Offload-and-Multi-GPU) — placement, calibration memory, offload, and resharding.
+- [MLX / Apple Silicon](MLX-Apple-Silicon) — native packed inference and MLX quantization.
+- [Tenstorrent](Tenstorrent) — vendor runtime prerequisites and separate execution routes.
+- [Hugging Face Integration](HuggingFace-Integration) — Transformers, Hub, PEFT, and interoperability.
+- [Supported Models](Supported-Models) — registry and model-definition lookup; not every model × method × backend combination.
+- [Multimodal and MoE Models](Multimodal-and-MoE-Models) — modality inputs, expert coverage, and replay caveats.
 
 ## Internals
 
-- [Quantization Lifecycle](Quantization-Lifecycle) — the `quantize()` pipeline: input capture, layer/subset stages, checkpoints, and resume.
-- [Looper Processors](Looper-Processors) — reference for every `LoopProcessor` implementation.
-- [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree) — `BaseQModel`, `MODEL_MAP`, loader/writer, and adding a new architecture.
-- [Module Plans: API, Tags, and New Models](Module-Plan-Guide) — `model.module_plan()`, TUI/JSON inspection, checkpoint ownership, and required model-plan tests.
-- [DeepSeek V4.1 Flash Inventory](DeepSeek-V4.1-Flash-Module-Inventory) — pinned checkpoint paths, optional branches, and remaining integration requirements.
-- [Developer Guide](Developer-Guide) — repo layout, tests, CI, and how to add a method, backend, or model.
+For contributors and readers debugging the pipeline; you do not need these pages to run your first model.
 
----
+- [Quantization Lifecycle](Quantization-Lifecycle) — capture, solve, replay, packing, and recovery.
+- [Looper Processors](Looper-Processors) — processor ownership, inputs/outputs, and extension boundaries.
+- [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree) — wrappers, explicit declarations, loading and writing.
+- [Module Plans: API, Tags, and New Models](Module-Plan-Guide) — inspect a plan, declare weight ownership, and validate a new model.
+- [DeepSeek V4.1 Flash Inventory](DeepSeek-V4.1-Flash-Module-Inventory) — pinned checkpoint inventory and integration gaps, **not a support announcement**.
+- [Developer Guide](Developer-Guide) — source map, tests, and contributor workflows.
 
 ## Documentation scope
 
-These pages describe [GPT-QModel 7.11.0 at source revision `1acb30fe9`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
+These guides cover [GPT-QModel 7.11.0](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/version.py), scoped to [source revision `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). Older pinned citations and historical measurements retain their stated scope; check the source matching your installed version for exact behavior.
 
-Release highlights are in the [repository README](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/README.md); notes for 7.5.0 and earlier are in the [changelog archive](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/changelog/archive.md).
+For changing releases, see [Releases](https://github.com/ModelCloud/GPTQModel/releases), the [pinned README](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/README.md), and [release notes](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/changelog/recent.md).
 
-The workflow diagrams are SVGs with text alternatives. Each lane follows its arrows from left to right; the caption identifies alternatives, independent concerns, or nested loops. They complement the API references rather than replacing their validation rules.
+Workflow SVGs have text alternatives. Their lanes describe alternatives, independent concerns, or nested loops; they complement rather than replace API validation rules.

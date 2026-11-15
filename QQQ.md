@@ -1,15 +1,16 @@
-# QQQ
+# QQQ ⚡
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
+- [Usage and configuration](#usage-and-configuration)
 - [Workflow at a glance](#workflow-at-a-glance)
 - [Concepts](#concepts)
-- [Usage and configuration](#usage-and-configuration)
+- [⚙️ Advanced configuration](#-advanced-configuration)
 - [Checkpoint restore](#checkpoint-restore)
 - [Rotation and QQQ](#rotation-and-qqq)
 - [Implementation internals](#implementation-internals)
@@ -21,7 +22,22 @@
 </details>
 <!-- navigation:end -->
 
+QQQ combines compact INT4 weights with dynamic INT8 activation operands for W4A8 inference. **For model authors who want to explore weight-and-activation quantization:** start here if your deployment can read QQQ's own packed layout, then compare quality and runtime behavior against weight-only GPTQ/AWQ.
+
+<a id="qqq"></a>
+
 ## Overview
+
+### 🧭 Is QQQ the right experiment?
+
+| Choose this when… | Consider another path when… |
+| --- | --- |
+| You want W4A8 with dynamic per-token INT8 activation scaling and a QQQ-aware runtime | You want floating-point activation operands → ordinary [GPTQ](GPTQ) or [AWQ](AWQ) |
+| You can collect calibration and meet symmetric 4-bit, contiguous group `128`/whole-row, and tile constraints | You need arbitrary bits, activation ordering, or a GPTQ `g_idx` checkpoint → [GPTQ](GPTQ) |
+| You can validate native NVIDIA CUDA execution or accept a compatible portable runtime's trade-offs | You require a specific serving engine or device: verify its QQQ support first; a format name alone is insufficient |
+
+**Your route:** 🧭 [Choose the method](#overview) · 🚀 [Quantize and load](#usage-and-configuration) · 🔬 [Math and scale hierarchy](#concepts) and [backend contracts](#kernelbackend-reference).
+
 
 QQQ is a calibration-based, 4-bit weight quantization method with dynamically quantized 8-bit activations at inference. The project cites **QQQ: Quality Quattuor-Bit Quantization for Large Language Models** ([paper](https://arxiv.org/abs/2406.09904), [reference implementation](https://github.com/HandH1998/QQQ)). GPT-QModel supplies its own quantizer, looper processor, packed checkpoint format, native GPU runtime, portable Torch runtime, and Apple-silicon paths. Native device declarations and actual extension requirements are distinguished in the backend reference below.
 
@@ -39,66 +55,18 @@ QQQ's quality optimization uses activation statistics and a quadratic, Hessian-w
 
 For the surrounding model lifecycle, see [Quantization Lifecycle](Quantization-Lifecycle). For ordinary GPTQ checkpoints, see [GPTQ](GPTQ).
 
-<!-- workflow:start -->
-## Workflow at a glance
-
-![Calibrated W4 weights and dynamic A8 execution. Weight preparation and native inference have different responsibilities.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/qqq.svg)
-
-**Reading the diagram:** Independent preparation and execution concerns; neither uses model rotation. QQQ_TORCH and MLX have separate execution paths.
-
-<details>
-<summary>Text version of the workflow</summary>
-
-- **Weight preparation:** Collect Gram statistics → Damp and factor → Quantize 4-bit weights → Pack QQQ state.
-- **Native QQQ forward:** Use FP16 working input → Quantize rows to INT8 → Run packed W4A8 GEMM → Restore output contract.
-
-</details>
-
-[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/qqq.svg)
-<!-- workflow:end -->
-
-## Concepts
-
-### Quadratic error compensation
-
-For a linear layer, calibration forwards collect input activations. `QQQ.add_batch()` accumulates an input Gram matrix on each input device and counts flattened input tokens. `materialize_hessian()` merges those partials in FP32 and scales their sum by `2 / total_samples`.
-
-Materialization is repeatable: previously finalized statistics and newly captured partials merge by sample count, on the requested target device, without discarding earlier batches or renormalizing twice. Ungrouped `nn.Conv1d` and `nn.Conv2d` capture unfolds the actual convolution inputs, including numeric/`same`/`valid` padding and supported nonzero padding modes; grouped convolutions (`groups != 1`) raise before calibration. This capture support does not imply every packed linear inference backend can execute a convolution.
-
-The quantization pass:
-
-1. Copies the weight to an FP32 working matrix, transposing Transformers `Conv1D` weights and flattening `Conv2d` weights when necessary.
-2. Neutralizes dead input columns in the Hessian/weight pair.
-3. Adds `damp_percent * mean(diag(H))` to the diagonal.
-4. Computes an upper Cholesky factor of the inverse damped Hessian.
-5. Quantizes successive columns and propagates their scaled errors into the remaining columns, processing 128-column blocks by default.
-
-The quadratic objective accounts for which weight errors matter to the layer's observed inputs. Calibration coverage therefore matters; it is not interchangeable with weight-only round-to-nearest quantization. Some compatible CUDA cases use the shared fused GPTQ block-update kernel instead of issuing a small eager operation for each column. That optimization does not change the QQQ checkpoint format.
-
-### Whole-row and grouped weight quantization
-
-`group_size` refers to contiguous input columns within an output channel, not the calibration batch size.
-
-| Setting | Quantization representation | Packed runtime interpretation |
-| --- | --- | --- |
-| `group_size=-1` | One symmetric quantizer per output row; signed 4-bit codes | Signed nibbles are represented in the runtime's INT8 domain with a factor of 16; `s_channel` supplies the output-channel scale and `s_group` is empty |
-| `group_size=128` | Contiguous groups of 128 input columns; grouped codes use the centered unsigned 4-bit representation | `s_group` supplies the group-to-channel scale ratio; grouped values are rounded/clamped into the signed INT8 domain and `s_channel` supplies the channel scale |
-
-The scalar quantization helper distinguishes symmetric whole-row quantization from grouped quantization. `sym=True` remains the supported *runtime contract* in both cases; grouped unsigned storage does not mean `sym=False` checkpoints are supported.
-
-Grouped quantization also computes an additional whole-row 8-bit scale (`scale_extra` in the quantizer result, `s_extra` at packing). It is fitted to the **quantized** weight `Q`, not the original dense weight: error propagation can expand `max(abs(Q))`, and using the original range would saturate exported INT8 codes. This is necessary for the QQQ W4A8 runtime. Do not drop it when implementing a packer or calling `pack()` directly. Internally, `group_size=-1` becomes `K` in the linear module, and the module treats any effective `group_size == K` as whole-row storage (empty `s_group`). In particular, `K=128, group_size=128` takes that storage branch; it is not a distinct one-group grouped layout. The quantizer likewise omits the extra scale when its resolved group size equals `K`.
-
-### Dynamic activation quantization
-
-For each flattened input row/token, the runtime computes an absolute maximum, divides by 127 to obtain an activation scale, rounds scaled activations, clamps to `[-128, 127]`, and converts to `torch.int8`. Matrix multiplication is followed by activation and output-channel rescaling and optional bias/adapter application.
-
-This is runtime activation quantization. There is no static activation-scale calibration artifact to supply separately. Also, it does not turn `FORMAT.QQQ` into a generic GPTQ checkpoint: the QQQ packed representation must still be interpreted correctly.
-
-`QQQLinear.dynamic_quant()` computes the maximum and division by 127 in FP32, so tiny nonzero scales are not narrowed to FP16 before activation quantization. A zero row uses scale `1.0` and produces zero INT8 codes. Eligible contiguous CUDA inputs use an operation-local Triton quantizer; other inputs use the FP32 Torch implementation. The native CUDA backend now accepts **FP16 only** and quantizes that input directly; it no longer advertises BF16 while first narrowing it to FP16. AUTO selects `QQQTorchLinear` for BF16, keeping range/quantization arithmetic in FP32. The MLX runtime retains its separate FP16 activation/output-rounding semantics.
-
-Direct callers of `gptqmodel/nn_modules/qlinear/qqq_triton.py::dynamic_quant()` may pass strided activation views: the helper makes a contiguous copy before row-wise quantization. The higher-level `QQQLinear.dynamic_quant()` dispatch still requires contiguous input for its Triton branch and otherwise uses Torch; the helper fix does not change that selection rule.
+Implementation contracts on this page are checked against public source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1); other releases and the reference implementation may differ.
 
 ## Usage and configuration
+
+### ✅ Before you start
+
+Install GPT-QModel and the example's `datasets` dependency, and obtain access to a supported model. QQQ needs calibration activations and a dense Hessian/factorization workspace; a small saved checkpoint does not imply a small quantization-memory footprint.
+
+For **native NVIDIA CUDA** inference, plan for Linux, compute capability ≥ 8.0, FP16 inputs, and a working QQQ JIT extension/toolchain. **AMD ROCm** uses compatible `QQQ_TORCH` operations rather than the CUDA-PTX native kernel. The portable class also supports FP16/BF16 and does not impose the native SM80 floor, but retains QQQ's shape/format constraints. Apple silicon has a separate [MLX path](#apple-silicon-two-distinct-mlx_qqq-components).
+
+Keep `sym=True`, `desc_act=False`, and `rotation=None`. Verify tile and group compatibility before an expensive run; [the backend table](#kernelbackend-reference) lists those limits. The source of this distinction is [`QQQLinear` versus `QQQTorchLinear`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/qqq.py), not the shared PyTorch `cuda` device spelling.
+
 
 ### Quantize and save a model
 
@@ -129,7 +97,7 @@ model.quantize(calibration, batch_size=1, calibration_concat_size=2048)
 model.save(output_path)
 ```
 
-`mse=2.4` is the documented quality recipe, **not the constructor default**. For whole-row quantization, change `group_size` to `-1`. Both layouts require symmetric weights and disabled activation ordering.
+`mse=2.4` and the 256-record, 2,048-token choices follow the public example; they are **not constructor defaults or an accuracy guarantee**. Match calibration to your deployment and evaluate held-out data. For whole-row quantization, change `group_size` to `-1`. Both layouts require symmetric weights and disabled activation ordering.
 
 ### Load for inference
 
@@ -140,7 +108,7 @@ import torch
 from gptqmodel import GPTQModel
 from gptqmodel.utils.backend import BACKEND
 
-# Linux, supported CUDA GPU and native QQQ extension:
+# Linux, supported NVIDIA CUDA GPU and native QQQ extension:
 model = GPTQModel.load(
     "Llama-3.2-1B-Instruct-QQQ-4bit",
     device="cuda:0",
@@ -164,6 +132,82 @@ model = GPTQModel.load(
 When deriving the preferred backend, the model lifecycle chooses `QQQ_TORCH` for CPU/NPU and `QQQ` otherwise. The processor's packing selector additionally chooses `QQQTorchLinear` unconditionally on Darwin. Backend selection still validates devices, shapes, dtypes, and extension availability. Explicit selection is useful when diagnosing a deployment; a portable backend does not waive QQQ's packed-shape restrictions.
 
 See [Loading and Inference](Loading-and-Inference) for generation, tokenizer, and placement APIs.
+
+<!-- workflow:start -->
+## Workflow at a glance
+
+![Calibrated W4 weights and dynamic A8 execution. Weight preparation and native inference have different responsibilities.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/qqq.svg)
+
+**Reading the diagram:** Independent preparation and execution concerns; neither uses model rotation. QQQ_TORCH and MLX have separate execution paths.
+
+<details>
+<summary>Text version of the workflow</summary>
+
+- **Weight preparation:** Collect Gram statistics → Damp and factor → Quantize 4-bit weights → Pack QQQ state.
+- **Native QQQ forward:** Use FP16 working input → Quantize rows to INT8 → Run packed W4A8 GEMM → Restore output contract.
+
+</details>
+
+[Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/qqq.svg)
+<!-- workflow:end -->
+
+## Concepts
+
+### Quadratic error compensation
+
+The intuition is the same local error-compensation idea used by GPTQ: round a weight column, estimate how that perturbs observed outputs, and adjust columns still to be rounded. QQQ adds its own grouped weight-scale representation for the W4A8 runtime.
+
+With row-token inputs `X ∈ ℝ^(T×K)`, original weights `W ∈ ℝ^(N×K)`, reconstructed weights `Ŵ`, and `H = (2/T) XᵀX`, the layerwise reconstruction target is:
+
+```math
+\min_{\widehat W}\;\|XW^T-X\widehat W^T\|_F^2
+=\frac{T}{2}\operatorname{tr}\!\left((W-\widehat W)H(W-\widehat W)^T\right).
+```
+
+Here `T` is the captured row/token count, `K` the input width, and `N` the output width. The actual solve damps `H` and performs sequential approximations on a constrained quantization grid; it does not find a global full-model optimum. Runtime INT8 operand rounding introduces another error source beyond this weight-reconstruction objective.
+
+
+For a linear layer, calibration forwards collect input activations. `QQQ.add_batch()` accumulates an input Gram matrix on each input device and counts flattened input tokens. `materialize_hessian()` merges those partials in FP32 and scales their sum by `2 / total_samples`.
+
+Materialization is repeatable: previously finalized statistics and newly captured partials merge by sample count, on the requested target device, without discarding earlier batches or renormalizing twice. Ungrouped `nn.Conv1d` and `nn.Conv2d` capture unfolds the actual convolution inputs, including numeric/`same`/`valid` padding and supported nonzero padding modes; grouped convolutions (`groups != 1`) raise before calibration. This capture support does not imply every packed linear inference backend can execute a convolution.
+
+The quantization pass:
+
+1. Copies the weight to an FP32 working matrix, transposing Transformers `Conv1D` weights and flattening `Conv2d` weights when necessary.
+2. Neutralizes dead input columns in the Hessian/weight pair.
+3. Adds `damp_percent * mean(diag(H))` to the diagonal.
+4. Computes an upper Cholesky factor of the inverse damped Hessian.
+5. Quantizes successive columns and propagates their scaled errors into the remaining columns, processing 128-column blocks by default.
+
+The quadratic objective accounts for which weight errors matter to the layer's observed inputs. Calibration coverage therefore matters; it is not interchangeable with weight-only round-to-nearest quantization. Some compatible CUDA cases use the shared fused GPTQ block-update kernel instead of issuing a small eager operation for each column. That optimization does not change the QQQ checkpoint format.
+
+### Whole-row and grouped weight quantization
+
+`group_size` refers to contiguous input columns within an output channel, not the calibration batch size.
+
+| Setting | Quantization representation | Packed runtime interpretation |
+| --- | --- | --- |
+| `group_size=-1` | One symmetric quantizer per output row; signed 4-bit codes | Signed nibbles are represented in the runtime's INT8 domain with a factor of 16; `s_channel` supplies the output-channel scale and `s_group` is empty |
+| `group_size=128` | Contiguous groups of 128 input columns; grouped codes use the centered unsigned 4-bit representation | `s_group` supplies the group-to-channel scale ratio; grouped values are rounded/clamped into the signed INT8 domain and `s_channel` supplies the channel scale |
+
+The scalar quantization helper distinguishes symmetric whole-row quantization from grouped quantization. `sym=True` remains the supported *runtime contract* in both cases; grouped unsigned storage does not mean `sym=False` checkpoints are supported.
+
+Grouped quantization also computes an additional whole-row 8-bit scale (`scale_extra` in the quantizer result, `s_extra` at packing). It is fitted to the **quantized** weight `Q`, not the original dense weight: error propagation can expand `max(abs(Q))`, and using the original range would saturate exported INT8 codes. This is necessary for the QQQ W4A8 runtime. Do not drop it when implementing a packer or calling `pack()` directly. Internally, `group_size=-1` becomes `K` in the linear module, and the module treats any effective `group_size == K` as whole-row storage (empty `s_group`). In particular, `K=128, group_size=128` takes that storage branch; it is not a distinct one-group grouped layout. The quantizer likewise omits the extra scale when its resolved group size equals `K`.
+
+### Dynamic activation quantization
+
+For activation row `a_t`, the idealized row quantizer is `s_t = max_j |a_tj| / 127`, `q_tj = clip(round(a_tj / s_t), -128, 127)`, and `â_tj = s_t q_tj`. A zero row uses `s_t=1`. The scale is recomputed for each current row, so a saved static activation-scale tensor is unnecessary. The formulas describe the operand representation; external layer inputs/outputs can still be FP16/BF16.
+
+
+For each flattened input row/token, the runtime computes an absolute maximum, divides by 127 to obtain an activation scale, rounds scaled activations, clamps to `[-128, 127]`, and converts to `torch.int8`. Matrix multiplication is followed by activation and output-channel rescaling and optional bias/adapter application.
+
+This is runtime activation quantization. There is no static activation-scale calibration artifact to supply separately. Also, it does not turn `FORMAT.QQQ` into a generic GPTQ checkpoint: the QQQ packed representation must still be interpreted correctly.
+
+`QQQLinear.dynamic_quant()` computes the maximum and division by 127 in FP32, so tiny nonzero scales are not narrowed to FP16 before activation quantization. A zero row uses scale `1.0` and produces zero INT8 codes. Eligible contiguous CUDA inputs use an operation-local Triton quantizer; other inputs use the FP32 Torch implementation. The native CUDA backend now accepts **FP16 only** and quantizes that input directly; it no longer advertises BF16 while first narrowing it to FP16. AUTO selects `QQQTorchLinear` for BF16, keeping range/quantization arithmetic in FP32. The MLX runtime retains its separate FP16 activation/output-rounding semantics.
+
+Direct callers of `gptqmodel/nn_modules/qlinear/qqq_triton.py::dynamic_quant()` may pass strided activation views: the helper makes a contiguous copy before row-wise quantization. The higher-level `QQQLinear.dynamic_quant()` dispatch still requires contiguous input for its Triton branch and otherwise uses Torch; the helper fix does not change that selection rule.
+
+## ⚙️ Advanced configuration
 
 ### `QQQConfig` reference
 
@@ -219,7 +263,7 @@ The remaining shared placement, offload, adapter, telemetry, and Hessian configu
 
 QQQ packed modules can be reconstructed inside a `torch.device("meta")` context during checkpoint restore. Their fixed packing/unpacking permutations are inverted as Python lists and materialized explicitly on CPU, even while checkpoint weight buffers remain meta. This avoids attempting `tolist()` or copying data from a meta permutation tensor; the runtime moves real permutation metadata to the packed weight's device when needed. The metadata is not a dense weight cache, and this fix does not widen the supported checkpoint/resume model or processor set.
 
-If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
+If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
 
 ## Rotation and QQQ
 
@@ -244,12 +288,16 @@ The principal source signatures are:
 ```python
 # gptqmodel/quantization/qqq.py — QQQ methods
 def __init__(self, module: nn.Module, qcfg: Optional[QuantizeConfig] = None):
+    ...
 def add_batch(self, inp, out):
+    ...
 def materialize_hessian(self, target_device: Optional[torch.device] = None) -> torch.Tensor:
+    ...
 def quantize(
         self,
         blocksize=128,
 ):
+    ...
 ```
 
 These are method signatures, not a standalone script. `Quantizer` in the same file implements parameter search, MSE search, and pseudo-quantization; `QQQ` owns calibration statistics and the sequential error-compensation pass.
@@ -298,6 +346,7 @@ For a layer with input width `K` and output width `N`:
 
 ```python
 def pack(self, linear: torch.nn.Module, scales: torch.Tensor, s_extra=None):
+    ...
 ```
 
 Grouped packing requires `s_extra`; whole-row packing does not. Both runtimes consume the same saved buffers. QQQ configuration serialization retains `bits` and also writes `wbits`, which the vLLM QQQ config loader expects. That compatibility field is not a promise that every serving engine or model architecture supports every QQQ checkpoint. See [Packing Formats and Compatibility](Packing-Formats-and-Compatibility) and [Serving](Serving).
@@ -309,7 +358,7 @@ Grouped packing requires `s_extra`; whole-row packing does not. Both runtimes co
 | Method/format | QQQ / QQQ | QQQ / QQQ |
 | Bits/group sizes | `4`; `-1`, `128` | Same |
 | Symmetry/ordering | `sym=True`, `desc_act=False` | Same |
-| Declared devices | CUDA | All Torch device types, subject to available operations |
+| Declared devices | NVIDIA CUDA | CPU, NVIDIA CUDA, AMD ROCm, Intel XPU, NPU, Apple MPS; subject to available operations |
 | Declared platforms | Linux | All |
 | Activations/output | FP16 only; BF16 is rejected instead of narrowed before quantization | FP16 or BF16; FP32 activation-scale arithmetic and final output follows input dtype |
 | Native dependency | QQQ `torch.ops` extension | Portable operations; optional packed CPU extension |
@@ -320,7 +369,7 @@ Grouped packing requires `s_extra`; whole-row packing does not. Both runtimes co
 
 Both classes declare input/output widths divisible by 64 and use the inherited QQQ pairwise tile validation: at least one of `(64, 256)`, `(128, 128)`, `(128, 64)`, `(64, 128)` must divide `(K, N)`. A width pair that is merely divisible by 64 may therefore still be rejected. Grouped packing must also fit contiguous 128-column groups.
 
-For NVIDIA devices, `QQQLinear.validate_device()` requires compute capability **at least 8.0**. `QQQTorchLinear` inherits that method too; portable CUDA selection does not bypass the capability check. ROCm is rejected up front: the Marlin-derived W4A8 extension is CUDA inline PTX (`cp.async`, `mma.sync`, `ldmatrix`) that hipify cannot translate, so `validate_once()`/`validate_device()` raise `NotImplementedError` naming `QQQ_TORCH` rather than spending an ~18 s JIT compile that fails anyway, and AUTO selects `QQQTorchLinear`. `QQQ_TORCH` avoids the QQQ GPU extension, subject to its own operation and shape checks.
+**Native NVIDIA CUDA:** `QQQLinear.validate_device()` requires compute capability **at least 8.0**. Native ROCm is rejected before probing the Marlin-derived CUDA-PTX extension. **Portable Torch:** `QQQTorchLinear` sets `MARLIN_DEVICE_RESTRICTIONS=False` and overrides `validate_once()`; it does not inherit the native SM80 floor or native ROCm rejection. It declares AMD ROCm explicitly and avoids the QQQ GPU extension, subject to Torch operation, dtype, and QQQ tile checks. AUTO can select this portable class when the native candidate fails validation. These declarations are not benchmark or actual-device qualification. See [the pinned source](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/qqq.py).
 
 The Torch forward path tries these routes in order:
 
@@ -338,9 +387,13 @@ The native `qqq_gemm` dispatch enters the CUDA context of its activation tensor 
 
 ```python
 def clear_qqq_extension_cache() -> None:
+    ...
 def qqq_runtime_available() -> bool:
+    ...
 def qqq_runtime_error() -> str:
+    ...
 def prewarm_qqq_extension() -> bool:
+    ...
 def qqq_gemm(
     A,
     B,
@@ -355,6 +408,7 @@ def qqq_gemm(
     sms=-1,
     max_par=16,
 ):
+    ...
 ```
 
 | Control | Meaning |
@@ -383,9 +437,11 @@ The public helper signatures are:
 
 ```python
 def qqq_quantize_weight_mlx(weight, inverse_hessian, *, group_size=128):
+    ...
 def qqq_quantize_weight_mlx_with_loss(
     weight, inverse_hessian, *, group_size=128
 ):
+    ...
 ```
 
 They accept nonempty rank-2 MLX weights in FP16/BF16/FP32 and an FP32 inverse-Hessian factor matching the input width. They return pseudo-quantized weights, scales, zeros, extra scales, and optionally aggregate loss. Inputs are already ordered; neither activation ordering nor MSE search is performed inside the helper. The result is **not** a packed QQQ inference module.
@@ -419,7 +475,7 @@ The in-memory module created by `quantize()` now uses the same dtype gate as rel
 
 ## Source files
 
-The behavior above follows the implementation at [1acb30fe9](https://github.com/ModelCloud/GPTQModel/commit/1acb30fe920ce097a0a04686f1ba2dee84416287). Relevant paths in the repository:
+The behavior above follows the implementation at [13ee428f2](https://github.com/ModelCloud/GPTQModel/commit/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). Relevant paths in the repository:
 
 | Path | Responsibility |
 | --- | --- |
@@ -443,6 +499,8 @@ The behavior above follows the implementation at [1acb30fe9](https://github.com/
 | `README.md`, `pyproject.toml`, `requirements.txt` | QQQ example, paper citation, installation baseline |
 
 ## See also
+
+**Next:** [evaluate the saved checkpoint](Evaluation), confirm your [deployment backend](Inference-Backends), or compare [methods and dtypes](Choosing-a-Method-and-Dtype).
 
 - [What Is Quantization](What-Is-Quantization)
 - [GPTQ](GPTQ)

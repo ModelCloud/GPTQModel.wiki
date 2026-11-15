@@ -1,16 +1,17 @@
-# EXL3 (ExLlamaV3)
+# 🧩 EXL3 (ExLlamaV3)
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
-- [Concepts](#concepts)
 - [Usage and configuration](#usage-and-configuration)
+- [Concepts](#concepts)
 - [Backend and platform requirements](#backend-and-platform-requirements)
+- [🧰 Advanced configuration](#-advanced-configuration)
 - [Implementation internals](#implementation-internals)
 - [MI350X quantization lifecycle measurements](#mi350x-quantization-lifecycle-measurements)
 - [Pitfalls and edge cases](#pitfalls-and-edge-cases)
@@ -20,22 +21,38 @@
 </details>
 <!-- navigation:end -->
 
+<a id="exl3-exllamav3"></a>
+
+Compress weights into trellises instead of ordinary scalar integers. **For:** readers exploring low-bit model storage who can calibrate on NVIDIA CUDA or AMD ROCm, then deploy through an EXL3-aware runtime.
+
 ## Overview
 
-EXL3 is GPT-QModel's integration of the ExLlamaV3 trellis-quantized weight format. It is a separate quantization method and checkpoint format, not a GPTQ packing option:
+EXL3 combines a quantization algorithm with a trellis checkpoint layout. A trellis stores a compact sequence of states whose decoded values approximate the weights; nearby decisions share state instead of each weight carrying an independent integer. This is useful when you want to explore aggressive weight compression and can use the matching loader and runtime.
 
-| Identifier | Value | Meaning |
-| --- | --- | --- |
-| `METHOD.EXL3` | `"exl3"` | Select the EXL3 quantization algorithm |
-| `FORMAT.EXL3` | `"exl3"` | Serialize EXL3 trellises and their accompanying tensors |
-| `EXL3Config` | Configuration class | EXL3-specific settings, plus inherited model/looper controls |
-| `BACKEND.EXL3_EXLLAMA_V3` | `"exl3_exllama_v3"` | NVIDIA CUDA inference runtime; quantization also uses the vendored HIP extension |
-| `BACKEND.EXL3_TORCH` | `"exl3_torch"` | Torch reconstruction and multiplication runtime |
-| `BACKEND.MLX` | `"mlx"` | Explicit Apple Silicon/Metal inference route |
+It is **not** a GPTQ checkpoint with a different backend. `EXL3Config`, `FORMAT.EXL3`, and the EXL3 runtime must agree. The implementation notes below are checked against [`13ee428f`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/); support declarations are not benchmark or accuracy qualification.
 
-Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPT-QModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
+### 🗺️ Pick your reading depth
 
-This page describes the implementation in [source revision 39b62765e03b30901a60efad38f2ccfd994e605f](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f). In particular, distinguish available low-level MLX components from the public quantization entry point, which currently requires CUDA/HIP.
+| Your goal | Start here |
+| --- | --- |
+| Choose and understand | The decision table below; compare [methods and dtypes](Choosing-a-Method-and-Dtype) |
+| Use it | [Quantize, save, and reload](#usage-and-configuration) |
+| Go deeper | [Concepts](#concepts) · [Runtime requirements](#backend-and-platform-requirements) · [Troubleshooting](#pitfalls-and-edge-cases) |
+
+### 🧭 Is EXL3 the right path?
+
+| Choose this when… | Consider another path when… |
+| --- | --- |
+| You want trellis-based low-bit storage and will evaluate the resulting model | You need a familiar scalar checkpoint for a deployment engine: compare [GPTQ](GPTQ) and [AWQ](AWQ) |
+| You can collect calibration activations and run a CUDA/HIP trellis solver | You need direct weight-only packing without calibration: see [GGUF](GGUF) |
+| Your deployment accepts native EXL3, Torch reconstruction, or the explicit Apple Silicon MLX route | You are choosing a runtime solely by its name; check its hardware, dtype, and shape contract first |
+
+### ✅ Before you start
+
+- Install GPT-QModel and the GPU-enabled PyTorch/toolchain for **NVIDIA CUDA or AMD ROCm**. Public EXL3 quantization needs the vendored CUDA/HIP extension; a CPU or Apple Silicon inference route does not enable CPU/MLX quantization.
+- Use a supported dense source model and representative calibration data. Input widths must be positive multiples of 128; generic quantization pads output widths to the next multiple of 128 and crops them at inference.
+- Budget for calibration Hessians and tile workspaces, not just the final checkpoint. Check [platform requirements](#backend-and-platform-requirements) before a large run.
+- Choose an integer trellis depth, typically the `bits=3` API shown below. This is a starting configuration, **not** a quality or speed recommendation for every model.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -55,7 +72,94 @@ This page describes the implementation in [source revision 39b62765e03b30901a60e
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/exl3.svg)
 <!-- workflow:end -->
 
+## Usage and configuration
+
+### Quantize and save
+
+```python
+from gptqmodel import GPTQModel
+from gptqmodel.quantization import EXL3Config
+
+qcfg = EXL3Config(
+    bits=3.0,
+    codebook="mcg",
+    out_scales="auto",
+    device="cuda:0",  # NVIDIA CUDA example; see the AMD ROCm note below.
+)
+model = GPTQModel.load("/path/to/dense-model", quantize_config=qcfg)
+
+# API demo only: replace these strings with a representative calibration corpus.
+calibration = [
+    "This example document contains several complete sentences about the kinds "
+    "of questions and explanations that the model will encounter during deployment.",
+    "Use many real documents from the intended domain for an actual run, keeping "
+    "the calibration corpus separate from the data used to evaluate quality.",
+]
+model.quantize(calibration, batch_size=1)
+model.save("/path/to/exl3-model")
+```
+
+The short dataset above illustrates the call shape, not a calibration-quality recommendation. Dataset preparation removes samples with at most `calibration_data_min_length` tokens (default `10`); use sufficiently long, representative inputs. EXL3 requires calibration; the processor rejects a missing dataset and also rejects a module for which no activation samples were collected. See [Quantization Lifecycle](Quantization-Lifecycle) for dataset preparation and sequencing.
+
+For **AMD ROCm**, the public EXL3 guard in this source revision expects the PyTorch HIP execution spelling `device="cuda:0"`; this is an EXL3 entry-point limitation, not a declaration that NVIDIA CUDA and AMD ROCm are interchangeable. Use a ROCm PyTorch build and a working HIP EXL3 quantization extension. Native NVIDIA EXL3 inference is separate: reload on AMD with `BACKEND.EXL3_TORCH`. See the [public guard](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/base.py) and [backend resolver](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/loader.py).
+
+### Load an existing checkpoint
+
+```python
+from gptqmodel import GPTQModel, BACKEND
+
+# AUTO selects the extension for a CUDA target when CUDA is available; on
+# ROCm AUTO resolves to EXL3_TORCH (the native GEMM table is nullptr for HIP).
+# This does not test whether the EXL3 extension can build or load.
+model = GPTQModel.load("/path/to/exl3-model", device="cuda:0")
+
+# Explicit Torch fallback on CPU.
+cpu_model = GPTQModel.load(
+    "/path/to/exl3-model", device="cpu", backend=BACKEND.EXL3_TORCH,
+)
+
+# Explicit MLX route on a supported Apple Silicon installation.
+mlx_model = GPTQModel.load(
+    "/path/to/exl3-model", device="mps", backend=BACKEND.MLX,
+)
+```
+
+These are alternative loading examples, not instructions to keep three model copies resident. Standard generation usage is covered in [Loading and Inference](Loading-and-Inference).
+
+### 🔎 Check the result before scaling up
+
+Reload the saved directory with the backend and activation dtype you intend to deploy. Generate a short sanity check using [Loading and Inference](Loading-and-Inference), then compare held-out quality with the dense model in [Evaluation](Evaluation). A small reconstruction proxy is not a language-model accuracy result.
+
+Keep the complete checkpoint directory: packed tensors **and** `tensor_storage` metadata are required. Changing the backend does not convert EXL3 to GPTQ or VPTQ.
+
 ## Concepts
+
+### 🧠 What the solver tries to preserve
+
+Let `X` be a real `T × n` matrix of calibration activation rows and `W` a real `m × n` linear weight matrix. With `H = XᵀX / T`, a useful layer-reconstruction objective is
+
+```math
+\mathcal{L}(\widehat W)=\frac1T\|X(W-\widehat W)^T\|_F^2
+=\operatorname{tr}\!\left((W-\widehat W)H(W-\widehat W)^T\right).
+```
+
+Here `Ŵ` is the weight reconstructed from the packed trellis, `m` is the output width, and `n` is the input width. Errors along frequently used activation directions matter more than equally sized errors along unused directions.
+
+EXL3 approximates this goal in a signed-Hadamard-transformed, regularized space. It searches legal trellis paths with tile/Viterbi kernels and uses block-LDL error compensation when the Hessian is usable; this is **not** an exact global minimizer of the equation above. Its reported proxy is measured in the regularized search space, not automatically in original source-weight or model-output space. See the [quantizer and diagnostics](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/exllamav3/modules/quant/exl3_lib/quantize.py).
+
+### Method, format, and runtime identifiers
+
+| Identifier | Value | Meaning |
+| --- | --- | --- |
+| `METHOD.EXL3` | `"exl3"` | Select the EXL3 quantization algorithm |
+| `FORMAT.EXL3` | `"exl3"` | Serialize EXL3 trellises and their accompanying tensors |
+| `EXL3Config` | Configuration class | EXL3-specific settings, plus inherited model/looper controls |
+| `BACKEND.EXL3_EXLLAMA_V3` | `"exl3_exllama_v3"` | NVIDIA CUDA inference runtime; quantization also uses the vendored HIP extension |
+| `BACKEND.EXL3_TORCH` | `"exl3_torch"` | Torch reconstruction and multiplication runtime |
+| `BACKEND.MLX` | `"mlx"` | Explicit Apple Silicon/Metal inference route |
+
+Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from [TurboDerp / ExLlamaV3](https://github.com/turboderp-org/exllamav3). The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPT-QModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
+
 
 ### Trellises, transforms, and codebooks
 
@@ -72,7 +176,7 @@ EXL3 does not store an integer code for every weight together with GPTQ-style gr
 
 The codebook names accepted by `EXL3Config` are `"mcg"`, `"mul1"`, and `"3inst"`; the default is `"mcg"`. These are decoder families, not user-provided learned centroid tables. The `mcg` and `mul1` choices are conveyed by marker tensors. The no-marker case uses the `3inst` decoder. The Torch implementation has matching decoder arithmetic for all three.
 
-The block-128 Hadamard layout requires compatible input and output dimensions. In particular, the Torch transform helpers and the native MLX pipeline require both feature dimensions to be divisible by 128. Module-shape discovery alone does not establish that a convolution or a small projection is quantizable with this layout; do not assume automatic padding.
+The block-128 Hadamard layout needs 128-aligned **stored** dimensions. Generic EXL3 quantization requires positive `in_features % 128 == 0`, zero-pads positive output widths to a multiple of 128, and crops runtime outputs back to the logical width. Low-level transform/MLX helpers still require aligned arrays supplied by their caller. Do not infer support for arbitrary convolutions or input padding from module-shape discovery; see the [geometry contract](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/exl3-runtime-weights.md).
 
 ### Integer trellis widths and mixed model-wide bitrate
 
@@ -80,6 +184,7 @@ Each module stores one integer trellis depth `K`. Configuration validation rejec
 
 ```python
 def _normalize_exl3_bits(bits: Union[int, float, str], *, field: str = "bits") -> float:
+    ...
 ```
 
 | Input | Normalization or error |
@@ -99,36 +204,48 @@ For a mixed model-wide bitrate, set a supported integer default and explicit mod
 
 For budget-driven selection, the separate [format-aware RCO runner](GSQ#format-aware-allocation-for-awq-exl3-and-gguf) measures reconstruction error for K2/K3/K4, allocates one integer depth per definition-declared projection, then runs ordinary EXL3 quantization with the resulting `dynamic` map. Its shape-aware budget includes trellis storage, FP16 input/output scale vectors, and applicable codebook markers, but excludes biases and unquantized model state. This is reconstruction allocation, not staged GSQ or differentiable teacher-KL search, and does not bypass EXL3's native quantization/device requirements.
 
-## Usage and configuration
+## Backend and platform requirements
 
-### Quantize and save
+| Operation/runtime | Requirements | Important behavior |
+| --- | --- | --- |
+| Public `model.quantize()` for EXL3 | CUDA/HIP available; quantization device type `cuda`; backend `AUTO` or `EXL3_EXLLAMA_V3` | Public validation currently rejects CPU/MPS EXL3 quantization |
+| `EXL3Processor` low-level MLX branch | Darwin arm64, importable `mlx.core`, target CPU or MPS | Implemented internally, but the public EXL3 quantization guard above runs first |
+| `ExllamaV3Linear` | NVIDIA CUDA, materialized packed tensors and EXL3 extension | Explicit native inference rejects ROCm/CPU; lazily constructs the vendored inner runtime |
+| `ExllamaV3TorchLinear` | Torch operations supported by the selected device | Reconstructs for the current operation without retaining a dense weight cache |
+| Native MLX inference | Apple Silicon/Metal, MLX and MLX-LM integration | Uses packed trellises and Metal kernels; explicit `BACKEND.MLX` |
 
-```python
-from gptqmodel import GPTQModel
-from gptqmodel.quantization import EXL3Config
+The loader accepts only `AUTO`, `EXL3_EXLLAMA_V3`, `EXL3_TORCH`, or `MLX` for `FORMAT.EXL3` after backend alias normalization. `AUTO` chooses the extension only when CUDA is available and the selected target family is NVIDIA CUDA; on ROCm — CDNA and RDNA4 alike — AUTO resolves to `EXL3_TORCH`. Explicit `EXL3_EXLLAMA_V3` inference on ROCm is rejected with guidance to use Torch; HIP quantization support does not imply native HIP inference support. Other non-CUDA targets also default to Torch. This selection does not probe extension availability: a subsequent extension build/import failure does not automatically retry with Torch. Select `BACKEND.EXL3_TORCH` explicitly to avoid the extension. The general Apple Silicon auto-selector deliberately does not auto-select MLX for EXL3 in this revision.
 
-qcfg = EXL3Config(
-    bits=3.0,
-    codebook="mcg",
-    out_scales="auto",
-    device="cuda:0",
-)
-model = GPTQModel.load("/path/to/dense-model", quantize_config=qcfg)
+### Quantization shared-memory limits
 
-# Supply representative text or the dataset form supported by prepare_dataset.
-calibration = [
-    "This example document contains several complete sentences about the kinds "
-    "of questions and explanations that the model will encounter during deployment.",
-    "Use many real documents from the intended domain for an actual run, keeping "
-    "the calibration corpus separate from the data used to evaluate quality.",
-]
-model.quantize(calibration, batch_size=1)
-model.save("/path/to/exl3-model")
-```
+The tile encoder queries the current GPU's per-block opt-in shared-memory limit before launching. For `K=2` on devices with at least 65,536 but fewer than 66,240 bytes, it automatically selects a compact layout using exactly **64 KiB**. This enables 2-bit quantization on RDNA4 GPUs with 64 KiB per block without a new configuration flag; `mcg`, `mul1`, and `3inst` use the same selection. GPUs with more shared memory keep the standard layout.
 
-The short dataset above illustrates the call shape, not a calibration-quality recommendation. Dataset preparation removes samples with at most `calibration_data_min_length` tokens (default `10`); use sufficiently long, representative inputs. EXL3 requires calibration; the processor rejects a missing dataset and also rejects a module for which no activation samples were collected. See [Quantization Lifecycle](Quantization-Lifecycle) for dataset preparation and sequencing.
+Unsupported layouts fail before launch with the required/available byte counts and a suggestion to use `bits >= 3`. Configuration acceptance of `bits` in `[1, 8]` does not guarantee that every bitrate fits a GPU. This change concerns **quantization**, not the native HIP inference GEMM: ROCm AUTO still uses `EXL3_TORCH`.
 
-On ROCm, PyTorch uses the `cuda` device type for HIP tensors too. A ROCm device is consequently specified as `"cuda:0"` in this example. Both the PyTorch runtime and the EXL3 extension must support the installed accelerator stack.
+### Quantization tile workspace
+
+`GPTQMODEL_EXL3_TILE_BATCH` bounds tile slots per quantization launch. It defaults to `256`, clamps parsed integers to `1..256`, and falls back to `256` for an invalid integer string. Set it before quantization, for example `GPTQMODEL_EXL3_TILE_BATCH=32`, to reduce per-stream scratch at the cost of more launches. Every tile is still processed; this does not change the trellis depth or the tile computation.
+
+Scratch is keyed by device, `K`, CUDA/HIP stream, and tile-batch value. The largest buffer is `batch × 256 × (65536 >> K)` int16 entries: at `K=2`, batch 256 uses **2 GiB per stream** for that buffer alone. Multiple quantization worker streams multiply this cost. Lower tile batches reduce scratch, not packed model storage or all other quantization workspaces.
+
+### Extension build and diagnostics
+
+`gptqmodel/exllamav3/ext.py` exposes `exllamav3_runtime_available()`, `exllamav3_runtime_error()`, and `prewarm_exllamav3_extension()`. The extension is named `gptqmodel_exllamav3_ops`; it is built from the vendored sources under `gptqmodel_ext/exllamav3/` using Torch's extension machinery. A compatible GPU-enabled PyTorch installation, compiler/toolkit, and supported architecture are needed. Merely having the Python files is not enough.
+
+| Environment variable | Purpose |
+| --- | --- |
+| `GPTQMODEL_EXT_VERBOSE` | Extension build verbosity |
+| `GPTQMODEL_EXT_DEBUG` | Debug build controls |
+| `GPTQMODEL_EXLLAMAV3_BUILD_ROOT` | Override extension build/cache root |
+| `GPTQMODEL_EXLLAMAV3_FORCE_REBUILD` | Force rebuilding instead of reusing the build |
+| `GPTQMODEL_EXL3_TILE_BATCH` | Quantization tile slots per launch; default 256, clamped to 1..256 |
+| `TORCH_CUDA_ARCH_LIST` | CUDA architecture selection; the extension can derive this when unset |
+
+The extension checks for required operations including `had_paley`, `had_paley2`, `quantize_tiles`, `pack_trellis`, `unpack_trellis`, `pack_signs`, `reconstruct`, `had_r_128`, `hgemm`, and `bc_linear_exl3_run`. Build/import failures should be diagnosed through the runtime error helper rather than assuming a model-format error. See [Installation and Quickstart](Installation-and-Quickstart) and [Troubleshooting and FAQ](Troubleshooting-and-FAQ).
+
+Normal EXL3 quantization does not require `pydantic`. The memory-inspection helper imports it optionally inside `list_gpu_tensors()` rather than during utility-module import; the `openai` serving extra remains separate.
+
+## 🧰 Advanced configuration
 
 ### EXL3Config reference
 
@@ -186,70 +303,6 @@ The patterns must match the model's actual module names. `head_bits` only affect
 
 `clone_exllamav3_config_for_module(qcfg, module_full_name)` resolves dynamic selection, returns `None` for a disabled module, deep-copies the base config, applies overrides for `bits`, `head_bits`, `out_scales`, `codebook`, and `calibration`, then reruns `__post_init__()`. This avoids leaking one module's override into another. The dynamic normalizer validates `bits` and `head_bits`; a dynamic `group_size` must be `-1` or `None`. It is not an escape hatch for GPTQ-style grouped EXL3.
 
-### Load an existing checkpoint
-
-```python
-from gptqmodel import GPTQModel, BACKEND
-
-# AUTO selects the extension for a CUDA target when CUDA is available; on
-# ROCm AUTO resolves to EXL3_TORCH (the native GEMM table is nullptr for HIP).
-# This does not test whether the EXL3 extension can build or load.
-model = GPTQModel.load("/path/to/exl3-model", device="cuda:0")
-
-# Explicit Torch fallback on CPU.
-cpu_model = GPTQModel.load(
-    "/path/to/exl3-model", device="cpu", backend=BACKEND.EXL3_TORCH,
-)
-
-# Explicit MLX route on a supported Apple Silicon installation.
-mlx_model = GPTQModel.load(
-    "/path/to/exl3-model", device="mps", backend=BACKEND.MLX,
-)
-```
-
-These are alternative loading examples, not instructions to keep three model copies resident. Standard generation usage is covered in [Loading and Inference](Loading-and-Inference).
-
-## Backend and platform requirements
-
-| Operation/runtime | Requirements | Important behavior |
-| --- | --- | --- |
-| Public `model.quantize()` for EXL3 | CUDA/HIP available; quantization device type `cuda`; backend `AUTO` or `EXL3_EXLLAMA_V3` | Public validation currently rejects CPU/MPS EXL3 quantization |
-| `EXL3Processor` low-level MLX branch | Darwin arm64, importable `mlx.core`, target CPU or MPS | Implemented internally, but the public EXL3 quantization guard above runs first |
-| `ExllamaV3Linear` | NVIDIA CUDA, materialized packed tensors and EXL3 extension | Explicit native inference rejects ROCm/CPU; lazily constructs the vendored inner runtime |
-| `ExllamaV3TorchLinear` | Torch operations supported by the selected device | Reconstructs for the current operation without retaining a dense weight cache |
-| Native MLX inference | Apple Silicon/Metal, MLX and MLX-LM integration | Uses packed trellises and Metal kernels; explicit `BACKEND.MLX` |
-
-The loader accepts only `AUTO`, `EXL3_EXLLAMA_V3`, `EXL3_TORCH`, or `MLX` for `FORMAT.EXL3` after backend alias normalization. `AUTO` chooses the extension only when CUDA is available and the selected target family is NVIDIA CUDA; on ROCm — CDNA and RDNA4 alike — AUTO resolves to `EXL3_TORCH`. Explicit `EXL3_EXLLAMA_V3` inference on ROCm is rejected with guidance to use Torch; HIP quantization support does not imply native HIP inference support. Other non-CUDA targets also default to Torch. This selection does not probe extension availability: a subsequent extension build/import failure does not automatically retry with Torch. Select `BACKEND.EXL3_TORCH` explicitly to avoid the extension. The general Apple Silicon auto-selector deliberately does not auto-select MLX for EXL3 in this revision.
-
-### Quantization shared-memory limits
-
-The tile encoder queries the current GPU's per-block opt-in shared-memory limit before launching. For `K=2` on devices with at least 65,536 but fewer than 66,240 bytes, it automatically selects a compact layout using exactly **64 KiB**. This enables 2-bit quantization on RDNA4 GPUs with 64 KiB per block without a new configuration flag; `mcg`, `mul1`, and `3inst` use the same selection. GPUs with more shared memory keep the standard layout.
-
-Unsupported layouts fail before launch with the required/available byte counts and a suggestion to use `bits >= 3`. Configuration acceptance of `bits` in `[1, 8]` does not guarantee that every bitrate fits a GPU. This change concerns **quantization**, not the native HIP inference GEMM: ROCm AUTO still uses `EXL3_TORCH`.
-
-### Quantization tile workspace
-
-`GPTQMODEL_EXL3_TILE_BATCH` bounds tile slots per quantization launch. It defaults to `256`, clamps parsed integers to `1..256`, and falls back to `256` for an invalid integer string. Set it before quantization, for example `GPTQMODEL_EXL3_TILE_BATCH=32`, to reduce per-stream scratch at the cost of more launches. Every tile is still processed; this does not change the trellis depth or the tile computation.
-
-Scratch is keyed by device, `K`, CUDA/HIP stream, and tile-batch value. The largest buffer is `batch × 256 × (65536 >> K)` int16 entries: at `K=2`, batch 256 uses **2 GiB per stream** for that buffer alone. Multiple quantization worker streams multiply this cost. Lower tile batches reduce scratch, not packed model storage or all other quantization workspaces.
-
-### Extension build and diagnostics
-
-`gptqmodel/exllamav3/ext.py` exposes `exllamav3_runtime_available()`, `exllamav3_runtime_error()`, and `prewarm_exllamav3_extension()`. The extension is named `gptqmodel_exllamav3_ops`; it is built from the vendored sources under `gptqmodel_ext/exllamav3/` using Torch's extension machinery. A compatible GPU-enabled PyTorch installation, compiler/toolkit, and supported architecture are needed. Merely having the Python files is not enough.
-
-| Environment variable | Purpose |
-| --- | --- |
-| `GPTQMODEL_EXT_VERBOSE` | Extension build verbosity |
-| `GPTQMODEL_EXT_DEBUG` | Debug build controls |
-| `GPTQMODEL_EXLLAMAV3_BUILD_ROOT` | Override extension build/cache root |
-| `GPTQMODEL_EXLLAMAV3_FORCE_REBUILD` | Force rebuilding instead of reusing the build |
-| `GPTQMODEL_EXL3_TILE_BATCH` | Quantization tile slots per launch; default 256, clamped to 1..256 |
-| `TORCH_CUDA_ARCH_LIST` | CUDA architecture selection; the extension can derive this when unset |
-
-The extension checks for required operations including `had_paley`, `had_paley2`, `quantize_tiles`, `pack_trellis`, `unpack_trellis`, `pack_signs`, `reconstruct`, `had_r_128`, `hgemm`, and `bc_linear_exl3_run`. Build/import failures should be diagnosed through the runtime error helper rather than assuming a model-format error. See [Installation and Quickstart](Installation-and-Quickstart) and [Troubleshooting and FAQ](Troubleshooting-and-FAQ).
-
-Normal EXL3 quantization does not require `pydantic`. The memory-inspection helper imports it optionally inside `list_gpu_tensors()` rather than during utility-module import; the `openai` serving extra remains separate.
-
 ## Implementation internals
 
 ### EXL3Processor lifecycle
@@ -267,6 +320,7 @@ def __init__(
     forward: Optional[ForwardConfig] = None,
     lm_head_name: str = "lm_head",
 ):
+    ...
 ```
 
 `EXL3Processor` subclasses `LoopProcessor`, reports the name `"exl3"`, and requests forward capture, `ForwardConfig.replay_after_process=True`, and `ForwardConfig.subset_early_stop=True`.
@@ -347,6 +401,7 @@ def quantize_exl3(
     swap_to_device: torch.device | None = None,
     save_reg: str = None
 ):
+    ...
 ```
 
 It returns reconstructed quantized weights when requested, a proxy error, and packed output tensors. The main stages are:
@@ -396,6 +451,9 @@ FP32 reconstruction does not mean that codebook rounding can be skipped. The Tor
 
 The lower-level native quantization signature is:
 
+<details>
+<summary>Developer API signatures (not a runnable example)</summary>
+
 ```python
 def exl3_quantize_weight_mlx(
     weight,
@@ -410,7 +468,10 @@ def exl3_quantize_weight_mlx(
     sigma_reg: float = 0.025,
     workspace_bytes: int = 256 << 20,
 ):
+    ...
 ```
+
+</details>
 
 Note that this low-level function's `codebook="3inst"` default differs from `EXL3Config.codebook="mcg"`; the processor passes its configured choice explicitly.
 

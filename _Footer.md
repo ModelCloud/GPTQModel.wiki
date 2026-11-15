@@ -1,3 +1,3 @@
 [Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Troubleshooting](Troubleshooting-and-FAQ) · [Repository](https://github.com/ModelCloud/GPTQModel) · [PyPI](https://pypi.org/project/gptqmodel/)
 
-Source baseline: [GPT-QModel 7.9.0 / `40948a6`](https://github.com/ModelCloud/GPTQModel/tree/40948a6eb4992d29e93a7f775eacceb4b7d587a9). Maintained by [ModelCloud.ai](https://modelcloud.ai).
+Version scope: [public source `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1) ([package version 7.11.0](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/version.py)); older pinned evidence is identified on individual pages. [Choose a method](Choosing-a-Method-and-Dtype) · [Dtypes and formats](Dtypes-and-Formats). Maintained by [ModelCloud.ai](https://modelcloud.ai).

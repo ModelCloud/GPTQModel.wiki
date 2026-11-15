@@ -1,33 +1,46 @@
-# BitsAndBytes
+# 🧰 BitsAndBytes: FP4, NF4, and INT8
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
-- [Concepts](#concepts)
-- [Configuration reference](#configuration-reference)
-- [Installation and backend requirements](#installation-and-backend-requirements)
-- [Usage](#usage)
-- [Torch implementation internals](#torch-implementation-internals)
-- [MLX quantization and inference](#mlx-quantization-and-inference)
-- [Pitfalls and troubleshooting](#pitfalls-and-troubleshooting)
+- [🚀 Use it](#-use-it)
+- [🧠 Go deeper](#-go-deeper)
 - [Source files](#source-files)
 - [See also](#see-also)
 
 </details>
 <!-- navigation:end -->
 
+<a id="bitsandbytes"></a>
+
 ## Overview
 
-GPT-QModel supports BitsAndBytes weight-only checkpoints with four-bit **FP4** or **NF4** weights and eight-bit **INT8** weights. `BitsAndBytesConfig` selects the quantization representation; `BACKEND.BITSANDBYTES` executes it through the BitsAndBytes package on supported CPU/CUDA/ROCm installations. The kernel explicitly declares AMD support as `DEVICE.ROCM`; HIP tensors still use Torch's `cuda` device namespace. Apple Silicon has a separate packed MLX execution route.
+BitsAndBytes is a practical way to pack model weights without collecting an activation-calibration corpus. This guide is for readers choosing between four-bit FP4/NF4 and rowwise INT8, creating a checkpoint, or checking whether an existing one will load.
+
+GPT-QModel supports BitsAndBytes weight-only checkpoints with four-bit **FP4** or **NF4** weights and eight-bit **INT8** weights. `BitsAndBytesConfig` selects the quantization representation; `BACKEND.BITSANDBYTES` executes it through the BitsAndBytes package on supported CPU, NVIDIA CUDA, or AMD ROCm installations. The kernel explicitly declares AMD support as `DEVICE.ROCM`; HIP tensors still use Torch's `cuda` device namespace. Apple Silicon has a separate packed MLX execution route.
 
 This is a distinct quantization method, not a four-bit GPTQ packing variant. Its codebooks, block maxima, nested statistics, and state tensors must stay together. A nominal bit width alone does not identify a compatible checkpoint.
 
-This page describes [source revision e088f0d2](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). GPT-QModel's `BitsAndBytesConfig` is its own configuration class; it is not `transformers.BitsAndBytesConfig` and does not accept an interchangeable set of constructor arguments.
+This page describes [source revision 13ee428f2](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). GPT-QModel's `BitsAndBytesConfig` is its own configuration class; it is not `transformers.BitsAndBytesConfig` and does not accept an interchangeable set of constructor arguments.
+
+### 🧭 Choose and understand
+
+| Choose this when… | Consider another path when… |
+| --- | --- |
+| You want a calibration-free four-bit checkpoint with a named codebook | You want a calibration-driven weight solve: compare [GPTQ](GPTQ), [AWQ](AWQ), or [MACaQ](MACaQ) |
+| NF4 matches the representation you intend to evaluate | You expected NF4 by default: explicitly set `format="nf4"`; the public four-bit default is **FP4** |
+| You want rowwise INT8 weights instead of four-bit codebook weights | You need all LLM.int8 outlier-routing options; this implementation does not expose them |
+| Your producing library/checkpoint uses the documented GPT-QModel state schema | You only know it is “a BNB checkpoint”: [check compatibility](#hfhub-checkpoint-loading-and-compatibility-boundaries) first |
+| You want inference through a supported BNB build or packed Apple Silicon MLX route | You need adapters or training in this backend; neither is declared supported |
+
+> **Three different FP4s:** BitsAndBytes `fp4`, NVIDIA NVFP4, and OCP MXFP4 use different code/scale/layout contracts. Four bits per value does not make them interchangeable. See [Dtypes and Formats](Dtypes-and-Formats).
+
+**Read in three passes:** [install and use](#installation-and-backend-requirements) → [understand codebooks and scales](#concepts) → [tune the config](#configuration-reference). Compare alternatives in [Choosing a Method and Dtype](Choosing-a-Method-and-Dtype).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -48,7 +61,129 @@ This page describes [source revision e088f0d2](https://github.com/ModelCloud/GPT
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/bitsandbytes.svg)
 <!-- workflow:end -->
 
-## Concepts
+## 🚀 Use it
+
+### Installation and backend requirements
+
+| Path | Requirements and advertised contract |
+|---|---|
+| Project Python requirement | `>=3.10` |
+| Project Transformers dependency | `transformers>=5.20.2` on Python <3.11; `>=5.22.2` on Python >=3.11 in `requirements.txt` at the documented revision |
+| Project extra | `pip install 'gptqmodel[bitsandbytes]'`; the pinned metadata declares `bitsandbytes>=0.50.2` |
+| Torch kernel import gate | Accepts BitsAndBytes `>=0.49.0`; the source error hint recommends a recent `0.49.x`, for example `>=0.49.3` |
+| Torch runtime | CPU, NVIDIA CUDA, or AMD ROCm through HIP with a compatible BitsAndBytes build; FP16/BF16/FP32 compute declarations; no automatic padding, no training support, no adapters |
+| CPU packed four-bit optimization | Explicit opt-in, available BNB private packing helpers, AVX512-BF16 support, BF16 compute, compatible row/weight/thread geometry, and accuracy gate |
+| MLX runtime | Apple Silicon (`Darwin`, `arm64`), Metal, `mlx`, and `mlx_lm`; install `gptqmodel[mlx]` |
+| MLX extra versions | `mlx>=0.32.4`; `mlx_lm>=0.31.3` on Python <3.11 or `>=0.32.2` on Python ≥3.11 |
+
+The package-extra minimum and the kernel's internal compatibility floor are deliberately reported separately. A class declaring CPU/CUDA/ROCm and all platforms does not guarantee that every upstream BitsAndBytes build implements every device/dtype/operation. ROCm uses the CUDA-facing device namespace and the same `BACKEND.BITSANDBYTES`, not a separate backend name. The fused RDNA4 path still needs a working BitsAndBytes installation for packing and state handling; verify upstream HIP wheel/build support.
+
+The MLX checkpoint holder inherits BitsAndBytes state handling and quantization machinery. Installing MLX alone is not a guarantee that the BitsAndBytes dependency can be omitted from the checkpoint setup path.
+
+### Usage
+
+**Before you start:** install the matching extra, choose an unquantized supported HF source model, and confirm that the BNB build supports your device. These examples use local model directories; replace them with your own. No calibration corpus is required. Save the complete config and quantization state together.
+
+#### Quantize, save, and reload an HF model
+
+```python
+from gptqmodel import GPTQModel
+from gptqmodel.quantization import BitsAndBytesConfig
+from gptqmodel.utils.backend import BACKEND
+
+config = BitsAndBytesConfig(
+    bits=4,
+    format="nf4",
+    block_size=64,
+    compress_statistics=True,
+)
+
+model = GPTQModel.load("/models/source-hf", quantize_config=config)
+model.quantize(backend=BACKEND.BITSANDBYTES)
+model.save("/models/bnb-nf4")
+
+loaded = GPTQModel.load(
+    "/models/bnb-nf4",
+    backend=BACKEND.BITSANDBYTES,
+)
+```
+
+The source must be an unquantized, supported HF model. This method uses the weight-only lifecycle, not GPTQ Hessian/error-feedback quantization. Call `quantize()` without calibration; a supplied calibration dataset is ignored. Configured preprocessing is planned without forward passes, and optional smoothing acts on weight blocks. This lifecycle rejects adapter/EoRA generation, GPTAQ, and FOEM rather than adding a calibration pass for them.
+
+For rowwise INT8, replace the config with:
+
+```python
+config = BitsAndBytesConfig(bits=8, format="int8")
+```
+
+For an already packed, compatible checkpoint on Apple Silicon:
+
+```python
+model = GPTQModel.load("/models/bnb-nf4", backend=BACKEND.MLX)
+```
+
+MLX additionally validates model/module compatibility and Metal availability. It is not selected by setting a BNB compute dtype to `mps`.
+
+#### HF/Hub checkpoint loading and compatibility boundaries
+
+`GPTQModel.load(...)` recognizes supported quantization metadata, including the `bitsandbytes` method, and dispatches to the quantized loader. The loader restricts `FORMAT.BITSANDBYTES` to `AUTO`, `BITSANDBYTES`, or `MLX`; `AUTO` becomes `BITSANDBYTES`.
+
+Hub location does not define a storage schema. The reviewed GPT-QModel kernels consume the following module-local state:
+
+| Representation | Required/potential state keys under a module prefix |
+|---|---|
+| Four-bit codes | `weight` |
+| Four-bit state | `weight_absmax`, `weight_quant_map`, `weight_quant_state` |
+| Compressed four-bit statistics | `weight_nested_absmax`, `weight_nested_quant_map`, plus packed metadata for the offset/nested state |
+| Eight-bit codes/scales | `weight`, `weight_scb` |
+| Bias, where present | `bias` |
+
+The helper `_packed_state_key_to_buffer_name(...)` maps BitsAndBytes' `QuantState.as_dict(packed=True)` keys into these buffers: `quant_state.bitsandbytes__<format>` becomes `weight_quant_state`, and the scale/map entries become their corresponding `weight_*` buffers. `_quant_state_payload()` reconstructs the dictionary for `QuantState.from_dict(...)` on the current device.
+
+| Buffer/schema detail | Source behavior |
+|---|---|
+| Four-bit buffer shapes/dtypes | `_buffer_spec_4bit(...)` quantizes a CPU zero template and uses the installed BNB `QuantState.as_dict(packed=True)` schema; do not hard-code the packed metadata length |
+| INT8 `weight` | `(out_features, in_features)`, `torch.int8` |
+| INT8 `weight_scb` | `(out_features,)`, `torch.float32` |
+| Optional `bias` | `(out_features,)`, module compute dtype |
+
+Four-bit schema allocation therefore has a temporary dense CPU template of the layer's weight shape. Packed checkpoint storage does not imply that layer construction has no dense temporary allocation.
+
+`_load_from_state_dict(...)` resizes the packed quant-state buffer to the serialized tensor shape, restores canonical CPU packing state before loading, and resets the CPU-packing-disabled flag. `post_init()` force-rebuilds four-bit `QuantState`; normal inference also refreshes it when required. `_save_to_state_dict(...)` restores the canonical packed layout before serialization. Private CPU execution packing is not the checkpoint representation.
+
+**Do not assume arbitrary Transformers BNB checkpoints are directly interchangeable.** Recognition of `quant_method="bitsandbytes"` is metadata recognition, not a generic translation of all Transformers `load_in_4bit`/`load_in_8bit` arguments, BNB config keys, or alternative tensor-key layouts. The verified GPT-QModel loader/state-dict path expects the schema above. Incompatible external checkpoints require a schema-aware conversion or loading/dequantization in their producing library first; changing metadata alone does not convert packed state.
+
+#### Dequantization to dense HF safetensors
+
+`gptqmodel/utils/model_dequant.py` detects this schema through `weight_quant_state` or `weight_scb`. `convert_bitsandbytes_shard(...)` reconstructs four-bit `QuantState` and calls `bnb.functional.dequantize_4bit`, or calls `int8_vectorwise_dequant` for eight-bit weights. Auxiliary state tensors are dropped from the dense output.
+
+The file-oriented conversion entry point is:
+
+```python
+def dequantize_model(
+    model_path: Path | str,
+    output_path: Path | str,
+    *,
+    target_dtype: torch.dtype = torch.bfloat16,
+    device: Optional[str] = None,
+    resume: bool = False,
+) -> None:
+    ...
+```
+
+Example using the actual file converter, not `GPTQModel.export(format="hf")`:
+
+```python
+from gptqmodel.utils.model_dequant import dequantize_model
+
+dequantize_model("/models/bnb-nf4", "/models/bnb-dense")
+```
+
+The input must have config metadata and safetensors shards; an existing output directory is rejected unless `resume=True`. The converter needs BitsAndBytes, and its explicit GPU device path requires CUDA. The result reconstructs quantized weights at the target dtype; it does not recover the original pre-quantization weights. The generic `GPTQModel.export(..., format="hf")` branch uses a different, GPTQ `TorchLinear`-restricted dequantizer and is not a substitute for this BNB conversion path.
+
+## 🧠 Go deeper
+
+### Concepts
 
 | Identifier | Value | Meaning |
 |---|---|---|
@@ -60,7 +195,7 @@ This page describes [source revision e088f0d2](https://github.com/ModelCloud/GPT
 
 `format="bitsandbytes"` is a family/default request; it normalizes to `fp4` at four bits or `int8` at eight bits. It is not a fourth numerical representation.
 
-### Formats, scales, and block sizes
+#### Formats, scales, and block sizes
 
 | Bits | Format | Quantized representation | Scale granularity |
 |---:|---|---|---|
@@ -78,7 +213,23 @@ Four-bit reconstruction is conceptually `codebook[code] * block_absmax`. The exa
 weight.to(torch.float32) * (weight_scb.to(torch.float32) / 127.0).unsqueeze(1)
 ```
 
-## Configuration reference
+#### 🔬 What the codes represent
+
+For a four-bit weight block $b$, let $a_b=\max_{j\in b}|w_j|$ and let $C$ be the chosen 16-entry FP4 or NF4 codebook. Ignoring floating-point edge cases, packing chooses a code near the normalized value,
+
+$$
+q_j\approx\operatorname*{arg\,min}_{c\in\{0,\ldots,15\}}
+\left|w_j/a_b-C_c\right|,\qquad
+\widehat{w}_j=\widehat{a}_b\,C_{q_j}.
+$$
+
+The saved scale is $\widehat{a}_b$: with compressed statistics, the maxima themselves are quantized and reconstructed from nested state. Codebook, scale state, offset, and shape therefore belong to the weight representation. Changing the format string after saving cannot transform the codes.
+
+NF4's uneven levels are motivated by normally distributed weights; that motivation does not guarantee that NF4 beats FP4 for your model. FP4 uses a different floating-point-derived codebook. The [QLoRA paper](https://arxiv.org/abs/2305.14314) explains NormalFloat and double quantization; the [public Metal implementation](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/mlx_bitsandbytes.py) contains the actual codebooks and rounding rules used by that path.
+
+For rowwise INT8, each output row $i$ has maximum $a_i$, signed codes approximately $q_{ij}=\operatorname{round}(127w_{ij}/a_i)$, and reconstruction $\widehat{w}_{ij}=q_{ij}a_i/127$. Zero rows use the implementation's zero handling. This is a different scale granularity and representation from FP4/NF4. In the standard Torch INT8 forward, activations are quantized too; the weight-only lifecycle describes how the checkpoint is produced, not every runtime's arithmetic.
+
+### Configuration reference
 
 The method-specific dataclass fields are copied below. The class also inherits general model/preprocessing options; this is not the complete generated constructor.
 
@@ -119,7 +270,7 @@ class BitsAndBytesConfig(PreProcessorConfig):
 
 Configuration serialization must preserve the concrete format, not just the `bitsandbytes` family name. A four-bit checkpoint cannot be interpreted as NF4 by changing only a filename or loader option.
 
-### Normalization examples
+#### Normalization examples
 
 ```python
 from gptqmodel.quantization import BitsAndBytesConfig
@@ -143,7 +294,7 @@ assert int8.format == "int8"
 
 Four-bit `format="int8"`, eight-bit `format="nf4"`/`"fp4"`, unsupported widths, unsupported block sizes, and unknown format strings raise `ValueError`. An empty format or the family token requests the width's default. Use actual booleans: `bool("false")` is `True`, so string-valued booleans are not a safe configuration encoding.
 
-### Legacy aliases
+#### Legacy aliases
 
 | Legacy key/property | Canonical field | Normalization |
 |---|---|---|
@@ -153,7 +304,7 @@ Four-bit `format="int8"`, eight-bit `format="nf4"`/`"fp4"`, unsupported widths, 
 
 The config retains compatibility properties with these names and normalizes old serialized kwargs. Prefer canonical fields in new code. They do not imply support for every similarly named Transformers BNB option; in particular, do not substitute `quant_type=...` as an undocumented `BitsAndBytesConfig` constructor argument. The low-level packers call that concept `quant_type`; the public config calls it `format`.
 
-### Dynamic layer overrides
+#### Dynamic layer overrides
 
 ```python
 config = BitsAndBytesConfig(
@@ -180,123 +331,7 @@ Dynamic validation differs from top-level coercion: a layer's `group_size` must 
 
 See [QuantizeConfig Reference](QuantizeConfig-Reference), [Quantization Lifecycle](Quantization-Lifecycle), and [Looper Processors](Looper-Processors) for inherited controls.
 
-## Installation and backend requirements
-
-| Path | Requirements and advertised contract |
-|---|---|
-| Project Python requirement | `>=3.10` |
-| Project Transformers dependency | `transformers>=5.20.2` on Python <3.11; `>=5.22.2` on Python >=3.11 in `requirements.txt` at the documented revision |
-| Project extra | `pip install 'gptqmodel[bitsandbytes]'`; current metadata declares `bitsandbytes>=0.50.2` |
-| Torch kernel import gate | Accepts BitsAndBytes `>=0.49.0`; the source error hint recommends a recent `0.49.x`, for example `>=0.49.3` |
-| Torch runtime | CPU or CUDA-facing device (including HIP with a compatible BitsAndBytes build); FP16/BF16/FP32 compute declarations; no automatic padding, no training support, no adapters |
-| CPU packed four-bit optimization | Explicit opt-in, available BNB private packing helpers, AVX512-BF16 support, BF16 compute, compatible row/weight/thread geometry, and accuracy gate |
-| MLX runtime | Apple Silicon (`Darwin`, `arm64`), Metal, `mlx`, and `mlx_lm`; install `gptqmodel[mlx]` |
-| MLX extra versions | `mlx>=0.32.4`; `mlx_lm>=0.31.3` on Python <3.11 or `>=0.32.2` on Python ≥3.11 |
-
-The package-extra minimum and the kernel's internal compatibility floor are deliberately reported separately. A class declaring CPU/CUDA/ROCm and all platforms does not guarantee that every upstream BitsAndBytes build implements every device/dtype/operation. ROCm uses the CUDA-facing device namespace and the same `BACKEND.BITSANDBYTES`, not a separate backend name. The fused RDNA4 path still needs a working BitsAndBytes installation for packing and state handling; verify upstream HIP wheel/build support.
-
-The MLX checkpoint holder inherits BitsAndBytes state handling and quantization machinery. Installing MLX alone is not a guarantee that the BitsAndBytes dependency can be omitted from the checkpoint setup path.
-
-## Usage
-
-### Quantize, save, and reload an HF model
-
-```python
-from gptqmodel import GPTQModel
-from gptqmodel.quantization import BitsAndBytesConfig
-from gptqmodel.utils.backend import BACKEND
-
-config = BitsAndBytesConfig(
-    bits=4,
-    format="nf4",
-    block_size=64,
-    compress_statistics=True,
-)
-
-model = GPTQModel.load("/models/source-hf", quantize_config=config)
-model.quantize(backend=BACKEND.BITSANDBYTES)
-model.save("/models/bnb-nf4")
-
-loaded = GPTQModel.load(
-    "/models/bnb-nf4",
-    backend=BACKEND.BITSANDBYTES,
-)
-```
-
-The source must be an unquantized, supported HF model. This method uses the weight-only lifecycle, not GPTQ Hessian/error-feedback quantization. Call `quantize()` without calibration; a supplied calibration dataset is ignored. Configured preprocessing is planned without forward passes, and optional smoothing acts on weight blocks. This lifecycle rejects adapter/EoRA generation, GPTAQ, and FOEM rather than adding a calibration pass for them.
-
-For rowwise INT8, replace the config with:
-
-```python
-config = BitsAndBytesConfig(bits=8, format="int8")
-```
-
-For an already packed, compatible checkpoint on Apple Silicon:
-
-```python
-model = GPTQModel.load("/models/bnb-nf4", backend=BACKEND.MLX)
-```
-
-MLX additionally validates model/module compatibility and Metal availability. It is not selected by setting a BNB compute dtype to `mps`.
-
-### HF/Hub checkpoint loading and compatibility boundaries
-
-`GPTQModel.load(...)` recognizes supported quantization metadata, including the `bitsandbytes` method, and dispatches to the quantized loader. The loader restricts `FORMAT.BITSANDBYTES` to `AUTO`, `BITSANDBYTES`, or `MLX`; `AUTO` becomes `BITSANDBYTES`.
-
-Hub location does not define a storage schema. The reviewed GPT-QModel kernels consume the following module-local state:
-
-| Representation | Required/potential state keys under a module prefix |
-|---|---|
-| Four-bit codes | `weight` |
-| Four-bit state | `weight_absmax`, `weight_quant_map`, `weight_quant_state` |
-| Compressed four-bit statistics | `weight_nested_absmax`, `weight_nested_quant_map`, plus packed metadata for the offset/nested state |
-| Eight-bit codes/scales | `weight`, `weight_scb` |
-| Bias, where present | `bias` |
-
-The helper `_packed_state_key_to_buffer_name(...)` maps BitsAndBytes' `QuantState.as_dict(packed=True)` keys into these buffers: `quant_state.bitsandbytes__<format>` becomes `weight_quant_state`, and the scale/map entries become their corresponding `weight_*` buffers. `_quant_state_payload()` reconstructs the dictionary for `QuantState.from_dict(...)` on the current device.
-
-| Buffer/schema detail | Source behavior |
-|---|---|
-| Four-bit buffer shapes/dtypes | `_buffer_spec_4bit(...)` quantizes a CPU zero template and uses the installed BNB `QuantState.as_dict(packed=True)` schema; do not hard-code the packed metadata length |
-| INT8 `weight` | `(out_features, in_features)`, `torch.int8` |
-| INT8 `weight_scb` | `(out_features,)`, `torch.float32` |
-| Optional `bias` | `(out_features,)`, module compute dtype |
-
-Four-bit schema allocation therefore has a temporary dense CPU template of the layer's weight shape. Packed checkpoint storage does not imply that layer construction has no dense temporary allocation.
-
-`_load_from_state_dict(...)` resizes the packed quant-state buffer to the serialized tensor shape, restores canonical CPU packing state before loading, and resets the CPU-packing-disabled flag. `post_init()` force-rebuilds four-bit `QuantState`; normal inference also refreshes it when required. `_save_to_state_dict(...)` restores the canonical packed layout before serialization. Private CPU execution packing is not the checkpoint representation.
-
-**Do not assume arbitrary Transformers BNB checkpoints are directly interchangeable.** Recognition of `quant_method="bitsandbytes"` is metadata recognition, not a generic translation of all Transformers `load_in_4bit`/`load_in_8bit` arguments, BNB config keys, or alternative tensor-key layouts. The verified GPT-QModel loader/state-dict path expects the schema above. Incompatible external checkpoints require a schema-aware conversion or loading/dequantization in their producing library first; changing metadata alone does not convert packed state.
-
-### Dequantization to dense HF safetensors
-
-`gptqmodel/utils/model_dequant.py` detects this schema through `weight_quant_state` or `weight_scb`. `convert_bitsandbytes_shard(...)` reconstructs four-bit `QuantState` and calls `bnb.functional.dequantize_4bit`, or calls `int8_vectorwise_dequant` for eight-bit weights. Auxiliary state tensors are dropped from the dense output.
-
-The file-oriented conversion entry point is:
-
-```python
-def dequantize_model(
-    model_path: Path | str,
-    output_path: Path | str,
-    *,
-    target_dtype: torch.dtype = torch.bfloat16,
-    device: Optional[str] = None,
-    resume: bool = False,
-) -> None:
-    ...
-```
-
-Example using the actual file converter, not `GPTQModel.export(format="hf")`:
-
-```python
-from gptqmodel.utils.model_dequant import dequantize_model
-
-dequantize_model("/models/bnb-nf4", "/models/bnb-dense")
-```
-
-The input must have config metadata and safetensors shards; an existing output directory is rejected unless `resume=True`. The converter needs BitsAndBytes, and its explicit GPU device path requires CUDA. The result reconstructs quantized weights at the target dtype; it does not recover the original pre-quantization weights. The generic `GPTQModel.export(..., format="hf")` branch uses a different, GPTQ `TorchLinear`-restricted dequantizer and is not a substitute for this BNB conversion path.
-
-## Torch implementation internals
+### Torch implementation internals
 
 `BitsAndBytesLinear` extends `WeightOnlyQuantLinear`. The source packing signature is:
 
@@ -319,24 +354,24 @@ GPTQ `scales`, `zeros`, and `g_idx` are ignored. The packer obtains a two-dimens
 | Four-bit packing | `bnb.functional.quantize_4bit(..., blocksize=..., compress_statistics=..., quant_type=..., quant_storage=torch.uint8)` |
 | Four-bit inference | Eligible RDNA4 calls use fused Triton; other calls use `bnb.matmul_4bit(...)` with reconstructed `QuantState`. Input is cast to compute dtype and output restored to input dtype. |
 | Eight-bit packing | Torch path converts source to FP32 and uses `_int8_vectorwise_quant_fp32`, retaining FP32 row maxima rather than overflowing BF16/FP32 through FP16. The separate large-weight MLX bridge retains its FP16 staging. Nonempty outlier-column routing is rejected. |
-| Eight-bit inference | FP16 uses BNB's vectorwise quantizer; BF16/FP32 use `_int8_vectorwise_quant_fp32` without an FP16 intermediate. `int8_linear_matmul` output, row/column rescaling, and bias stay FP32 until one final input-dtype cast; no FP16 `int8_mm_dequant` epilogue. |
+| Eight-bit inference | FP16 uses BNB's vectorwise quantizer; BF16/FP32 use `_int8_vectorwise_quant_fp32` without an FP16 intermediate. After `int8_linear_matmul`, **bias-free FP16** uses BNB's fused `int8_mm_dequant` epilogue. Biased FP16 and BF16/FP32 instead keep rescaling and bias in FP32 until one final input-dtype cast, protecting cancellation from premature FP16 rounding. |
 | `dequantize_weight()` | BNB four-bit reconstruction or FP32 rowwise INT8 reconstruction for explicit consumers |
 
 The explicit reconstruction method has the signature `def dequantize_weight(self) -> torch.Tensor:`. It returns contiguous `(out_features, in_features)` weights in the ordinary `nn.Linear.weight` orientation, unlike the transposed result of `GGUFTorchLinear.dequantize_weight(...)`. It accepts no `device` or `dtype` override. Four-bit reconstruction uses the saved BNB state; the INT8 helper reconstructs in FP32 on the weight device.
 
 The default INT8 inference route therefore quantizes activations too. A weight-only **checkpoint/lifecycle** does not imply that every inference backend uses floating-point activations throughout. Compare its arithmetic separately from a floating-activation dequantized-weight oracle.
 
-### RDNA4 fused four-bit inference
+#### RDNA4 fused four-bit inference
 
-`BitsAndBytesLinear` lazily imports `bitsandbytes_triton.py`. For NF4/FP4 on a registered RDNA4 device (`gfx120*`/`gfx125*`), **at least 16 flattened input rows** and FP16/BF16 compute enable the fused Triton GEMM by default. The kernel decodes packed codes inside each matmul tile and retains no dense weight matrix; compressed statistics are reconstructed as FP32 scale metadata. Smaller row counts, FP32 compute, CPU execution, an unavailable Triton import, and unregistered families keep the existing BitsAndBytes path. INT8 inference is unchanged.
+`BitsAndBytesLinear` lazily imports `bitsandbytes_triton.py`. For NF4/FP4 on a registered RDNA4 device (`gfx120*`/`gfx125*`), **at least 16 flattened input rows** and FP16/BF16 compute enable the fused Triton GEMM by default. The kernel decodes packed codes inside each matmul tile and retains no dense weight matrix; compressed statistics are reconstructed as FP32 scale metadata. Smaller row counts, FP32 compute, CPU execution, active input-gradient requirements, an unavailable Triton import, and unregistered families keep the existing BitsAndBytes path. INT8 inference is unchanged.
 
 The fused Triton GEMM and its dequantizer use the **global flattened weight index** to choose high/low nibbles. With odd input width, alternate rows start in the low nibble and continue in the following byte; those rows are no longer decoded as if every row began at a high nibble. The even-width fast path and NF4/FP4 checkpoint layout are unchanged.
 
 Both helpers normalize non-contiguous packed bytes, reconstructed scales, and codebooks before dense-offset decoding. GEMM also normalizes activation rows and bias, so transposes, padded-row slices, and other strided views are interpreted by logical tensor values rather than storage gaps. A required contiguous copy is temporary; the saved format and fused-route eligibility are unchanged.
 
-On NVIDIA Ada (RTX 4090 / SM 8.9), vendor CUDA kernels remain the default. `GPTQMODEL_BNB_TRITON=1` (default false) enables forced A/B use on a registered family, including Ada; it does **not** bypass the 16-row or compute-dtype gates. Setting this flag to `0` does not disable the ROCm default. This changes inference dispatch, not the saved format or quantization recipe. See the source-pinned [RDNA4 measurements](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/rocm-rdna4.md) for tested hardware/shapes rather than treating a reported speedup as universal.
+On NVIDIA Ada (RTX 4090 / SM 8.9), vendor CUDA kernels remain the default. `GPTQMODEL_BNB_TRITON=1` (default false) enables forced A/B use on a registered family, including Ada; it does **not** bypass the 16-row or compute-dtype gates. Setting this flag to `0` does not disable the ROCm default. This changes inference dispatch, not the saved format or quantization recipe. See the source-pinned [RDNA4 measurements](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/rocm-rdna4.md) for tested hardware/shapes rather than treating a reported speedup as universal.
 
-### Optional CPU paths
+#### Optional CPU paths
 
 | Control | Default and effect |
 |---|---|
@@ -347,7 +382,7 @@ Both controls use `env_flag`: truthy values are `1`, `true`, `yes`, `on`, and `y
 
 The four-bit optimization requires BF16 compute, CPU weights, compatible BitsAndBytes helpers, AVX512-BF16, output width divisible by 32, even input width divisible by the BNB block size, inference/no active input-or-bias gradient requirements, and row limits derived from matrix/thread geometry. Initial packed output is compared with canonical BNB output using relative L2 error `norm(packed - canonical) / norm(canonical)` at most `2e-3`; a zero reference norm requires exact equality, and nonfinite values fail. A packing/execution failure or accuracy failure restores canonical layout and disables that optimization for the module. This accuracy gate is not a global guarantee for every BNB computation or dtype.
 
-The current `_cpu_packed_max_rows(...)` limits use the PyTorch intra-op thread count. Rows mean `x.numel() // in_features`, including flattened leading batch/sequence dimensions.
+At this source snapshot, `_cpu_packed_max_rows(...)` limits use the PyTorch intra-op thread count. Rows mean `x.numel() // in_features`, including flattened leading batch/sequence dimensions.
 
 | Weight/thread condition, evaluated in order | Maximum rows |
 |---|---:|
@@ -360,9 +395,9 @@ Exceeding these limits restores canonical BNB execution; setting the environment
 
 The CPU INT8 dense route is gated to 512×512 weights, 64–256 activation rows, BF16 compute, AVX512-BF16, and no active input gradient requirement. It reconstructs **temporary 512-feature tiles**, casts activation tiles to FP32, and accumulates FP32 Torch matmul under `cpu_bf16x3_matmul`. It does not retain a dense weight cache between calls. Its arithmetic uses floating activations rather than the standard INT8-activation BNB path, so performance and numerical comparisons must identify which route ran.
 
-## MLX quantization and inference
+### MLX quantization and inference
 
-### Metal quantization
+#### Metal quantization
 
 The low-level quantizers in `quantization/mlx_bitsandbytes.py` are:
 
@@ -389,7 +424,7 @@ The Metal implementation includes BitsAndBytes-derived NF4/FP4 codebooks and exp
 
 On Apple Silicon, `BitsAndBytesLinear.pack_original(...)` can use these Metal helpers for large weights: at least `4 * 1024 * 1024` elements for four-bit, and `8 * 1024 * 1024` for INT8. Smaller weights use BNB packing. The four-bit Torch bridge requests uncompressed Metal maxima, then constructs the BNB codebook/shape/dtype metadata and, if configured, compresses the scale statistics with BNB `quantize_blockwise(..., blocksize=256)`. This is distinct from requesting the low-level Metal helper's own nested-statistics path directly. Results are installed into canonical Torch/BitsAndBytes checkpoint buffers; Metal packing does not change the checkpoint family.
 
-### Packed MLX runtime
+#### Packed MLX runtime
 
 `BitsAndBytesMlxQuantLinear` in `qlinear/mlx.py` holds compatible BNB checkpoint tensors for transfer. It advertises MPS/Darwin, bits 4/8, FP16 loading, no training/adapters, and no automatic padding. `native_payload(...)` extracts native codes, scales, optional codebook, shape, block size, and bias. Runtime execution is provided by `MlxBitsAndBytesLinear` in `qlinear/mlx_bitsandbytes.py`.
 
@@ -406,7 +441,7 @@ The MLX INT8 routes multiply floating activations by the transferred quantized w
 
 MLX packed inference is not a dense dequantized-weight cache. Quantized codes, codebooks, scale vectors, and packed affine layouts may persist; reconstructed weights are consumed inside the operation.
 
-## Pitfalls and troubleshooting
+### Pitfalls and troubleshooting
 
 | Symptom/mistake | Check |
 |---|---|
@@ -423,27 +458,29 @@ MLX packed inference is not a dense dequantized-weight cache. Quantized codes, c
 
 Benchmark with the same checkpoint, activation dtype, row count, shape, thread count, and selected runtime path. Quantizer parity, weight reconstruction error, activation-quantized inference error, and visible output rounding are separate measurements.
 
+**Next:** evaluate the saved checkpoint on held-out tasks with [Evaluation](Evaluation). When moving it to another runtime, compare the [checkpoint schema](#hfhub-checkpoint-loading-and-compatibility-boundaries), activation dtype, and selected execution path.
+
 ## Source files
 
 Paths below are relative to the repository and link to the documented revision.
 
 | Source | Responsibility |
 |---|---|
-| [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/quantization/config.py) | Enums, format/block normalizers, config, aliases, dynamic rules |
-| [gptqmodel/utils/backend.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/backend.py) | Backend enum values |
-| [gptqmodel/nn_modules/qlinear/bitsandbytes.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/bitsandbytes.py) | Torch buffers, packing, state loading, CPU/CUDA/HIP inference |
-| [gptqmodel/nn_modules/qlinear/bitsandbytes_triton.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/bitsandbytes_triton.py) | Fused NF4/FP4 matmul, scale reconstruction, row/dtype/family gates |
-| [gptqmodel/nn_modules/qlinear/mlx_bitsandbytes.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/mlx_bitsandbytes.py) | Packed Metal inference and INT8 affine repacking |
-| [gptqmodel/quantization/mlx_bitsandbytes.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/quantization/mlx_bitsandbytes.py) | Metal NF4/FP4/INT8 quantizers and nested statistics |
-| [gptqmodel/nn_modules/qlinear/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/mlx.py) | MLX checkpoint holder and native payload extraction |
-| [gptqmodel/utils/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/mlx.py) | Model conversion/selection for MLX |
-| [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/models/auto.py) | Quantization metadata recognition and public dispatch |
-| [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/models/loader.py) | Checkpoint loading and allowed backends |
-| [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/models/base.py) | Quantization/save lifecycle entry points |
-| [gptqmodel/utils/model_dequant.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/model_dequant.py) | Packed-state detection and dense safetensors conversion |
-| [gptqmodel/utils/env.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/env.py) | Runtime flag parsing |
-| [gptqmodel/nn_modules/qlinear/torch.py](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/torch.py) | Generic HF export's TorchLinear-only dequantization restriction |
-| [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/pyproject.toml) | Dependency extras and version floors |
+| [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/config.py) | Enums, format/block normalizers, config, aliases, dynamic rules |
+| [gptqmodel/utils/backend.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/backend.py) | Backend enum values |
+| [gptqmodel/nn_modules/qlinear/bitsandbytes.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/bitsandbytes.py) | Torch buffers, packing, state loading, CPU/CUDA/HIP inference |
+| [gptqmodel/nn_modules/qlinear/bitsandbytes_triton.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/bitsandbytes_triton.py) | Fused NF4/FP4 matmul, scale reconstruction, row/dtype/family gates |
+| [gptqmodel/nn_modules/qlinear/mlx_bitsandbytes.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/mlx_bitsandbytes.py) | Packed Metal inference and INT8 affine repacking |
+| [gptqmodel/quantization/mlx_bitsandbytes.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/mlx_bitsandbytes.py) | Metal NF4/FP4/INT8 quantizers and nested statistics |
+| [gptqmodel/nn_modules/qlinear/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/mlx.py) | MLX checkpoint holder and native payload extraction |
+| [gptqmodel/utils/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/mlx.py) | Model conversion/selection for MLX |
+| [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/auto.py) | Quantization metadata recognition and public dispatch |
+| [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/loader.py) | Checkpoint loading and allowed backends |
+| [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/base.py) | Quantization/save lifecycle entry points |
+| [gptqmodel/utils/model_dequant.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/model_dequant.py) | Packed-state detection and dense safetensors conversion |
+| [gptqmodel/utils/env.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/env.py) | Runtime flag parsing |
+| [gptqmodel/nn_modules/qlinear/torch.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/torch.py) | Generic HF export's TorchLinear-only dequantization restriction |
+| [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/pyproject.toml) | Dependency extras and version floors |
 
 ## See also
 

@@ -1,4 +1,216 @@
-# Supported Models
+# 🗂️ Supported Models
+
+<!-- navigation:start -->
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
+
+<details>
+<summary>On this page</summary>
+
+- [🧭 Choose, use, then inspect](#-choose-use-then-inspect)
+- [Index](#index)
+- [`AfMoeQModel`](#afmoeqmodel)
+- [`AgnesQModel`](#agnesqmodel)
+- [`Apertus1p5QModel`](#apertus1p5qmodel)
+- [`Apertus1p5TextQModel`](#apertus1p5textqmodel)
+- [`ApertusQModel`](#apertusqmodel)
+- [`AXK2QModel`](#axk2qmodel)
+- [`BaiChuanQModel`](#baichuanqmodel)
+- [`BailingMoeQModel`](#bailingmoeqmodel)
+- [`BloomQModel`](#bloomqmodel)
+- [`BrumbyQModel`](#brumbyqmodel)
+- [`ChatGLMQModel`](#chatglmqmodel)
+- [`CodeGenQModel`](#codegenqmodel)
+- [`Cohere2MoeQModel`](#cohere2moeqmodel)
+- [`CohereCompassQModel`](#coherecompassqmodel)
+- [`DbrxConvertedQModel`](#dbrxconvertedqmodel)
+- [`DbrxQModel`](#dbrxqmodel)
+- [`DeciLMQModel`](#decilmqmodel)
+- [`DeepSeekOCR2QModel`](#deepseekocr2qmodel)
+- [`DeepSeekV2QModel`](#deepseekv2qmodel)
+- [`DeepSeekV32QModel`](#deepseekv32qmodel)
+- [`DeepSeekV3QModel`](#deepseekv3qmodel)
+- [`DeepSeekV4QModel`](#deepseekv4qmodel)
+- [`DeepSeekVLQModel`](#deepseekvlqmodel)
+- [`DeepSeekVLV2QModel`](#deepseekvlv2qmodel)
+- [`DiffusionGemmaQModel`](#diffusiongemmaqmodel)
+- [`Dots3NoteQModel`](#dots3noteqmodel)
+- [`Dots1QModel`](#dots1qmodel)
+- [`DreamQModel`](#dreamqmodel)
+- [`Ernie4_5_MoeQModel`](#ernie4_5_moeqmodel)
+- [`Ernie4_5_VLMoeQModel`](#ernie4_5_vlmoeqmodel)
+- [`Ernie4_5QModel`](#ernie4_5qmodel)
+- [`Exaone4_5QModel`](#exaone4_5qmodel)
+- [`Exaone4QModel`](#exaone4qmodel)
+- [`ExaOneQModel`](#exaoneqmodel)
+- [`FalconH1QModel`](#falconh1qmodel)
+- [`FalconMambaQModel`](#falconmambaqmodel)
+- [`FlintQModel`](#flintqmodel)
+- [`Gemma2QModel`](#gemma2qmodel)
+- [`Gemma3ForConditionalGenerationGPTQ`](#gemma3forconditionalgenerationgptq)
+- [`Gemma3nForConditionalGenerationGPTQ`](#gemma3nforconditionalgenerationgptq)
+- [`Gemma3nTextQModel`](#gemma3ntextqmodel)
+- [`Gemma3QModel`](#gemma3qmodel)
+- [`Gemma4ForConditionalGenerationGPTQ`](#gemma4forconditionalgenerationgptq)
+- [`Gemma4TextQModel`](#gemma4textqmodel)
+- [`Gemma4UnifiedForConditionalGenerationGPTQ`](#gemma4unifiedforconditionalgenerationgptq)
+- [`Gemma4UnifiedTextQModel`](#gemma4unifiedtextqmodel)
+- [`GLM4MoEGPTQ`](#glm4moegptq)
+- [`Glm4MoeLiteQModel`](#glm4moeliteqmodel)
+- [`Glm4vGPTQ`](#glm4vgptq)
+- [`Glm4vMoeQModel`](#glm4vmoeqmodel)
+- [`Glm4vMoeTextQModel`](#glm4vmoetextqmodel)
+- [`Glm5NextQModel`](#glm5nextqmodel)
+- [`GlmASRGPTQ`](#glmasrgptq)
+- [`GlmMoeDsaQModel`](#glmmoedsaqmodel)
+- [`GlmOCRGPTQ`](#glmocrgptq)
+- [`GlmQModel`](#glmqmodel)
+- [`GPT2QModel`](#gpt2qmodel)
+- [`GptBigCodeQModel`](#gptbigcodeqmodel)
+- [`GptJQModel`](#gptjqmodel)
+- [`GptNeoQModel`](#gptneoqmodel)
+- [`GPTNeoXQModel`](#gptneoxqmodel)
+- [`GPTOSSGPTQ`](#gptossgptq)
+- [`GraniteMoeHybridQModel`](#granitemoehybridqmodel)
+- [`GraniteMoeQModel`](#granitemoeqmodel)
+- [`GraniteMoeSWAQModel`](#granitemoeswaqmodel)
+- [`GraniteSWAQModel`](#graniteswaqmodel)
+- [`GrinMoeQModel`](#grinmoeqmodel)
+- [`HrmTextQModel`](#hrmtextqmodel)
+- [`HunYuanDenseV1QModel`](#hunyuandensev1qmodel)
+- [`HunYuanMoEV1QModel`](#hunyuanmoev1qmodel)
+- [`HunYuanVLQModel`](#hunyuanvlqmodel)
+- [`HymbaQModel`](#hymbaqmodel)
+- [`HYV3QModel`](#hyv3qmodel)
+- [`InklingMMQModel`](#inklingmmqmodel)
+- [`InstellaQModel`](#instellaqmodel)
+- [`InternLM2QModel`](#internlm2qmodel)
+- [`InternLMQModel`](#internlmqmodel)
+- [`InternS1QModel`](#interns1qmodel)
+- [`InternS2PreviewQModel`](#interns2previewqmodel)
+- [`InternVLChatQModel`](#internvlchatqmodel)
+- [`InternVLQModel`](#internvlqmodel)
+- [`JambaQModel`](#jambaqmodel)
+- [`K2HorizonQModel`](#k2horizonqmodel)
+- [`KimiK3QModel`](#kimik3qmodel)
+- [`KimiLinearNativeQModel`](#kimilinearnativeqmodel)
+- [`KimiLinearQModel`](#kimilinearqmodel)
+- [`KimiK25QModel`](#kimik25qmodel)
+- [`KlearQModel`](#klearqmodel)
+- [`LagunaQModel`](#lagunaqmodel)
+- [`LFM2MoeQModel`](#lfm2moeqmodel)
+- [`LFM2QModel`](#lfm2qmodel)
+- [`LFM2VLQModel`](#lfm2vlqmodel)
+- [`LFM3OmniQModel`](#lfm3omniqmodel)
+- [`LFM3QModel`](#lfm3qmodel)
+- [`LFM3VLQModel`](#lfm3vlqmodel)
+- [`LLaDA2MoeQModel`](#llada2moeqmodel)
+- [`Llama4QModel`](#llama4qmodel)
+- [`Llama4TextQModel`](#llama4textqmodel)
+- [`LlamaQModel`](#llamaqmodel)
+- [`LlavaQModel`](#llavaqmodel)
+- [`LlavaQwen2QModel`](#llavaqwen2qmodel)
+- [`LocateAnythingQModel`](#locateanythingqmodel)
+- [`LongCatFlashQModel`](#longcatflashqmodel)
+- [`MageVLQModel`](#magevlqmodel)
+- [`MimoQModel`](#mimoqmodel)
+- [`MimoV2FlashQModel`](#mimov2flashqmodel)
+- [`MimoV2QModel`](#mimov2qmodel)
+- [`MiniCpm3QModel`](#minicpm3qmodel)
+- [`MiniCPMGPTQ`](#minicpmgptq)
+- [`MiniCPMOQModel`](#minicpmoqmodel)
+- [`MiniCPMV4_6QModel`](#minicpmv4_6qmodel)
+- [`MiniCPMVQModel`](#minicpmvqmodel)
+- [`MiniMaxM2GPTQ`](#minimaxm2gptq)
+- [`MiniMaxQModel`](#minimaxqmodel)
+- [`MiniMaxM3VLGPTQ`](#minimaxm3vlgptq)
+- [`Ministral3GPTQ`](#ministral3gptq)
+- [`Mistral3GPTQ`](#mistral3gptq)
+- [`MixtralQModel`](#mixtralqmodel)
+- [`MLlamaQModel`](#mllamaqmodel)
+- [`MLlamaTextQModel`](#mllamatextqmodel)
+- [`MobileLLMQModel`](#mobilellmqmodel)
+- [`MossQModel`](#mossqmodel)
+- [`MptQModel`](#mptqmodel)
+- [`MuseGlimmerQModel`](#museglimmerqmodel)
+- [`NanbeigeQModel`](#nanbeigeqmodel)
+- [`NemotronHPuzzleQModel`](#nemotronhpuzzleqmodel)
+- [`NemotronHQModel`](#nemotronhqmodel)
+- [`NemotronLabsDiffusionQModel`](#nemotronlabsdiffusionqmodel)
+- [`NemotronOmniQModel`](#nemotronomniqmodel)
+- [`Olmo2QModel`](#olmo2qmodel)
+- [`Olmo3QModel`](#olmo3qmodel)
+- [`OlmoHybridQModel`](#olmohybridqmodel)
+- [`OlmoeQModel`](#olmoeqmodel)
+- [`OpenVLAQModel`](#openvlaqmodel)
+- [`OptQModel`](#optqmodel)
+- [`OuroQModel`](#ouroqmodel)
+- [`Ovis2_5QModel`](#ovis2_5qmodel)
+- [`Ovis2_6_MoeQModel`](#ovis2_6_moeqmodel)
+- [`Ovis2_6_NextQModel`](#ovis2_6_nextqmodel)
+- [`Ovis2QModel`](#ovis2qmodel)
+- [`OvisQModel`](#ovisqmodel)
+- [`PanguAlphaQModel`](#pangualphaqmodel)
+- [`Phi3QModel`](#phi3qmodel)
+- [`Phi4MMGPTQ`](#phi4mmgptq)
+- [`PhiMoEGPTQForCausalLM`](#phimoegptqforcausallm)
+- [`PhiQModel`](#phiqmodel)
+- [`Qwen2_5_OmniGPTQ`](#qwen2_5_omnigptq)
+- [`Qwen2_5_VLQModel`](#qwen2_5_vlqmodel)
+- [`Qwen2AudioGPTQ`](#qwen2audiogptq)
+- [`Qwen2MoeQModel`](#qwen2moeqmodel)
+- [`Qwen2QModel`](#qwen2qmodel)
+- [`Qwen2VLQModel`](#qwen2vlqmodel)
+- [`Qwen3_5_MoeQModel`](#qwen3_5_moeqmodel)
+- [`Qwen3_5_MoeTextQModel`](#qwen3_5_moetextqmodel)
+- [`Qwen3_5QModel`](#qwen3_5qmodel)
+- [`Qwen3_5TextQModel`](#qwen3_5textqmodel)
+- [`Qwen3_VL_MoeQModel`](#qwen3_vl_moeqmodel)
+- [`Qwen3_VLQModel`](#qwen3_vlqmodel)
+- [`Qwen3MoeQModel`](#qwen3moeqmodel)
+- [`Qwen3NextGPTQ`](#qwen3nextgptq)
+- [`Qwen3OmniMoeGPTQ`](#qwen3omnimoegptq)
+- [`Qwen3QModel`](#qwen3qmodel)
+- [`Qwen4ExpQModel`](#qwen4expqmodel)
+- [`Qwen4ExpTextQModel`](#qwen4exptextqmodel)
+- [`QwenDriveQModel`](#qwendriveqmodel)
+- [`QwenQModel`](#qwenqmodel)
+- [`Raon1MiniQModel`](#raon1miniqmodel)
+- [`RicursiveQModel`](#ricursiveqmodel)
+- [`RwgQModel`](#rwgqmodel)
+- [`SmolVLMQModel`](#smolvlmqmodel)
+- [`SolarOpen2QModel`](#solaropen2qmodel)
+- [`SolarOpenQModel`](#solaropenqmodel)
+- [`Spark2_5QModel`](#spark2_5qmodel)
+- [`Starcoder2QModel`](#starcoder2qmodel)
+- [`TeleChat2QModel`](#telechat2qmodel)
+- [`UnlimitedOCRQModel`](#unlimitedocrqmodel)
+- [`VoxtralGPTQ`](#voxtralgptq)
+- [`Xing4_0QModel`](#xing4_0qmodel)
+- [`XverseQModel`](#xverseqmodel)
+- [`Zamba2QModel`](#zamba2qmodel)
+- [`ZambaQModel`](#zambaqmodel)
+- [`ZDTaichu5QModel`](#zdtaichu5qmodel)
+
+</details>
+<!-- navigation:end -->
+
+<a id="supported-models"></a>
+
+Find the model definition that matches your checkpoint **before** choosing a quantizer. This page is for users checking architecture coverage and contributors locating the wrapper that owns a model's loading and quantization rules.
+
+## 🧭 Choose, use, then inspect
+
+| Your task | Read now | Go deeper |
+| --- | --- | --- |
+| Check a model | Find its exact `config.json` `model_type` in the [index](#index) | Open the definition's source and constraints |
+| Choose a compatible recipe | [Method and dtype guide](Choosing-a-Method-and-Dtype) | [Backends](Inference-Backends) · [Multimodal/MoE](Multimodal-and-MoE-Models) |
+| Add missing coverage | [Developer Guide](Developer-Guide) | [Module-plan requirements](Module-Plan-Guide) |
+
+**Support has layers:** registry lookup, successful loading, quantization method, packed layout, and runtime hardware each have their own gates. A listed definition is not proof of every combination or measured quality/speed. The reference below retains its historical source scope; check the [target revision's registry](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/auto.py) for version-sensitive choices.
+
+**Declaration excerpts are not runnable programs.** The `class Foo(Base):` listings below identify class signatures; text fences intentionally distinguish them from complete Python examples. Do not paste them into a script as class implementations.
+
+**Next:** find your definition below, then use the [Quickstart](Installation-and-Quickstart) or [Loading and Inference](Loading-and-Inference).
 
 > Verified against revision [`39b62765e`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f) of `ModelCloud/GPTQModel` (GPT-QModel 7.11.0).
 
@@ -202,7 +414,7 @@ GPT-QModel resolves a checkpoint's `config.json` `model_type` string to a `BaseQ
 - **Definition:** [`gptqmodel/models/definitions/afmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/afmoe.py)
 - **Summary:** Sparse mixture-of-experts (`afmoe`) architecture; no public Hugging Face base-weights checkpoint located.
 
-```python
+```text
 class AfMoeQModel(BaseQModel):
 ```
 
@@ -254,7 +466,7 @@ class Apertus1p5TextQModel(ApertusQModel):
 - **Definition:** [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/apertus.py)
 - **Summary:** Apertus open-weight multilingual decoder.
 
-```python
+```text
 class ApertusQModel(BaseQModel):
 ```
 
@@ -280,7 +492,7 @@ class AXK2QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/baichuan.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/baichuan.py)
 - **Summary:** Baichuan/Baichuan2 dense decoder family.
 
-```python
+```text
 class BaiChuanQModel(BaseQModel):
 ```
 
@@ -293,7 +505,7 @@ class BaiChuanQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/bailing_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/bailing_moe.py)
 - **Summary:** Bailing/Ling sparse MoE decoders.
 
-```python
+```text
 class BailingMoeQModel(BaseQModel):
 ```
 
@@ -305,7 +517,7 @@ class BailingMoeQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/bloom.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/bloom.py)
 - **Summary:** BLOOM multilingual dense model family.
 
-```python
+```text
 class BloomQModel(BaseQModel):
 ```
 
@@ -318,7 +530,7 @@ class BloomQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/brumby.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/brumby.py)
 - **Summary:** Brumby retentive/attention-hybrid decoder.
 
-```python
+```text
 class BrumbyQModel(BaseQModel):
 ```
 
@@ -331,7 +543,7 @@ class BrumbyQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/chatglm.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/chatglm.py)
 - **Summary:** ChatGLM / GLM-4 dense chat models.
 
-```python
+```text
 class ChatGLMQModel(BaseQModel):
 ```
 
@@ -343,7 +555,7 @@ class ChatGLMQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/codegen.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/codegen.py)
 - **Summary:** CodeGen code-generation decoder family.
 
-```python
+```text
 class CodeGenQModel(BaseQModel):
 ```
 
@@ -356,7 +568,7 @@ class CodeGenQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/cohere2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/cohere2_moe.py)
 - **Summary:** Cohere Command A mixture-of-experts models.
 
-```python
+```text
 class Cohere2MoeQModel(BaseQModel):
 ```
 
@@ -382,7 +594,7 @@ class CohereCompassQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/dbrx_converted.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/dbrx_converted.py)
 - **Summary:** DBRX in the converted (transformers-native) layout. Routed experts expand from `ffn_config.moe_num_experts`; attention norms and router weights remain dense. The original `databricks/*` repos were removed; the link is a community mirror.
 
-```python
+```text
 class DbrxConvertedQModel(BaseQModel):
 ```
 
@@ -394,7 +606,7 @@ class DbrxConvertedQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/dbrx.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/dbrx.py)
 - **Summary:** DBRX original MoE layout. The original `databricks/*` repos were removed; the link is a community mirror.
 
-```python
+```text
 class DbrxQModel(BaseQModel):
 ```
 
@@ -407,7 +619,7 @@ class DbrxQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/decilm.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/decilm.py)
 - **Summary:** DeciLM and NVIDIA Nemotron-NAS variable-depth decoders sharing this layout.
 
-```python
+```text
 class DeciLMQModel(LlamaQModel):
 ```
 
@@ -420,7 +632,7 @@ class DeciLMQModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/deepseek_ocr2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/deepseek_ocr2.py)
 - **Summary:** DeepSeek-OCR-2 document/OCR model.
 
-```python
+```text
 class DeepSeekOCR2QModel(BaseQModel):
 ```
 
@@ -433,7 +645,7 @@ class DeepSeekOCR2QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/deepseek_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/deepseek_v2.py)
 - **Summary:** DeepSeek-V2 MLA + MoE models.
 
-```python
+```text
 class DeepSeekV2QModel(BaseQModel):
 ```
 
@@ -460,7 +672,7 @@ class DeepSeekV32QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/deepseek_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/deepseek_v3.py)
 - **Summary:** DeepSeek-V3.x MLA + MoE models; `kimi_k2` (Kimi K2) reuses the DeepSeek-V3 layout.
 
-```python
+```text
 class DeepSeekV3QModel(BaseQModel):
 ```
 
@@ -473,7 +685,7 @@ class DeepSeekV3QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/deepseek_v4.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/deepseek_v4.py)
 - **Summary:** DeepSeek-V4 generation MLA models.
 
-```python
+```text
 class DeepSeekV4QModel(DeepSeekV3QModel):
 ```
 
@@ -485,7 +697,7 @@ class DeepSeekV4QModel(DeepSeekV3QModel):
 - **Definition:** [`gptqmodel/models/definitions/deepseek_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/deepseek_vl.py)
 - **Summary:** DeepSeek-VL vision-language model.
 
-```python
+```text
 class DeepSeekVLQModel(BaseQModel):
 ```
 
@@ -498,7 +710,7 @@ class DeepSeekVLQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/deepseek_vl_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/deepseek_vl_v2.py)
 - **Summary:** DeepSeek-VL2 MoE vision-language model.
 
-```python
+```text
 class DeepSeekVLV2QModel(BaseQModel):
 ```
 
@@ -540,7 +752,7 @@ class Dots3NoteQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/dots1.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/dots1.py)
 - **Summary:** dots.llm1 dense decoder.
 
-```python
+```text
 class Dots1QModel(BaseQModel):
 ```
 
@@ -552,7 +764,7 @@ class Dots1QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/dream.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/dream.py)
 - **Summary:** Dream diffusion language model.
 
-```python
+```text
 class DreamQModel(LlamaQModel):
 ```
 
@@ -565,7 +777,7 @@ class DreamQModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/ernie4_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/ernie4_5_moe.py)
 - **Summary:** ERNIE 4.5 text MoE.
 
-```python
+```text
 class Ernie4_5_MoeQModel(BaseQModel):
 ```
 
@@ -577,7 +789,7 @@ class Ernie4_5_MoeQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/ernie4_5_vl_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/ernie4_5_vl_moe.py)
 - **Summary:** ERNIE 4.5 VL multimodal MoE. Both text and vision routed-expert families expand from `moe_num_experts`; modality routers and score-correction bias remain dense. See [expert coverage](Multimodal-and-MoE-Models#definition-side-expert-metadata).
 
-```python
+```text
 class Ernie4_5_VLMoeQModel(BaseQModel):
 ```
 
@@ -589,7 +801,7 @@ class Ernie4_5_VLMoeQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/ernie4_5.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/ernie4_5.py)
 - **Summary:** ERNIE 4.5 dense decoder.
 
-```python
+```text
 class Ernie4_5QModel(LlamaQModel):
 ```
 
@@ -614,7 +826,7 @@ class Exaone4_5QModel(BaseQwen3VLGPTQ):
 - **Definition:** [`gptqmodel/models/definitions/exaone4.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/exaone4.py)
 - **Summary:** EXAONE 4.x hybrid-attention decoder.
 
-```python
+```text
 class Exaone4QModel(BaseQModel):
 ```
 
@@ -627,7 +839,7 @@ class Exaone4QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/exaone.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/exaone.py)
 - **Summary:** EXAONE 3.x dense decoder.
 
-```python
+```text
 class ExaOneQModel(BaseQModel):
 ```
 
@@ -639,7 +851,7 @@ class ExaOneQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/falcon_h1.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/falcon_h1.py)
 - **Summary:** Falcon-H1 hybrid attention/SSM decoder.
 
-```python
+```text
 class FalconH1QModel(BaseQModel):
 ```
 
@@ -651,7 +863,7 @@ class FalconH1QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/falcon_mamba.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/falcon_mamba.py)
 - **Summary:** Falcon dense and Mamba-SSM variants (Falcon, Falcon3, Falcon-Mamba).
 
-```python
+```text
 class FalconMambaQModel(BaseQModel):
 ```
 
@@ -677,7 +889,7 @@ class FlintQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/gemma2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/gemma2.py)
 - **Summary:** Gemma 2 dense decoder. Its explicit module tree keeps pre/post-feed-forward norms unquantized. Quantized models with more than 42 decoder layers (the 27B layout) require vLLM/SGLang with FlashInfer; an unsupported wrapper raises the documented `ValueError`, while an unquantized wrapper warns.
 
-```python
+```text
 class Gemma2QModel(LlamaQModel):
 ```
 
@@ -689,7 +901,7 @@ class Gemma2QModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/gemma3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/gemma3.py)
 - **Summary:** Gemma 3 multimodal checkpoints (vision + text). The decoder tree preserves Q/K and pre/post-feed-forward norm weights as non-quantized leaves, using the same decoder declarations as the text model.
 
-```python
+```text
 class Gemma3ForConditionalGenerationGPTQ(BaseQModel):
 ```
 
@@ -701,7 +913,7 @@ class Gemma3ForConditionalGenerationGPTQ(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/gemma3n.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/gemma3n.py)
 - **Summary:** Gemma 3n multimodal checkpoints.
 
-```python
+```text
 class Gemma3nForConditionalGenerationGPTQ(BaseQModel):
 ```
 
@@ -713,7 +925,7 @@ class Gemma3nForConditionalGenerationGPTQ(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/gemma3n.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/gemma3n.py)
 - **Summary:** Gemma 3n text decoder (MatFormer).
 
-```python
+```text
 class Gemma3nTextQModel(LlamaQModel):
 ```
 
@@ -725,7 +937,7 @@ class Gemma3nTextQModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/gemma3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/gemma3.py)
 - **Summary:** Gemma 3 text decoder. Its explicit module tree preserves per-head `self_attn.q_norm`/`k_norm` and pre/post-feed-forward norm weights as non-quantized leaves.
 
-```python
+```text
 class Gemma3QModel(LlamaQModel):
 ```
 
@@ -790,7 +1002,7 @@ class Gemma4UnifiedTextQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/glm4_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/glm4_moe.py)
 - **Summary:** GLM-4.x text MoE models.
 
-```python
+```text
 class GLM4MoEGPTQ(BaseQModel):
 ```
 
@@ -803,7 +1015,7 @@ class GLM4MoEGPTQ(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/glm4_moe_lite.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/glm4_moe_lite.py)
 - **Summary:** GLM-4 MoE lite variant.
 
-```python
+```text
 class Glm4MoeLiteQModel(BaseQModel):
 ```
 
@@ -815,7 +1027,7 @@ class Glm4MoeLiteQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/glm4v.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/glm4v.py)
 - **Summary:** GLM-4.xV multimodal decoder.
 
-```python
+```text
 class Glm4vGPTQ(BaseQModel):
 ```
 
@@ -828,7 +1040,7 @@ class Glm4vGPTQ(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/glm4v_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/glm4v_moe.py)
 - **Summary:** GLM-4V / GLM-4.5V multimodal MoE.
 
-```python
+```text
 class Glm4vMoeQModel(Glm4vGPTQ):
 ```
 
@@ -840,7 +1052,7 @@ class Glm4vMoeQModel(Glm4vGPTQ):
 - **Definition:** [`gptqmodel/models/definitions/glm4v_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/glm4v_moe.py)
 - **Summary:** Text decoder of GLM-4V MoE checkpoints.
 
-```python
+```text
 class Glm4vMoeTextQModel(Glm4vMoeQModel):
 ```
 
@@ -866,7 +1078,7 @@ class Glm5NextQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/glmasr.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/glmasr.py)
 - **Summary:** GLM-ASR speech model. Uses `AutoModelForMultimodalLM` for the complete conditional-generation wrapper, with decoder `model.language_model.layers`, rotary state `model.language_model.rotary_emb`, and top-level `lm_head`.
 
-```python
+```text
 class GlmASRGPTQ(BaseQModel):
 ```
 
@@ -879,7 +1091,7 @@ class GlmASRGPTQ(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/glm_moe_dsa.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/glm_moe_dsa.py)
 - **Summary:** GLM MoE variants with deep sparse attention (DSA).
 
-```python
+```text
 class GlmMoeDsaQModel(BaseQModel):
 ```
 
@@ -891,7 +1103,7 @@ class GlmMoeDsaQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/glm_ocr.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/glm_ocr.py)
 - **Summary:** GLM-OCR document model with Qwen3-VL image+text calibration/capture. Image batches require processor-produced `mm_token_type_ids` for multimodal RoPE; the vision tower remains dense. See [multimodal calibration](Multimodal-and-MoE-Models#glm-ocr-minimax-m3-vl-qwen3-omni-and-nemotron-omni-calibration).
 
-```python
+```text
 class GlmOCRGPTQ(BaseQwen3VLGPTQ):
 ```
 
@@ -903,7 +1115,7 @@ class GlmOCRGPTQ(BaseQwen3VLGPTQ):
 - **Definition:** [`gptqmodel/models/definitions/glm.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/glm.py)
 - **Summary:** GLM-4 dense decoder.
 
-```python
+```text
 class GlmQModel(BaseQModel):
 ```
 
@@ -915,7 +1127,7 @@ class GlmQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/gpt2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/gpt2.py)
 - **Summary:** GPT-2 dense decoder.
 
-```python
+```text
 class GPT2QModel(BaseQModel):
 ```
 
@@ -927,7 +1139,7 @@ class GPT2QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/gpt_bigcode.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/gpt_bigcode.py)
 - **Summary:** StarCoder (first generation) code model.
 
-```python
+```text
 class GptBigCodeQModel(BaseQModel):
 ```
 
@@ -939,7 +1151,7 @@ class GptBigCodeQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/gptj.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/gptj.py)
 - **Summary:** GPT-J dense decoder.
 
-```python
+```text
 class GptJQModel(BaseQModel):
 ```
 
@@ -951,7 +1163,7 @@ class GptJQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/gpt_neo.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/gpt_neo.py)
 - **Summary:** GPT-Neo dense decoder.
 
-```python
+```text
 class GptNeoQModel(BaseQModel):
 ```
 
@@ -963,7 +1175,7 @@ class GptNeoQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/gpt_neox.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/gpt_neox.py)
 - **Summary:** GPT-NeoX / Pythia dense decoders.
 
-```python
+```text
 class GPTNeoXQModel(BaseQModel):
 ```
 
@@ -976,7 +1188,7 @@ class GPTNeoXQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/gpt_oss.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/gpt_oss.py)
 - **Summary:** gpt-oss open-weight MoE models.
 
-```python
+```text
 class GPTOSSGPTQ(BaseQModel):
 ```
 
@@ -989,7 +1201,7 @@ class GPTOSSGPTQ(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/granitemoehybrid.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/granitemoehybrid.py)
 - **Summary:** Granite 4.0-h hybrid Mamba/attention + MoE models.
 
-```python
+```text
 class GraniteMoeHybridQModel(BaseQModel):
 ```
 
@@ -1044,7 +1256,7 @@ class GraniteSWAQModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/grinmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/grinmoe.py)
 - **Summary:** GRIN MoE, released as Phi-3.5-MoE.
 
-```python
+```text
 class GrinMoeQModel(BaseQModel):
 ```
 
@@ -1056,7 +1268,7 @@ class GrinMoeQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/hrm_text.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/hrm_text.py)
 - **Summary:** Hierarchical Reasoning Model text decoder. Calibration captures every L/H invocation in the real recurrent forward, with layer-specific caches rather than a single flattened pass. The capture materializes the complete model; see [calibration lifecycle](Quantization-Lifecycle#stageinputscapture).
 
-```python
+```text
 class HrmTextQModel(BaseQModel):
 ```
 
@@ -1082,7 +1294,7 @@ class HunYuanDenseV1QModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/hunyuan_v1_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/hunyuan_v1_moe.py)
 - **Summary:** Hunyuan-A13B MoE (V1 layout).
 
-```python
+```text
 class HunYuanMoEV1QModel(BaseQModel):
 ```
 
@@ -1108,7 +1320,7 @@ class HunYuanVLQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/hymba.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/hymba.py)
 - **Summary:** Hymba hybrid attention/Mamba decoder.
 
-```python
+```text
 class HymbaQModel(BaseQModel):
 ```
 
@@ -1121,7 +1333,7 @@ class HymbaQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/hy_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/hy_v3.py)
 - **Summary:** HYV3 hybrid layout: dense first MLP layer followed by sparse MoE layers; no public HF base-weights checkpoint located.
 
-```python
+```text
 class HYV3QModel(BaseQModel):
 ```
 
@@ -1134,7 +1346,7 @@ class HYV3QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/inkling.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/inkling.py)
 - **Summary:** Inkling multimodal model.
 
-```python
+```text
 class InklingMMQModel(BaseQModel):
 ```
 
@@ -1147,7 +1359,7 @@ class InklingMMQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/instella.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/instella.py)
 - **Summary:** AMD Instella open decoder.
 
-```python
+```text
 class InstellaQModel(LlamaQModel):
 ```
 
@@ -1159,7 +1371,7 @@ class InstellaQModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/internlm2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/internlm2.py)
 - **Summary:** InternLM2 dense decoder.
 
-```python
+```text
 class InternLM2QModel(BaseQModel):
 ```
 
@@ -1171,7 +1383,7 @@ class InternLM2QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/internlm.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/internlm.py)
 - **Summary:** InternLM dense decoder.
 
-```python
+```text
 class InternLMQModel(LlamaQModel):
 ```
 
@@ -1184,7 +1396,7 @@ class InternLMQModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/interns1.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/interns1.py)
 - **Summary:** Intern-S1 multimodal scientific model.
 
-```python
+```text
 class InternS1QModel(BaseQModel):
 ```
 
@@ -1197,7 +1409,7 @@ class InternS1QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/intern_s2_preview.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/intern_s2_preview.py)
 - **Summary:** Intern-S2 preview multimodal MoE.
 
-```python
+```text
 class InternS2PreviewQModel(BaseQModel):
 ```
 
@@ -1210,7 +1422,7 @@ class InternS2PreviewQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/internvl_chat.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/internvl_chat.py)
 - **Summary:** InternVL-Chat vision-language models.
 
-```python
+```text
 class InternVLChatQModel(BaseQModel):
 ```
 
@@ -1299,7 +1511,7 @@ class KimiLinearQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/kimi_k25.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/kimi_k25.py)
 - **Summary:** Kimi K2.5 model.
 
-```python
+```text
 class KimiK25QModel(BaseQModel):
 ```
 
@@ -1312,7 +1524,7 @@ class KimiK25QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/klear.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/klear.py)
 - **Summary:** Klear reasoning MoE.
 
-```python
+```text
 class KlearQModel(BaseQModel):
 ```
 
@@ -1325,7 +1537,7 @@ class KlearQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/laguna.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/laguna.py)
 - **Summary:** Laguna multimodal code models.
 
-```python
+```text
 class LagunaQModel(BaseQModel):
 ```
 
@@ -1338,7 +1550,7 @@ class LagunaQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/lfm2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/lfm2_moe.py)
 - **Summary:** LFM2 MoE. Transformers 5.22 uses attention `out_proj` and defused routed-expert `gate_proj`/`up_proj`/`down_proj`; the dense MLP retains `w1`/`w3`/`w2`.
 
-```python
+```text
 class LFM2MoeQModel(BaseQModel):
 ```
 
@@ -1350,7 +1562,7 @@ class LFM2MoeQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/lfm2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/lfm2.py)
 - **Summary:** LFM2 liquid-architecture decoder.
 
-```python
+```text
 class LFM2QModel(BaseQModel):
 ```
 
@@ -1362,7 +1574,7 @@ class LFM2QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/lfm2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/lfm2_vl.py)
 - **Summary:** LFM2.5-VL multimodal.
 
-```python
+```text
 class LFM2VLQModel(BaseQModel):
 ```
 
@@ -1375,7 +1587,7 @@ class LFM2VLQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/lfm3_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/lfm3_omni.py)
 - **Summary:** LFM3-Omni multimodal: LFM3 text decoder plus audio encoder, depth decoder, vision tower and projectors; only the text decoder's linear projections are quantized.
 
-```python
+```text
 class LFM3OmniQModel(LFM3QModel):
 ```
 
@@ -1388,7 +1600,7 @@ class LFM3OmniQModel(LFM3QModel):
 - **Definition:** [`gptqmodel/models/definitions/lfm3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/lfm3.py)
 - **Summary:** LFM3 tri-hybrid decoder alternating depthwise short-conv, full-attention and sliding-attention layers.
 
-```python
+```text
 class LFM3QModel(BaseQModel):
 ```
 
@@ -1401,7 +1613,7 @@ class LFM3QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/lfm3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/lfm3_vl.py)
 - **Summary:** LFM3-VL multimodal: LFM3 text decoder plus vision tower and multimodal projector.
 
-```python
+```text
 class LFM3VLQModel(LFM3QModel):
 ```
 
@@ -1414,7 +1626,7 @@ class LFM3VLQModel(LFM3QModel):
 - **Definition:** [`gptqmodel/models/definitions/llada2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/llada2.py)
 - **Summary:** LLaDA2 MoE diffusion language models.
 
-```python
+```text
 class LLaDA2MoeQModel(BaseQModel):
 ```
 
@@ -1427,7 +1639,7 @@ class LLaDA2MoeQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/llama4.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/llama4.py)
 - **Summary:** Llama 4 multimodal MoE checkpoints.
 
-```python
+```text
 class Llama4QModel(BaseQModel):
 ```
 
@@ -1439,7 +1651,7 @@ class Llama4QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/llama4.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/llama4.py)
 - **Summary:** Text decoder of Llama 4 checkpoints.
 
-```python
+```text
 class Llama4TextQModel(Llama4QModel):
 ```
 
@@ -1451,7 +1663,7 @@ class Llama4TextQModel(Llama4QModel):
 - **Definition:** [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/llama.py)
 - **Summary:** Llama-family dense decoders; also covers Llama-layout derivatives (Llama 2/3.x, many community models), including OLMo (`olmo`) and Helium (`helium`). These aliases reuse `model.layers.#` attention/MLP projections and `model.norm`; they are not separate definition classes. OLMo 2, OLMo 3, and OLMoE have separate definitions. Original OLMo's norms are non-affine: selecting them for norm tuning raises a missing trainable-gain error. Ordinary projection quantization does not imply norm-tuning support; see [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree).
 
-```python
+```text
 class LlamaQModel(BaseQModel):
 ```
 
@@ -1476,7 +1688,7 @@ class LlavaQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/llava_qwen2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/llava_qwen2.py)
 - **Summary:** LLaVA variants built on Qwen-2 backbones.
 
-```python
+```text
 class LlavaQwen2QModel(BaseQModel):
 ```
 
@@ -1503,7 +1715,7 @@ class LocateAnythingQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/longcat_flash.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/longcat_flash.py)
 - **Summary:** LongCat-Flash MoE with zero-computation experts.
 
-```python
+```text
 class LongCatFlashQModel(BaseQModel):
 ```
 
@@ -1530,7 +1742,7 @@ class MageVLQModel(BaseQwen3VLGPTQ):
 - **Definition:** [`gptqmodel/models/definitions/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/mimo.py)
 - **Summary:** MiMo reasoning models.
 
-```python
+```text
 class MimoQModel(LlamaQModel):
 ```
 
@@ -1550,7 +1762,7 @@ class MimoQModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/mimo_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/mimo_v2.py)
 - **Summary:** MiMo-V2.x hybrid-attention MoE models.
 
-```python
+```text
 class MimoV2QModel(BaseQModel):
 ```
 
@@ -1562,7 +1774,7 @@ class MimoV2QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/minicpm3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/minicpm3.py)
 - **Summary:** MiniCPM3 dense decoder.
 
-```python
+```text
 class MiniCpm3QModel(BaseQModel):
 ```
 
@@ -1574,7 +1786,7 @@ class MiniCpm3QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/minicpm.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/minicpm.py)
 - **Summary:** MiniCPM 1.x/2.x dense decoder.
 
-```python
+```text
 class MiniCPMGPTQ(BaseQModel):
 ```
 
@@ -1587,7 +1799,7 @@ class MiniCPMGPTQ(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/minicpm_o.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/minicpm_o.py)
 - **Summary:** MiniCPM-o omni-modal model.
 
-```python
+```text
 class MiniCPMOQModel(BaseQModel):
 ```
 
@@ -1599,7 +1811,7 @@ class MiniCPMOQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/minicpmv_4_6.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/minicpmv_4_6.py)
 - **Summary:** MiniCPM-V 4.5/4.6.
 
-```python
+```text
 class MiniCPMV4_6QModel(BaseQModel):
 ```
 
@@ -1612,7 +1824,7 @@ class MiniCPMV4_6QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/minicpmv.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/minicpmv.py)
 - **Summary:** MiniCPM-V multimodal models.
 
-```python
+```text
 class MiniCPMVQModel(BaseQModel):
 ```
 
@@ -1653,7 +1865,7 @@ class MiniMaxQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/minimax_m3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/minimax_m3_vl.py)
 - **Summary:** MiniMax-M3 multimodal models with native processor-based image+text calibration. Use `batch_size=1`; the conversation media adapter is image-only. See [multimodal calibration](Multimodal-and-MoE-Models#glm-ocr-minimax-m3-vl-qwen3-omni-and-nemotron-omni-calibration).
 
-```python
+```text
 class MiniMaxM3VLGPTQ(BaseQModel):
 ```
 
@@ -1665,7 +1877,7 @@ class MiniMaxM3VLGPTQ(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/ministral3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/ministral3.py)
 - **Summary:** Ministral 3 dense decoder.
 
-```python
+```text
 class Ministral3GPTQ(BaseQModel):
 ```
 
@@ -1677,7 +1889,7 @@ class Ministral3GPTQ(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/mistral3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/mistral3.py)
 - **Summary:** Mistral Small 3.x multimodal models.
 
-```python
+```text
 class Mistral3GPTQ(BaseQModel):
 ```
 
@@ -1690,7 +1902,7 @@ class Mistral3GPTQ(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/mixtral.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/mixtral.py)
 - **Summary:** Mixtral sparse MoE.
 
-```python
+```text
 class MixtralQModel(BaseQModel):
 ```
 
@@ -1702,7 +1914,7 @@ class MixtralQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/mllama.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/mllama.py)
 - **Summary:** Llama 3.2 Vision multimodal checkpoints.
 
-```python
+```text
 class MLlamaQModel(BaseQModel):
 ```
 
@@ -1714,7 +1926,7 @@ class MLlamaQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/mllama.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/mllama.py)
 - **Summary:** Text decoder of mllama (Llama 3.2 Vision) checkpoints.
 
-```python
+```text
 class MLlamaTextQModel(MLlamaQModel):
 ```
 
@@ -1727,7 +1939,7 @@ class MLlamaTextQModel(MLlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/mobilellm.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/mobilellm.py)
 - **Summary:** MobileLLM sub-billion-parameter decoders.
 
-```python
+```text
 class MobileLLMQModel(LlamaQModel):
 ```
 
@@ -1739,7 +1951,7 @@ class MobileLLMQModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/moss.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/moss.py)
 - **Summary:** MOSS models.
 
-```python
+```text
 class MossQModel(BaseQModel):
 ```
 
@@ -1751,7 +1963,7 @@ class MossQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/mpt.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/mpt.py)
 - **Summary:** MPT-7B family. The original `mosaicml/*` repos were removed from HF; the link is a surviving Apache-2.0 mirror.
 
-```python
+```text
 class MptQModel(BaseQModel):
 ```
 
@@ -1763,7 +1975,7 @@ class MptQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/muse_glimmer.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/muse_glimmer.py)
 - **Summary:** Muse-Glimmer multimodal model.
 
-```python
+```text
 class MuseGlimmerQModel(BaseQModel):
 ```
 
@@ -1804,7 +2016,7 @@ class NemotronHPuzzleQModel(NemotronHQModel):
 - **Definition:** [`gptqmodel/models/definitions/nemotron_h.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/nemotron_h.py)
 - **Summary:** Nemotron-H hybrid Mamba/attention (+MoE) models. The Transformers 5.22 decoder root is `model.layers`, not `backbone.layers`; legacy mixer patching is guarded by the installed API.
 
-```python
+```text
 class NemotronHQModel(BaseQModel):
 ```
 
@@ -1817,7 +2029,7 @@ class NemotronHQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/nemotron_labs_diffusion.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/nemotron_labs_diffusion.py)
 - **Summary:** Nemotron Labs diffusion language models.
 
-```python
+```text
 class NemotronLabsDiffusionQModel(BaseQModel):
 ```
 
@@ -1854,7 +2066,7 @@ class Olmo2QModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/olmo3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/olmo3.py)
 - **Summary:** OLMo 3 dense decoder.
 
-```python
+```text
 class Olmo3QModel(BaseQModel):
 ```
 
@@ -1907,7 +2119,7 @@ class OpenVLAQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/opt.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/opt.py)
 - **Summary:** OPT dense decoder family.
 
-```python
+```text
 class OptQModel(BaseQModel):
 ```
 
@@ -1933,7 +2145,7 @@ class OuroQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/ovis2_5.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/ovis2_5.py)
 - **Summary:** Ovis2.5 multimodal models.
 
-```python
+```text
 class Ovis2_5QModel(BaseQModel):
 ```
 
@@ -1946,7 +2158,7 @@ class Ovis2_5QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/ovis2_6_moe.py)
 - **Summary:** Ovis2.6 MoE multimodal models.
 
-```python
+```text
 class Ovis2_6_MoeQModel(Ovis2_5QModel):
 ```
 
@@ -1958,7 +2170,7 @@ class Ovis2_6_MoeQModel(Ovis2_5QModel):
 - **Definition:** [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/ovis2_6_moe.py)
 - **Summary:** Ovis2.6-Next multimodal models.
 
-```python
+```text
 class Ovis2_6_NextQModel(Ovis2_6_MoeQModel):
 ```
 
@@ -1970,7 +2182,7 @@ class Ovis2_6_NextQModel(Ovis2_6_MoeQModel):
 - **Definition:** [`gptqmodel/models/definitions/ovis2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/ovis2.py)
 - **Summary:** Ovis2 multimodal models.
 
-```python
+```text
 class Ovis2QModel(BaseQModel):
 ```
 
@@ -1982,7 +2194,7 @@ class Ovis2QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/ovis.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/ovis.py)
 - **Summary:** Ovis 1.x multimodal models.
 
-```python
+```text
 class OvisQModel(BaseQModel):
 ```
 
@@ -1994,7 +2206,7 @@ class OvisQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/pangu_alpha.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/pangu_alpha.py)
 - **Summary:** Pangu-α; HF checkpoint hosted under the ModelCloud org.
 
-```python
+```text
 class PanguAlphaQModel(BaseQModel):
 ```
 
@@ -2006,7 +2218,7 @@ class PanguAlphaQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/phi3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/phi3.py)
 - **Summary:** Phi-3.x family.
 
-```python
+```text
 class Phi3QModel(BaseQModel):
 ```
 
@@ -2018,7 +2230,7 @@ class Phi3QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/phi4.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/phi4.py)
 - **Summary:** Phi-4 multimodal.
 
-```python
+```text
 class Phi4MMGPTQ(BaseQModel):
 ```
 
@@ -2030,7 +2242,7 @@ class Phi4MMGPTQ(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/phi3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/phi3.py)
 - **Summary:** Phi-3.5-MoE sparse MoE.
 
-```python
+```text
 class PhiMoEGPTQForCausalLM(BaseQModel):
 ```
 
@@ -2042,7 +2254,7 @@ class PhiMoEGPTQForCausalLM(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/phi.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/phi.py)
 - **Summary:** Phi-1/2 decoders.
 
-```python
+```text
 class PhiQModel(BaseQModel):
 ```
 
@@ -2054,7 +2266,7 @@ class PhiQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/qwen2_5_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/qwen2_5_omni.py)
 - **Summary:** Qwen2.5-Omni omni-modal.
 
-```python
+```text
 class Qwen2_5_OmniGPTQ(BaseQwen2_5_OmniGPTQ):
 ```
 
@@ -2066,7 +2278,7 @@ class Qwen2_5_OmniGPTQ(BaseQwen2_5_OmniGPTQ):
 - **Definition:** [`gptqmodel/models/definitions/qwen2_5_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/qwen2_5_vl.py)
 - **Summary:** Qwen2.5-VL multimodal.
 
-```python
+```text
 class Qwen2_5_VLQModel(BaseQwen2VLGPTQ):
 ```
 
@@ -2078,7 +2290,7 @@ class Qwen2_5_VLQModel(BaseQwen2VLGPTQ):
 - **Definition:** [`gptqmodel/models/definitions/qwen2_audio.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/qwen2_audio.py)
 - **Summary:** Qwen2-Audio models.
 
-```python
+```text
 class Qwen2AudioGPTQ(BaseQModel):
 ```
 
@@ -2104,7 +2316,7 @@ class Qwen2MoeQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/qwen2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/qwen2.py)
 - **Summary:** Qwen2 dense decoders.
 
-```python
+```text
 class Qwen2QModel(LlamaQModel):
 ```
 
@@ -2116,7 +2328,7 @@ class Qwen2QModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/qwen2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/qwen2_vl.py)
 - **Summary:** Qwen2-VL multimodal.
 
-```python
+```text
 class Qwen2VLQModel(BaseQwen2VLGPTQ):
 ```
 
@@ -2129,7 +2341,7 @@ class Qwen2VLQModel(BaseQwen2VLGPTQ):
 - **Definition:** [`gptqmodel/models/definitions/qwen3_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/qwen3_5_moe.py)
 - **Summary:** Qwen 3.5/3.6 MoE multimodal.
 
-```python
+```text
 class Qwen3_5_MoeQModel(BaseQwen3VLGPTQ):
 ```
 
@@ -2193,7 +2405,7 @@ class Qwen3_VL_MoeQModel(BaseQwen3VLGPTQ):
 - **Definition:** [`gptqmodel/models/definitions/qwen3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/qwen3_vl.py)
 - **Summary:** Qwen3-VL dense multimodal.
 
-```python
+```text
 class Qwen3_VLQModel(BaseQwen3VLGPTQ):
 ```
 
@@ -2206,7 +2418,7 @@ class Qwen3_VLQModel(BaseQwen3VLGPTQ):
 - **Definition:** [`gptqmodel/models/definitions/qwen3_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/qwen3_moe.py)
 - **Summary:** Qwen3 MoE.
 
-```python
+```text
 class Qwen3MoeQModel(BaseQModel):
 ```
 
@@ -2233,7 +2445,7 @@ class Qwen3NextGPTQ(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/qwen3_omni_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/qwen3_omni_moe.py)
 - **Summary:** Qwen3-Omni omni-modal MoE with processor-based image+text calibration. The conversation media adapter is image-only, not an audio/video calibration path. See [multimodal calibration](Multimodal-and-MoE-Models#glm-ocr-minimax-m3-vl-qwen3-omni-and-nemotron-omni-calibration).
 
-```python
+```text
 class Qwen3OmniMoeGPTQ(BaseQModel):
 ```
 
@@ -2298,7 +2510,7 @@ class QwenDriveQModel(Qwen3_5QModel):
 - **Definition:** [`gptqmodel/models/definitions/qwen.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/qwen.py)
 - **Summary:** Qwen 1.x/1.5 dense decoders.
 
-```python
+```text
 class QwenQModel(BaseQModel):
 ```
 
@@ -2325,7 +2537,7 @@ class Raon1MiniQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/ricursive.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/ricursive.py)
 - **Summary:** Ricursive Ripple uses a Llama-like decoder tree with an additional attention `g_proj`, per-head Q/K RMSNorm, and pre/post-feedforward norms. Each layer quantizes attention q/k/v/g/o and MLP gate/up/down projections. Load with `trust_remote_code=True` only for checkpoint code you trust. GPT-QModel automatically applies Transformers 5 generation/cache/mask compatibility fixes when needed; checkpoints declaring their own native fix are left alone. See [Model Definitions](Model-Definitions-and-Module-Tree#ricursive-ripple) for value-residual input-sharing constraints.
 
-```python
+```text
 class RicursiveQModel(BaseQModel):
 ```
 
@@ -2337,7 +2549,7 @@ class RicursiveQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/rw.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/rw.py)
 - **Summary:** RWKV recurrent (World/Finch) models.
 
-```python
+```text
 class RwgQModel(BaseQModel):
 ```
 
@@ -2349,7 +2561,7 @@ class RwgQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/smolvlm.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/smolvlm.py)
 - **Summary:** SmolVLM compact multimodal models.
 
-```python
+```text
 class SmolVLMQModel(BaseQModel):
 ```
 
@@ -2403,7 +2615,7 @@ class Spark2_5QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/starcoder2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/starcoder2.py)
 - **Summary:** StarCoder2 code models.
 
-```python
+```text
 class Starcoder2QModel(BaseQModel):
 ```
 
@@ -2416,7 +2628,7 @@ class Starcoder2QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/telechat2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/telechat2.py)
 - **Summary:** TeleChat2 dense decoders.
 
-```python
+```text
 class TeleChat2QModel(BaseQModel):
 ```
 
@@ -2442,7 +2654,7 @@ class UnlimitedOCRQModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/voxtral.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/voxtral.py)
 - **Summary:** Voxtral audio+text models.
 
-```python
+```text
 class VoxtralGPTQ(BaseQModel):
 ```
 
@@ -2468,7 +2680,7 @@ class Xing4_0QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/xverse.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/xverse.py)
 - **Summary:** XVERSE dense decoder.
 
-```python
+```text
 class XverseQModel(LlamaQModel):
 ```
 
@@ -2480,7 +2692,7 @@ class XverseQModel(LlamaQModel):
 - **Definition:** [`gptqmodel/models/definitions/zamba2.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/zamba2.py)
 - **Summary:** Zamba2 Mamba/attention hybrid.
 
-```python
+```text
 class Zamba2QModel(BaseQModel):
 ```
 
@@ -2492,7 +2704,7 @@ class Zamba2QModel(BaseQModel):
 - **Definition:** [`gptqmodel/models/definitions/zamba.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/zamba.py)
 - **Summary:** Zamba Mamba/attention hybrid.
 
-```python
+```text
 class ZambaQModel(BaseQModel):
 ```
 

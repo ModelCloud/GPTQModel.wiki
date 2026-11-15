@@ -1,36 +1,50 @@
-# EoRA (Eigenspace Low-Rank Adapter)
+# 🧩 EoRA: recover quality with a low-rank adapter
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
-- [Concepts and mathematics](#concepts-and-mathematics)
-- [Usage](#usage)
-- [Adapter configuration reference](#adapter-configuration-reference)
-- [Save, load, and correction lifecycle](#save-load-and-correction-lifecycle)
-- [Processor and package internals](#processor-and-package-internals)
-- [PEFT training and loading](#peft-training-and-loading)
-- [Repository examples and evaluation](#repository-examples-and-evaluation)
-- [Pitfalls and edge cases](#pitfalls-and-edge-cases)
-- [Source files](#source-files)
-- [See also](#see-also)
+- [🚀 Use it: generate, save, and reload](#-use-it-generate-save-and-reload)
+- [🧠 Go deeper: mathematics and deployment reference](#-go-deeper-mathematics-and-deployment-reference)
 
 </details>
 <!-- navigation:end -->
+
+<a id="eora-eigenspace-low-rank-adapter"></a>
+
+EoRA adds a small floating-point correction alongside a quantized model to recover some of the output error from compression—without gradient-based adapter training.
+
+**For:** readers who have the original model, representative calibration data, and an adapter-capable deployment path. If you only have a packed checkpoint, read the [prerequisites](#overview) before starting.
 
 ## Overview
 
 EoRA recovers part of the output error introduced by weight quantization using a low-rank correction. It measures activation statistics on calibration data, factors the difference between the original and dequantized weights in an activation-weighted eigenspace, and saves the resulting factors as a LoRA-compatible adapter.
 
+The method comes from [EoRA: Training-free Compensation for Compressed LLM with Eigenspace Low-Rank Approximation](https://arxiv.org/abs/2410.21271) and the [NVlabs reference](https://github.com/NVlabs/EoRA).
+
 EoRA is **training-free**: adapter generation uses covariance accumulation, an eigendecomposition, and an SVD, rather than a gradient-based fine-tuning loop. It still requires calibration forward passes and access to the original floating-point weights. It can run during quantization or generate an adapter afterward for an existing compatible quantized checkpoint.
 
 The quantized base and the adapter remain separate at inference. EoRA does not change the base checkpoint's quantization method or bit width, and the low-rank factors are floating-point tensors rather than packed low-bit weights.
 
-This page documents source revision [`1acb30fe920ce097a0a04686f1ba2dee84416287`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287). The remote-loading restrictions and PEFT integration notes below apply to that revision.
+API and loading guidance was checked against public source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). Older pinned links below preserve historical source/recipe evidence; they are not a recommendation to install those historical dependency versions.
+
+### 🧭 Is this the right recovery tool?
+
+| Choose EoRA when… | Consider another path when… |
+| --- | --- |
+| You can keep a matching quantized base **and** an adapter together. | Your deployment engine cannot apply the adapter; use a supported base-only recipe or deliberately merge into dense weights and requantize. |
+| You have the exact original weights and calibration inputs. | You only have a low-bit checkpoint: EoRA cannot infer the missing original residual. |
+| You want training-free compensation rather than task fine-tuning. | You need gradient-based task adaptation: see [PEFT training and loading](#peft-training-and-loading). |
+| You can afford eigensolve/SVD generation and two low-rank matmuls at inference. | Calibration memory or runtime overhead is unacceptable: compare the base model first, or explore [GSQ](GSQ) on a supported recipe. |
+
+**Prerequisites:** corresponding original/quantized modules; Torch FP64 eigensolve and FP32 SVD on the generation device; FP16/BF16 replay weights; an inference backend declaring `Lora` support. NVIDIA CUDA and AMD ROCm requirements remain backend- and architecture-specific; a portable factorization formula is not a qualification of every kernel.
+
+**Read in three passes:** [generate and reload](#usage) → [understand the weighted residual](#concepts-and-mathematics) → [loading, metadata, and PEFT details](#save-load-and-correction-lifecycle).
+
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -50,88 +64,15 @@ This page documents source revision [`1acb30fe920ce097a0a04686f1ba2dee84416287`]
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/eora.svg)
 <!-- workflow:end -->
 
-## Concepts and mathematics
+## 🚀 Use it: generate, save, and reload
 
-### The correction being approximated
+### Usage
 
-For a linear layer with weight $W\in\mathbb{R}^{d_{out}\times d_{in}}$, let $W_q$ be the dequantized packed weight and $\Delta=W-W_q$. EoRA constructs
-
-```math
-B\in\mathbb{R}^{d_{out}\times r},\qquad
-A\in\mathbb{R}^{r\times d_{in}}
-```
-
-so that $BA$ approximates the important part of $\Delta$ for the observed activations. For row-vector input $X$, inference is conceptually
-
-```math
-Y=XW_q^T+(XA^T)B^T+b.
-```
-
-Ordinary truncated SVD of $\Delta$ minimizes an unweighted weight-space error. EoRA instead scales the residual by an eigenspace transform derived from calibration inputs, emphasizing directions that those inputs exercise.
-
-### Activation-statistic accumulation
-
-`eora_process_input` receives the forward-hook input tuple. It takes `input[0]`, converts it to FP32, promotes a two-dimensional input to a batch of one, and computes:
-
-```math
-C_t=\sum_{b=1}^{B_t}X_b^TX_b,
-\qquad n_t=B_tS_t.
-```
-
-Here $S_t$ is the captured sequence length. The helper returns raw FP32 sums and the activation-token count; its retained `sample_size` parameter no longer scales each contribution. The processor sums device-local contributions and normalizes once:
-
-```math
-C=\frac{\sum_t C_t}{\sum_t n_t}.
-```
-
-This is an uncentered activation second moment, not mean-centered covariance. It no longer applies a batch-order-dependent scale-product recurrence.
-
-Accumulation stays on the originating device. Each device record stores its raw total and token count. Finalization moves contributions to the target device, sums them, and divides by the total count; zero-token statistics raise `RuntimeError`. `merge_eora_segments` has been removed.
-
-### Eigenspace scaling, numerical rank, and SVD
-
-`eora_compute_lora` receives the FP32 weight residual and the accumulated scaling matrix $C$:
-
-1. Convert $C$ to FP64 and compute $C=Q\Lambda Q^T$ with `torch.linalg.eigh`.
-2. Reject non-finite eigenvalues.
-3. Retain eigenvalues satisfying $\lambda_i>\lambda_{max}\tau$, with
-   $\tau=\min(1,\max(1,d_{in})\,\epsilon_{FP32})$ and $\lambda_{max}$ clamped to at least zero.
-4. Set the square roots and reciprocal square roots of discarded eigenvalues to zero. Negative, zero, and numerically insignificant directions are discarded; they are not inverted or shifted to an arbitrary positive floor.
-5. Form $S_C=Q\sqrt{\Lambda}$ and $S_C^+=\Lambda^{-1/2}Q^T$, with discarded directions zeroed, and convert both transforms to FP32.
-6. Compute the reduced SVD of $\Delta S_C=U\Sigma V^T$.
-7. Keep the first requested $r$ singular components and split their singular values between the factors:
-
-```math
-B=U_r\sqrt{\Sigma_r},\qquad
-A=\sqrt{\Sigma_r}V_r^TS_C^+.
-```
-
-The returned factors are cast to the requested module dtype. Thus the eigensolve is FP64, while the scaled residual and SVD are FP32. A warning reports discarded eigenvalues and the cutoff when the calibration matrix is numerically rank deficient.
-
-If covariance has unsupported/null directions, this is a truncated pseudoinverse, not an exact inverse on the entire feature space. A requested rank beyond the available SVD dimension is sliced down by Torch; the function does not create additional independent components or pad the factors to the requested rank.
-
-The exact factorization API is:
-
-```python
-def eora_compute_lora(
-        w_wq_delta: Tensor,
-        name: str,
-        eigen_scaling_diag_matrix: torch.Tensor,
-        rank: int,
-        dtype: torch.dtype,
-        device: torch.device,
-) -> tuple[Tensor, Tensor]:
-```
-
-The returned order is `(A, B)`, even though the weight correction is `B @ A`.
-
-## Usage
-
-### Generate an adapter while quantizing
+#### Generate an adapter while quantizing
 
 Set `QuantizeConfig.adapter` to a `Lora` descriptor. The same calibration data is used for the quantizer and EoRA unless `adapter_calibration_dataset` is supplied separately.
 
-This complete example writes the base and adapter to separate local directories and reloads with an explicit adapter. The selected model may require access permission from its publisher.
+This complete example writes the base and adapter to separate local directories and reloads with an explicit adapter. The selected model may require access permission from its publisher. This is an API workflow with an example sampling policy, not a validated accuracy recipe. Use representative calibration of adequate length and keep held-out evaluation separate.
 
 ```python
 from pathlib import Path
@@ -188,7 +129,7 @@ model.quantize(
 
 These are input datasets, not labels or gradient-training batches. Make them representative of intended inference prompts.
 
-### Generate after quantization
+#### Generate after quantization
 
 `GPTQModel.adapter.generate` requires the original model, the quantized model, an output adapter path, and calibration data:
 
@@ -226,11 +167,12 @@ def generate(
     dtype: Optional[Union[str, torch.dtype]] = None,
     device: Optional[Union[str, torch.device]] = None,
 ):
+    ...
 ```
 
 It only accepts `Lora` and validates the output path as local. Dataset concatenation/sorting parameters here use the `calibration_dataset_*` names shown in this signature, which differ from `model.quantize`'s names.
 
-### Per-module rank overrides
+#### Per-module rank overrides
 
 EoRA clones the base adapter descriptor for each module and reads `dynamic[pattern]["adapter"]["rank"]`. A dynamic exclusion skips EoRA for the corresponding module as well.
 
@@ -247,9 +189,107 @@ qcfg = QuantizeConfig(
 
 See [QuantizeConfig reference](QuantizeConfig-Reference) for dynamic-pattern precedence and exclusion syntax. Saved `rank_pattern` entries preserve per-module adapter ranks; the base rank remains in `LoraConfig.r`. New EoRA exports mirror those ranks into `alpha_pattern` for unit conventional scaling; check older variable-rank exports before external PEFT or current runtime use.
 
-## Adapter configuration reference
+#### ✅ Check the result before deployment
 
-### `Adapter`, `Lora`, and the serialized descriptor
+1. Keep the original base and generated adapter paired. A path naming another checkpoint is not sufficient evidence that it matches.
+2. Compare **base-only vs base-plus-adapter** using the same prompts, tokenizer, backend, and generation settings. For a clean base-only run, use a checkpoint without an adapter descriptor; `adapter=None` can still allow metadata discovery.
+3. Save both standard adapter files and reload with an **explicit local directory**. If checking an existing export, `Lora(rank=None, path=...)` adopts the saved base rank.
+4. Evaluate held-out task quality and latency before increasing rank. Rank `r` adds roughly `r × (in_features + out_features)` floating-point values per adapted projection—about twice that many bytes for FP16/BF16 factors, excluding metadata.
+
+The examples use rank 64, not a universal optimum. Larger ranks cost more storage and compute and do not guarantee better downstream behavior. For file orientation and external-engine scaling, continue to [Save, load, and correction lifecycle](#save-load-and-correction-lifecycle).
+
+
+## 🧠 Go deeper: mathematics and deployment reference
+
+### Concepts and mathematics
+
+#### The correction being approximated
+
+For a linear layer with weight $W\in\mathbb{R}^{d_{out}\times d_{in}}$, let $W_q$ be the dequantized packed weight and $\Delta=W-W_q$. EoRA constructs
+
+```math
+B\in\mathbb{R}^{d_{out}\times r},\qquad
+A\in\mathbb{R}^{r\times d_{in}}
+```
+
+so that $BA$ approximates the important part of $\Delta$ for the observed activations. For row-vector input $X$, inference is conceptually
+
+```math
+Y=XW_q^T+(XA^T)B^T+b.
+```
+
+For calibration inputs with uncentered second moment $C=X^TX/N$ (with $N$ captured tokens), the rank-constrained target is
+
+```math
+\min_{\operatorname{rank}(BA)\le r}
+\|(\Delta-BA)C^{1/2}\|_F^2
+=\frac{1}{N}\|X(\Delta-BA)^T\|_F^2.
+```
+
+Here $r$ is adapter rank; the Frobenius norm sums squared matrix entries. In numerically discarded eigendirections, use the retained-spectrum approximation described below. This objective weights *observed output error*, not task labels or language-model perplexity.
+
+Ordinary truncated SVD of $\Delta$ minimizes an unweighted weight-space error. EoRA instead scales the residual by an eigenspace transform derived from calibration inputs, emphasizing directions that those inputs exercise.
+
+#### Activation-statistic accumulation
+
+`eora_process_input` receives the forward-hook input tuple. It takes `input[0]`, converts it to FP32, promotes a two-dimensional input to a batch of one, and computes:
+
+```math
+C_t=\sum_{b=1}^{B_t}X_b^TX_b,
+\qquad n_t=B_tS_t.
+```
+
+Here $S_t$ is the captured sequence length. The helper returns raw FP32 sums and the activation-token count; its retained `sample_size` parameter no longer scales each contribution. The processor sums device-local contributions and normalizes once:
+
+```math
+C=\frac{\sum_t C_t}{\sum_t n_t}.
+```
+
+This is an uncentered activation second moment, not mean-centered covariance. It no longer applies a batch-order-dependent scale-product recurrence.
+
+Accumulation stays on the originating device. Each device record stores its raw total and token count. Finalization moves contributions to the target device, sums them, and divides by the total count; zero-token statistics raise `RuntimeError`. `merge_eora_segments` has been removed.
+
+#### Eigenspace scaling, numerical rank, and SVD
+
+`eora_compute_lora` receives the FP32 weight residual and the accumulated scaling matrix $C$:
+
+1. Convert $C$ to FP64 and compute $C=Q\Lambda Q^T$ with `torch.linalg.eigh`.
+2. Reject non-finite eigenvalues.
+3. Retain eigenvalues satisfying $\lambda_i>\lambda_{max}\tau$, with
+   $\tau=\min(1,\max(1,d_{in})\,\epsilon_{FP32})$ and $\lambda_{max}$ clamped to at least zero.
+4. Set the square roots and reciprocal square roots of discarded eigenvalues to zero. Negative, zero, and numerically insignificant directions are discarded; they are not inverted or shifted to an arbitrary positive floor.
+5. Form $S_C=Q\sqrt{\Lambda}$ and $S_C^+=\Lambda^{-1/2}Q^T$, with discarded directions zeroed, and convert both transforms to FP32.
+6. Compute the reduced SVD of $\Delta S_C=U\Sigma V^T$.
+7. Keep the first requested $r$ singular components and split their singular values between the factors:
+
+```math
+B=U_r\sqrt{\Sigma_r},\qquad
+A=\sqrt{\Sigma_r}V_r^TS_C^+.
+```
+
+The returned factors are cast to the requested module dtype. Thus the eigensolve is FP64, while the scaled residual and SVD are FP32. A warning reports discarded eigenvalues and the cutoff when the calibration matrix is numerically rank deficient.
+
+If covariance has unsupported/null directions, this is a truncated pseudoinverse, not an exact inverse on the entire feature space. A requested rank beyond the available SVD dimension is sliced down by Torch; the function does not create additional independent components or pad the factors to the requested rank.
+
+The exact factorization API is:
+
+```python
+def eora_compute_lora(
+        w_wq_delta: Tensor,
+        name: str,
+        eigen_scaling_diag_matrix: torch.Tensor,
+        rank: int,
+        dtype: torch.dtype,
+        device: torch.device,
+) -> tuple[Tensor, Tensor]:
+    ...
+```
+
+The returned order is `(A, B)`, even though the weight correction is `B @ A`.
+
+### Adapter configuration reference
+
+#### `Adapter`, `Lora`, and the serialized descriptor
 
 There is no separate class named `AdapterConfig` in this revision. The adapter configuration is `QuantizeConfig.adapter`, declared as `Optional[Union[Dict[str, Any], Lora]]` with default `None`, plus the saved PEFT-compatible `LoraConfig`. Distinguish the runtime descriptor, factor tensors, and adapter JSON rather than treating them as one configuration class.
 
@@ -282,9 +322,9 @@ model = GPTQModel.load("./llama-gptq", adapter=adapter)
 
 `normalize_adapter` accepts `None`, an existing `Adapter`, or a dictionary. It copies dictionary inputs, requires a recognized `name`, and rejects non-tensor values for supplied factor fields. The registered type map contains `"lora": Lora`.
 
-### PEFT-compatible `LoraConfig`
+#### PEFT-compatible `LoraConfig`
 
-`gptqmodel/adapter/peft.py` defines GPT-QModel's own dataclass, separate from `peft.LoraConfig`. It reads/writes PEFT-compatible metadata; it is not a complete implementation of every PEFT training feature. The runtime `Lora.apply` only adds its two-matmul correction: it does not implement dropout, DoRA, extra bias terms, layer replication, or alpha scaling from this metadata.
+`gptqmodel/adapter/peft.py` defines GPT-QModel's own dataclass, separate from `peft.LoraConfig`. It reads/writes PEFT-compatible metadata; it is not a complete implementation of every PEFT training feature. The runtime `Lora.apply` adds a two-matmul correction. File loading resolves conventional LoRA/RSLoRA alpha/rank scaling into the B factor first; the runtime does not implement dropout, DoRA, extra bias terms, or layer replication merely because this metadata is present.
 
 | Field | Type | Default | Purpose / limits |
 |---|---|---|---|
@@ -333,15 +373,16 @@ def from_pretrained(
     allow_remote: bool = False,
     revision: Optional[str] = None,
 ):
+    ...
 ```
 
 The minimal runtime honors conventional LoRA and RSLoRA alpha/rank scaling, including per-module rank/alpha patterns. It does not implement every PEFT feature merely because its configuration accepts the metadata; use the PEFT path below for unsupported wrapper/training behavior.
 
-## Save, load, and correction lifecycle
+### Save, load, and correction lifecycle
 
 Standalone EoRA generation now disables `auto_dtype_cast="auto_nf12"` for that pass (with a warning), because it rewrites dense native weights using `w - wq` and `wq + BA`. This does not change the saved adapter format/dtype or the quantized checkpoint. The dequantization pass also honors the checkpoint's dynamic exclusions instead of looking up quantized weights for modules that were saved dense. Ordinary EoRA capture can resolve the device from a packed AUTO_NF12 source without assuming it has a `.weight` attribute.
 
-### File format and tensor orientation
+#### File format and tensor orientation
 
 | Artifact | Contents |
 |---|---|
@@ -362,13 +403,13 @@ Saved `A` has shape `(rank, in_features)` and saved `B` has shape `(out_features
 
 For dynamically overridden ranks, the writer mirrors `rank_pattern` into `alpha_pattern`, keeping each module's effective alpha/rank ratio at one. Older variable-rank exports without matching alpha patterns can acquire non-unit scaling under both current GPT-QModel and PEFT; verify or regenerate their metadata rather than assuming format compatibility guarantees identical outputs.
 
-### Saving
+#### Saving
 
 `EoraProcessor.finalize` temporarily attaches generated adapters as `model.lora_results`. The model writer's `save_quantized` path calls `eora_save`, selecting an explicit `eora_path` override when provided, otherwise `quantize_config.adapter.path`. Adapter saving consumes and deletes `lora_results` after writing. It is not a reusable tensor cache for repeated independent saves.
 
 Supply a real output directory. Historical example comments mentioning a default `lora.safetensors` do not describe the current directory-based writer. The two current standard filenames are the ones listed above.
 
-### Runtime loading
+#### Runtime loading
 
 `Lora.post_init(weight_key, device, ...)`:
 
@@ -394,13 +435,13 @@ model = GPTQModel.load(
 )
 ```
 
-### Checkpoint-relative manifests versus explicit external adapters
+#### Checkpoint-relative manifests versus explicit external adapters
 
 Adapter paths obtained from quantization metadata are treated as untrusted **checkpoint-relative directory paths**. They must already exist inside the checkpoint directory. Absolute paths, traversal, backslashes, drive prefixes, and symlinked directory components are rejected. The two standard files cannot link outside checkpoint storage, apart from the narrow allowance for the same Hugging Face repository cache's normal snapshot-to-blob links.
 
 For an adapter outside the checkpoint, pass `adapter=` explicitly. Remote authorization flags supplied without an explicit adapter are rejected; checkpoint metadata cannot authorize a download. A saved external or absolute path is therefore not a portable automatic-loading manifest. Arrange checkpoint-relative files/metadata deliberately or load the external adapter explicitly.
 
-### Remote adapters: explicit opt-in and immutable pinning
+#### Remote adapters: explicit opt-in and immutable pinning
 
 | Load option | Default | Required behavior |
 |---|---|---|
@@ -425,7 +466,7 @@ The resolver supports a Hub repository ID, a nested adapter folder after the rep
 
 Older repository README examples that load a Hub adapter solely by `Lora(path="repo", ...)` need these explicit authorization and pinning options at this revision.
 
-### What “fusing” or “merging” means here
+#### What “fusing” or “merging” means here
 
 | Operation | Behavior |
 |---|---|
@@ -436,7 +477,7 @@ Older repository README examples that load a Hub adapter solely by `Lora(path="r
 
 Temporary corrected dense weights inside calibration do not mean the deployed packed checkpoint has absorbed the adapter. For a standalone merged checkpoint, the documented PEFT workflow merges into the **original floating-point model**, saves it, and quantizes that merged model again. Requantization can introduce new error; it is not bitwise equivalent to retaining the original quantized base plus its separately evaluated adapter.
 
-## Processor and package internals
+### Processor and package internals
 
 `gptqmodel/eora/__init__.py` re-exports `eora.py`. The package's computational functions are:
 
@@ -454,6 +495,7 @@ def eora_process_input(
         sample_size: int,
         device: torch.device,
 ) -> tuple[int, torch.Tensor, int]:
+    ...
 ```
 
 Despite the `input: Tensor` annotation, the processor passes the forward-hook input tuple; the function indexes `input[0]`. Supply compatible three-dimensional activation data (or two-dimensional data that the helper promotes to three dimensions). `sample_size` remains in the signature but does not normalize contributions; the processor performs the single final token-count normalization.
@@ -472,7 +514,7 @@ The processor requires collected statistics before processing. Its continuation-
 
 In normal quantization, `models/base.py` appends `EoraProcessor` after the selected quantization processor when a `Lora` adapter is requested. In post-quantization generation, a `DequantizeProcessor` first makes the quantized residual available, followed by `EoraProcessor`; configured preprocessors may run before those stages. This ordering is why EoRA needs the matching original model rather than only a low-bit checkpoint.
 
-### Device and precision requirements
+#### Device and precision requirements
 
 | Area | Requirement / behavior |
 |---|---|
@@ -486,7 +528,7 @@ Torch GPTQ, Torch AWQ, Marlin, and the ParoQuant Torch/Triton runtime classes de
 
 The scaling matrix is quadratic in input width, and its eigendecomposition plus the residual SVD can dominate generation memory/time. EoRA avoids an optimizer loop, not linear-algebra cost. Calibration sequence lengths and per-module widths still matter.
 
-## PEFT training and loading
+### PEFT training and loading
 
 EoRA's generated adapter and a gradient-trained PEFT LoRA share a file convention, but they are different workflows. `docs/peft.md` documents training on a frozen GPTQ/AWQ base using Transformers and PEFT.
 
@@ -494,9 +536,9 @@ EoRA's generated adapter and a gradient-trained PEFT LoRA share a file conventio
 pip install "gptqmodel[hf]" peft
 ```
 
-The documented integration requires `optimum>=2.3.0` and a current PEFT release. Its FSDP recipe records validation with PEFT `0.21.3.dev0`, Optimum `2.3.0`, Transformers `5.20.2`, and Torch `2.14`; these are recorded recipe versions, not universal minimum versions for EoRA.
+The documented integration requires `optimum>=2.3.0` and a current PEFT release. Its FSDP recipe records validation with PEFT `0.21.3.dev0`, Optimum `2.3.0`, Transformers `5.20.2`, and Torch `2.14`; these are historical recorded recipe versions, not an install recommendation or universal minimum versions for EoRA. In particular, Torch 2.14 is rejected by the pinned source's [runtime safety gate](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/torch-runtime-safety-gate.md); use a compatible safe build instead.
 
-### Select a trainable backend
+#### Select a trainable backend
 
 | Base quantization | Transformers-facing backend |
 |---|---|
@@ -540,7 +582,7 @@ model = PeftModel.from_pretrained(base, adapter_path)
 
 For merging, load the original dense base instead, attach the adapter with PEFT, call `merge_and_unload()`, save the dense checkpoint, then quantize it using the normal workflow. Do not call merge on the packed GPTQ/AWQ base.
 
-### FSDP recipe
+#### FSDP recipe
 
 The checked-in `docs/peft/fsdp_config.yaml` uses one machine, four processes, BF16 mixed precision, full sharding, transformer-based wrapping, CPU-RAM-efficient loading, synchronized module states, no parameter offload, and `fsdp_use_orig_params: false`. The documentation records validation on four RTX 4090 GPUs with an 8B GPTQ Llama checkpoint.
 
@@ -553,7 +595,7 @@ Use PEFT's `examples/sft` dependencies and script, plus the documented integrati
 
 The exact launch recipe and save snippet are maintained in [`docs/peft.md`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/peft.md). Lower sequence length when memory is limited; the documented recipe uses batch size one per GPU.
 
-## Repository examples and evaluation
+### Repository examples and evaluation
 
 | File under `docs/eora/` | Role / actual choices |
 |---|---|
@@ -587,7 +629,7 @@ python docs/eora/evaluation.py --quantized_model ./existing-gptq-base \
 
 The evaluation script's task choices are `"mmlu"`, `"arc"`, and `"all"` (default); `"arc"` evaluates `arc_challenge`. It passes the adapter when a path is supplied and `adapter=None` otherwise. Use a base checkpoint without an adapter descriptor for the unadapted baseline: `adapter=None` does not disable an adapter that the loader discovers in checkpoint metadata. Use [Evaluation](Evaluation) for broader evaluation setup and methodology.
 
-## Pitfalls and edge cases
+### Pitfalls and edge cases
 
 - EoRA needs the original and quantized weights' **difference**. An unrelated floating-point checkpoint is not a valid substitute.
 - Post-hoc generation is tied to the GPTQ Torch module discovery path at this revision; adapter application support on another backend does not imply post-hoc generation support for that backend.
@@ -603,29 +645,29 @@ The evaluation script's task choices are `"mmlu"`, `"arc"`, and `"all"` (default
 - Remote loading needs caller opt-in, immutable revision, and weights digest. `trust_remote_code` is not remote-adapter authorization.
 - Temporary replay fusion is not packed-weight merging. Keep the adapter with the deployed checkpoint unless you deliberately merge into a dense base and requantize.
 
-## Source files
+### Source files
 
 Paths are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287):
 
-- `gptqmodel/eora/__init__.py` — package exports.
-- `gptqmodel/eora/eora.py` — statistics, segment merging, eigen/SVD factorization.
-- `gptqmodel/looper/eora_processor.py` — calibration hooks, dynamic rank, correction installation.
-- `gptqmodel/looper/dequantize_processor.py` — post-quantization residual preparation.
-- `gptqmodel/adapter/adapter.py` — adapter interface, `Lora`, cache, normalization/loading.
-- `gptqmodel/adapter/peft.py` — PEFT-compatible metadata and JSON I/O.
-- `gptqmodel/adapter/remote.py` — checkpoint path confinement, pinning, downloads, digest validation.
-- `gptqmodel/quantization/config.py` — adapter field and dynamic rank-pattern extraction.
-- `gptqmodel/models/auto.py` — public post-quantization adapter-generation API.
-- `gptqmodel/models/base.py` — processor ordering and generation loop.
-- `gptqmodel/models/loader.py` — explicit versus manifest adapter selection.
-- `gptqmodel/models/writer.py` — EoRA factors/config saving.
-- `gptqmodel/nn_modules/qlinear/torch.py`, `torch_awq.py`, `marlin.py` — adapter-capable runtimes.
-- `gptqmodel/nn_modules/qlinear/paroquant.py`, `paroquant_triton.py` — original-input ParoQuant adapter application.
-- `docs/eora/README.md` and its five Python example files listed above — calibration, generation, inference, evaluation.
-- `docs/peft.md` — PEFT training/loading/merge and FSDP integration recipe.
-- `docs/peft/fsdp_config.yaml` — four-process FSDP configuration.
+- [`gptqmodel/eora/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/eora/__init__.py) — package exports.
+- [`gptqmodel/eora/eora.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/eora/eora.py) — raw token-counted statistics and eigen/SVD factorization.
+- [`gptqmodel/looper/eora_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/eora_processor.py) — calibration hooks, dynamic rank, correction installation.
+- [`gptqmodel/looper/dequantize_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/dequantize_processor.py) — post-quantization residual preparation.
+- [`gptqmodel/adapter/adapter.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/adapter/adapter.py) — adapter interface, `Lora`, cache, normalization/loading.
+- [`gptqmodel/adapter/peft.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/adapter/peft.py) — PEFT-compatible metadata and JSON I/O.
+- [`gptqmodel/adapter/remote.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/adapter/remote.py) — checkpoint path confinement, pinning, downloads, digest validation.
+- [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/config.py) — adapter field and dynamic rank-pattern extraction.
+- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/auto.py) — public post-quantization adapter-generation API.
+- [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/base.py) — processor ordering and generation loop.
+- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/loader.py) — explicit versus manifest adapter selection.
+- [`gptqmodel/models/writer.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/writer.py) — EoRA factors/config saving.
+- [`gptqmodel/nn_modules/qlinear/torch.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/torch.py), `torch_awq.py`, `marlin.py` — adapter-capable runtimes.
+- [`gptqmodel/nn_modules/qlinear/paroquant.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/paroquant.py), `paroquant_triton.py` — original-input ParoQuant adapter application.
+- [`docs/eora/README.md`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/eora/README.md) and its five Python example files listed above — calibration, generation, inference, evaluation.
+- [`docs/peft.md`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/peft.md) — PEFT training/loading/merge and FSDP integration recipe.
+- [`docs/peft/fsdp_config.yaml`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/peft/fsdp_config.yaml) — four-process FSDP configuration.
 
-## See also
+### See also
 
 - [GPTQ](GPTQ)
 - [AWQ](AWQ)

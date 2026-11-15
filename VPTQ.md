@@ -1,15 +1,16 @@
-# VPTQ
+# 📚 VPTQ
 
 <!-- navigation:start -->
-[Documentation home](Home) · [Quickstart](Installation-and-Quickstart) · [Lifecycle](Quantization-Lifecycle)
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
 
 <details>
 <summary>On this page</summary>
 
 - [Overview](#overview)
 - [Workflow at a glance](#workflow-at-a-glance)
-- [Concepts](#concepts)
 - [Usage and configuration](#usage-and-configuration)
+- [Concepts](#concepts)
+- [🧰 Configuration and alternative recipes](#-configuration-and-alternative-recipes)
 - [Implementation internals](#implementation-internals)
 - [`FORMAT.VPTQ` and packed storage](#formatvptq-and-packed-storage)
 - [Inference backends](#inference-backends)
@@ -22,21 +23,40 @@
 </details>
 <!-- navigation:end -->
 
+<a id="vptq"></a>
+
+Store a short vector of weights as a codebook index, with an optional residual lookup for extra detail. **For:** readers exploring very low index rates who can calibrate a model and deploy GPT-QModel’s VPTQ checkpoint layout.
+
 ## Overview
 
 VPTQ (**Vector Post-Training Quantization**) compresses a linear layer with learned vector codebooks rather than independently rounding every scalar weight. Each small weight vector is represented by an index into a table of centroids; an optional residual codebook refines the reconstruction. GPT-QModel learns these tables from model weights and calibration activations, then applies GPTQ-style Hessian error compensation across input columns.
 
 The implementation follows the recipe described by [microsoft/VPTQ](https://github.com/microsoft/VPTQ) and [VPTQ: Extreme Low-bit Vector Post-Training Quantization for Large Language Models](https://arxiv.org/abs/2409.17066). It contains a Torch quantizer, a calibration looper processor, a portable Torch runtime, and a hybrid native CUDA runtime. No external VPTQ package or pre-generated Hessian files are required by this implementation.
 
-| Identifier | Value | Purpose |
-| --- | --- | --- |
-| `METHOD.VPTQ` | `"vptq"` | Quantization algorithm |
-| `FORMAT.VPTQ` | `"vptq"` | Codebooks, indices, and reconstruction metadata stored in checkpoints |
-| `BACKEND.VPTQ_TORCH` | `"vptq_torch"` | Portable reference inference |
-| `BACKEND.VPTQ_CUDA` | `"vptq_cuda"` | Fused CUDA small-row inference; CUDA dequantization plus GEMM for other cases |
-| `BACKEND.TORCH` | `"torch"` | Method-aware alias resolved to `VPTQ_TORCH` for VPTQ |
-
 Both VPTQ runtimes consume the same checkpoint layout. The method is **calibration-based**, even though the inference layer is a weight-only representation and its base class is named `WeightOnlyQuantLinear`. `VPTQConfig.uses_weight_only_lifecycle()` explicitly returns `False`.
+
+### 🗺️ Pick your reading depth
+
+| Your goal | Start here |
+| --- | --- |
+| Choose and understand | The decision table below; compare [methods and dtypes](Choosing-a-Method-and-Dtype) |
+| Use it | [Quantize, save, and reload](#usage-and-configuration) |
+| Go deeper | [Concepts](#concepts) · [Inference backends](#inference-backends) · [Troubleshooting](#pitfalls-and-edge-cases) |
+
+### 🧭 Is VPTQ the right path?
+
+| Choose this when… | Consider another path when… |
+| --- | --- |
+| You want learned vector codebooks and optional residual refinement | You need a scalar GPTQ/AWQ layout accepted by another engine: compare [GPTQ](GPTQ) and [AWQ](AWQ) |
+| You can trade calibration and codebook-learning work for a compact representation | You need no-calibration packing: see [GGUF](GGUF) |
+| You can measure total checkpoint and peak runtime memory, not just the nominal `bits` label | You need a strict whole-model bit budget from `bits=2` alone; centroid tables add storage |
+
+### ✅ Before you start
+
+- Install [GPT-QModel](Installation-and-Quickstart); the quantizer is included. No separate VPTQ package, offline Hessian file, or pre-learned codebook is required.
+- Use supported linear projections and representative calibration text. The quantizer needs FP64 Hessian accumulation and Cholesky support; portable **inference** device declarations are not quantization-device qualification.
+- For native inference, use **NVIDIA CUDA** plus the extension toolchain. **AMD ROCm** uses `VPTQ_TORCH`, not `VPTQ_CUDA`; CPU and other Torch devices depend on the required operators/dtypes.
+- Budget for dense Hessians (quadratic in input width) and codebook learning. A low packed index rate does not make quantization or temporary reconstruction memory tiny.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -55,6 +75,67 @@ Both VPTQ runtimes consume the same checkpoint layout. The method is **calibrati
 
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/vptq.svg)
 <!-- workflow:end -->
+
+## Usage and configuration
+
+### Quantize, save, and reload
+
+Start with the default vector recipe, reload the saved directory, and evaluate held-out quality against the dense source using [Evaluation](Evaluation). The C4 selection below is a public API recipe, not a universal calibration-accuracy prescription; use your deployment domain and check token/route coverage.
+
+Switching between Torch and native NVIDIA CUDA inference does not relearn codebooks. Check **flattened activation rows**, activation/codebook dtypes, and the bias path before interpreting a latency result; the native runtime is hybrid, not fused for every call. Do not equate the derived `bits` label with measured file size.
+
+This uses a supported model from the repository's VPTQ example. Access to the model may require accepting its upstream license and authenticating with Hugging Face.
+
+```python
+import torch
+from datasets import load_dataset
+from gptqmodel import GPTQModel
+from gptqmodel.quantization import VPTQConfig
+from gptqmodel.utils.backend import BACKEND
+
+model_id = "meta-llama/Llama-3.2-1B-Instruct"
+output_path = "Llama-3.2-1B-Instruct-VPTQ"
+
+calibration = load_dataset(
+    "allenai/c4",
+    data_files="en/c4-train.00001-of-01024.json.gz",
+    split="train",
+).select(range(256))["text"]
+
+qcfg = VPTQConfig(
+    vector_lens=[-1, 8],
+    num_centroids=[-1, 4096],
+    num_res_centroids=[-1, 16],
+    group_size=-1,
+    kmeans_mode="hessian",
+    device="cuda:0",  # NVIDIA CUDA quantization example.
+)
+model = GPTQModel.load(model_id, qcfg, dtype=torch.float16)
+model.quantize(calibration, batch_size=1, backend=BACKEND.VPTQ_TORCH)
+model.save(output_path)
+
+# Release the quantization model before loading a deployment copy.
+del model
+# Native NVIDIA CUDA inference consumes the same saved codebooks/indices.
+cuda_model = GPTQModel.load(
+    output_path, device="cuda:0", backend=BACKEND.VPTQ_CUDA
+)
+```
+
+For portable or CPU inference:
+
+```python
+from gptqmodel import GPTQModel
+from gptqmodel.utils.backend import BACKEND
+
+model = GPTQModel.load(
+    "Llama-3.2-1B-Instruct-VPTQ",
+    device="cpu",
+    backend=BACKEND.VPTQ_TORCH,
+)
+```
+
+The quantization lifecycle uses `VPTQProcessor` and packs `VPTQLinear` with `BACKEND.VPTQ_TORCH`. Choosing a CUDA inference backend later does not require relearning the codebooks. For generation and tokenizer usage, see [Loading and Inference](Loading-and-Inference).
 
 ## Concepts
 
@@ -127,59 +208,36 @@ The optional transforms are distinct:
 
 VPTQ's `enable_perm` is its own stored reconstruction feature. It is not an orthogonal model rotation and is not a reason to enable the unrelated shared `rotation` field.
 
-## Usage and configuration
+### 🧮 Codebook learning and reconstruction error
 
-### Quantize, save, and reload
+For length-`L` real weight vectors `vᵢ`, length-`L` codebook entries `cⱼ`, and assignments `aᵢ`, weighted k-means approximately minimizes
 
-This uses a supported model from the repository's VPTQ example. Access to the model may require accepting its upstream license and authenticating with Hugging Face.
-
-```python
-import torch
-from datasets import load_dataset
-from gptqmodel import GPTQModel
-from gptqmodel.quantization import VPTQConfig
-from gptqmodel.utils.backend import BACKEND
-
-model_id = "meta-llama/Llama-3.2-1B-Instruct"
-output_path = "Llama-3.2-1B-Instruct-VPTQ"
-
-calibration = load_dataset(
-    "allenai/c4",
-    data_files="en/c4-train.00001-of-01024.json.gz",
-    split="train",
-).select(range(256))["text"]
-
-qcfg = VPTQConfig(
-    vector_lens=[-1, 8],
-    num_centroids=[-1, 4096],
-    num_res_centroids=[-1, 16],
-    group_size=-1,
-    kmeans_mode="hessian",
-)
-model = GPTQModel.load(model_id, qcfg, dtype=torch.float16)
-model.quantize(calibration, batch_size=1, backend=BACKEND.VPTQ_TORCH)
-model.save(output_path)
-
-# Native CUDA inference consumes the same saved codebooks/indices.
-cuda_model = GPTQModel.load(
-    output_path, device="cuda:0", backend=BACKEND.VPTQ_CUDA
-)
+```math
+\sum_i \alpha_i\|v_i-c_{a_i}\|_2^2.
 ```
 
-For portable or CPU inference:
+Here `L` is the vector length down the output axis. In Hessian mode, `αᵢ` comes from the input column’s Hessian diagonal; uniform mode uses equal weights. A residual table adds a selected residual centroid `r[bᵢ]` to the selected main centroid: `v̂ᵢ = c[aᵢ] + r[bᵢ]`. Lloyd iteration and nearest-centroid assignment are local optimization steps, not proof of a global optimum.
 
-```python
-from gptqmodel import GPTQModel
-from gptqmodel.utils.backend import BACKEND
+For real activation matrix `X` of shape `T × n`, weights `W` and reconstructed weights `Ŵ` of shape `m × n`, `H = XᵀX / T`, and `E = Ŵ − W`, the sequential compensation pass uses the input Hessian to account for error across columns. The reported normalized reconstruction loss is
 
-model = GPTQModel.load(
-    "Llama-3.2-1B-Instruct-VPTQ",
-    device="cpu",
-    backend=BACKEND.VPTQ_TORCH,
-)
+```math
+\frac{\operatorname{tr}(EHE^T)}
+{\max\!\left(\left|\operatorname{tr}(WHW^T)\right|,\epsilon\right)},
 ```
 
-The quantization lifecycle uses `VPTQProcessor` and packs `VPTQLinear` with `BACKEND.VPTQ_TORCH`. Choosing a CUDA inference backend later does not require relearning the codebooks. For generation and tokenizer usage, see [Loading and Inference](Loading-and-Inference).
+where `T` counts captured activation/token rows, `n` is the input width, `m` is the output width, and a small positive `ε` protects a zero denominator. Hessian preprocessing, normalization, and damping are described in the internals below. This loss is not perplexity, and disabling residuals does not disable Hessian compensation. See the [weighted k-means, sequential pass, and loss implementation](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/vptq.py).
+
+### Method, format, and runtime identifiers
+
+| Identifier | Value | Purpose |
+| --- | --- | --- |
+| `METHOD.VPTQ` | `"vptq"` | Quantization algorithm |
+| `FORMAT.VPTQ` | `"vptq"` | Codebooks, indices, and reconstruction metadata stored in checkpoints |
+| `BACKEND.VPTQ_TORCH` | `"vptq_torch"` | Portable reference inference |
+| `BACKEND.VPTQ_CUDA` | `"vptq_cuda"` | Fused CUDA small-row inference; CUDA dequantization plus GEMM for other cases |
+| `BACKEND.TORCH` | `"torch"` | Method-aware alias resolved to `VPTQ_TORCH` for VPTQ |
+
+## 🧰 Configuration and alternative recipes
 
 ### Configuration reference
 
@@ -288,18 +346,28 @@ The actual group/outlier sizes are resolved separately for each layer's input wi
 
 The source exposes these `VPTQ` method signatures:
 
+<details>
+<summary>Developer API signatures (not a runnable example)</summary>
+
 ```python
 def __init__(self, module: nn.Module, qcfg: Optional[VPTQConfig] = None):
+    ...
 def add_batch(self, inp: torch.Tensor, out: Optional[torch.Tensor] = None) -> None:
+    ...
 def materialize_hessian(self, target_device: Optional[torch.device] = None) -> torch.Tensor:
+    ...
 def quantize(self) -> Tuple[VPTQQuantResult, float, float]:
+    ...
 def quantize_weight(
     self,
     weight: torch.Tensor,
     hessian: torch.Tensor,
     target_dtype: Optional[torch.dtype] = None,
 ) -> Tuple[VPTQQuantResult, float]:
+    ...
 ```
+
+</details>
 
 These are signatures for methods in `gptqmodel/quantization/vptq.py`, not standalone runnable definitions. `quantize()` returns `(result, duration_seconds, hessian_weighted_loss)`. `quantize_weight()` operates on `[out_features, in_features]` weights and a matching input Hessian and returns `(result, loss)`.
 
@@ -388,9 +456,14 @@ Indices may cross word boundaries. Signed int32 word values are storage containe
 
 The helpers are defined in `gptqmodel/utils/vptq.py`:
 
+<details>
+<summary>Developer API signatures (not a runnable example)</summary>
+
 ```python
 def vptq_index_bits(num_centroids: int) -> int:
+    ...
 def vptq_packed_words(num_elements: int, total_bits: int) -> int:
+    ...
 def vptq_group_setting(
     in_features: int,
     *,
@@ -399,6 +472,7 @@ def vptq_group_setting(
     group_num: int,
     enable_outlier: bool = True,
 ) -> Tuple[int, int, int]:
+    ...
 def pack_vptq_indices(
     indices: torch.Tensor,
     index_bits: int,
@@ -406,6 +480,7 @@ def pack_vptq_indices(
     res_indices: Optional[torch.Tensor] = None,
     res_bits: int = 0,
 ) -> torch.Tensor:
+    ...
 def unpack_vptq_indices(
     packed: torch.Tensor,
     index_bits: int,
@@ -413,7 +488,10 @@ def unpack_vptq_indices(
     *,
     res_bits: int = 0,
 ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
+    ...
 ```
+
+</details>
 
 | Helper | Contract |
 | --- | --- |
@@ -465,9 +543,13 @@ Bias buffers are allocated in FP32. The model loader keeps them in FP32 when loa
 
 ```python
 def pack(self, linear: nn.Module = None, *, vptq_result=None, **kwargs):
+    ...
 def load_quant_result(self, result, bias: Optional[torch.Tensor] = None) -> None:
+    ...
 def dequantize(self) -> torch.Tensor:
+    ...
 def forward(self, x: torch.Tensor) -> torch.Tensor:
+    ...
 ```
 
 Packing rejects missing group codebooks, required residual codebooks/indices, and a missing required permutation. `post_init()` calls `_validate_loaded_state()`, which checks the packed `indices` shape and rebuilds the inverse permutation with `argsort`. It does **not** comprehensively validate every loaded tensor shape, index range, or permutation bijectivity; externally assembled checkpoints must satisfy the full layout contract rather than relying on this check to detect every malformed tensor.
@@ -484,7 +566,7 @@ For developers constructing `VPTQLinear` directly, its low-level defaults are no
 | Nominal labels | 1 through 8 | Same |
 | Packed dtype | `torch.int32` | Same |
 | Floating dtypes | FP16, BF16, FP32 | Same declared contract |
-| Devices | All Torch device types, subject to available operations | CUDA |
+| Devices | All Torch device types, subject to available operations | NVIDIA CUDA only; not AMD ROCm |
 | Platforms | All declared | Inherits same declaration; requires usable CUDA extension/toolchain |
 | Feature divisibility | 1; automatic padding supported | Same layout/padding support |
 | Shards | Supported | Supported |
@@ -527,9 +609,13 @@ The helper and registry build gates require an available **NVIDIA CUDA** device,
 
 ```python
 def clear_vptq_extension_cache() -> None:
+    ...
 def vptq_cuda_runtime_available() -> bool:
+    ...
 def vptq_cuda_runtime_error() -> str:
+    ...
 def prewarm_vptq_extension() -> bool:
+    ...
 ```
 
 | Function/control | Behavior |
@@ -543,6 +629,9 @@ def prewarm_vptq_extension() -> bool:
 | `GPTQMODEL_EXT_VERBOSE` | Verbose extension build output |
 
 The operation wrappers `vptq_cuda_dequantize()` and `vptq_cuda_linear()` forward packed state plus keyword-only layout dimensions to the central registry. A representative source signature is:
+
+<details>
+<summary>Developer API signatures (not a runnable example)</summary>
 
 ```python
 def vptq_cuda_linear(
@@ -569,7 +658,10 @@ def vptq_cuda_linear(
     res_bits: int,
     norm_dim: int,
 ):
+    ...
 ```
+
+</details>
 
 These are internal kernel wrappers, not codebook-learning APIs. Native validation checks CUDA placement/contiguity, int32 packed indices, consistent optional tensor pairs, dimension/index widths, and matching activation/codebook dtype for the fused op. Prefer the quantized module rather than manually assembling calls.
 
@@ -641,7 +733,7 @@ The script reports synchronized GPU-event timing and wall-clock latency, includi
 
 ## Source files
 
-The behavior above follows the implementation at [be3852bf](https://github.com/ModelCloud/GPTQModel/commit/e088f0d2309d04fd8fca90d1c381706277dd4ac6). Key source paths:
+Configuration and backend behavior were checked against [`13ee428f`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/). Earlier pinned citations remain focused implementation evidence; none is a claim of current hardware benchmark qualification. Key source paths:
 
 | Path | Responsibility |
 | --- | --- |
