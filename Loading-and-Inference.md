@@ -31,7 +31,7 @@
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`e088f0d2`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`39b62765e`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -290,10 +290,13 @@ The native quantized loader rejects unsafe PyTorch `.bin` checkpoint loading. Us
 | `device_map={"": "cuda:0"}` | Entire model assigned to a single target through the quantized loader. |
 | Explicit module dictionary | Passed into the placement path. Keys must match the actual module hierarchy; embeddings, decoder layers, and output head placement matter. |
 | No explicit map | Native quantized loading can construct deterministic layer-wise placement across available supported devices. This is not a promise of a memory-optimal Accelerate map. |
-| String map policy | On the native quantized path, accepted strings are `"auto"`, `"balanced"`, `"balanced_low_0"`, and `"sequential"`. They use the loader's deterministic layer-wise map, not separate Accelerate balancing algorithms. |
+| String map policy | On the native quantized path, `"auto"`, `"balanced"`, `"balanced_low_0"`, and `"sequential"` use the loader's deterministic layer-wise map, not separate Accelerate balancing algorithms. Concrete device strings such as `"cpu"` and `"cuda:0"` are accepted as `{"": device}` shorthand. |
+| `max_memory={0: "4GiB", "cpu": "8GiB"}` | Native quantized placement uses only named devices, in insertion order, and greedily assigns whole units against parameter/buffer byte estimates. Values are positive byte counts or size strings. An indivisible unit that fits no remaining budget raises; this is not a cap on activations, KV cache or runtime workspaces. Do not combine with an explicit `device_map` dictionary. |
 | External engine | Configure the runtime's placement/parallel options as well. SGLang explicitly translates the requested device family/index into engine kwargs, including `base_gpu_id`; vLLM receives its forwarded engine kwargs rather than the native layer-placement implementation. |
 
 Explicit native backends are checked against the requested device set. A kernel supporting one GPU architecture may not support another GPU in a heterogeneous map. Consult [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU), [Inference Backends](Inference-Backends), and [Kernel Backends Reference](Kernel-Backends-Reference).
+
+For quantized loading, explicit `device` and `device_map` must select the same device family; a conflict raises rather than silently replacing `device`. CPU-offloaded maps also require a kernel whose initialization can run with CPU-resident weights. AUTO skips incompatible CUDA-only initialization; explicit incompatible Marlin/ExLlamaV2 selections raise. GPTQ Triton and AWQ GEMM Triton declare this offload capability, distinct from executing the kernel on CPU. See [CPU/offload dispatch](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/kernel-dispatch-cpu.md).
 
 **Asymmetric ROCm P2P:** successful multi-GPU quantization does not guarantee safe sharded inference. GPT-QModel's direction-aware quantization transfers do not replace Accelerate's `AlignDevicesHook` activation moves; those can still segfault inside `hipMemcpyPeerAsync` on an unsupported direction. Use single-device inference placement on affected topologies. See [P2P routing and limitations](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p).
 

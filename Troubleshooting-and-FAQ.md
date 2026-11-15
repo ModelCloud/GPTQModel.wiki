@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`e088f0d23`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6), which declares GPT-QModel `7.11.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`39b62765e`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f), which declares GPT-QModel `7.11.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -341,13 +341,13 @@ Do not delete shared build directories while other processes are compiling/loadi
 
 The shared JIT resolver supports pip development wheels, explicit `ROCM_PATH` / `HIP_PATH` / Torch `ROCM_HOME`, versioned `/opt/rocm/core-*` SDKs, legacy `/opt/rocm`, and `/usr`, in that order. Within versioned SDKs it prefers the full/major-minor version reported by `torch.version.rocm` before other numeric versions. A sparse `_rocm_sdk_core` wheel containing HIP headers is not a complete development SDK.
 
-The resolver chooses one root with both development headers and the unversioned HIP library so include/link flags do not mix SDK versions. It derives `-I root/include` and `-L root/lib` from that root. If no complete root exists, a header-only fallback does not add `-L` from an unrelated library-only SDK. Device bitcode is resolved separately: `ROCM_HOME` is preferred, then only the selected complete toolkit root supplying `lib/llvm/amdgcn/bitcode/hip.bc`; an unrelated bitcode-only SDK is ignored. The selected directory supplies `--rocm-device-lib-path`. The Tenstorrent block-float HIP loader uses these shared flags rather than prepending a separate legacy `--rocm-path` / `-L`. TheRock's `hipcc` does not translate `ROCM_PATH`/`HIP_PATH` into `--rocm-path`, so setting an environment root alone is insufficient. If artifacts are missing, install/initialize the matching development SDK rather than borrowing headers from another version. See [ROCm JIT toolkit discovery](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/rocm-jit-toolkit-paths.md).
+The resolver chooses one root with both development headers and the unversioned HIP library so include/link flags do not mix SDK versions. It derives `-I root/include` and `-L root/lib` from that root. If no complete root exists, a header-only fallback does not add `-L` from an unrelated library-only SDK. Device bitcode is resolved separately: `ROCM_HOME` is preferred, then only the selected complete toolkit root supplying `lib/llvm/amdgcn/bitcode/hip.bc`; an unrelated bitcode-only SDK is ignored. The selected directory supplies `--rocm-device-lib-path`. The Tenstorrent block-float HIP loader uses these shared flags rather than prepending a separate legacy `--rocm-path` / `-L`. TheRock's `hipcc` does not translate `ROCM_PATH`/`HIP_PATH` into `--rocm-path`, so setting an environment root alone is insufficient. If artifacts are missing, install/initialize the matching development SDK rather than borrowing headers from another version. See [ROCm JIT toolkit discovery](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/rocm-jit-toolkit-paths.md).
 
 ### Deferred Torch compilation failures
 
 `torch.compile()` is lazy: its wrapper can be created successfully and fail on the first model call. GPT-QModel's shared `torch_compile()` wrapper now catches classified Dynamo/Inductor/compiler-worker failures at that invocation, logs the failure, releases the compiled callable, and uses eager execution on that call and subsequent calls. It does not repeatedly retry the compiler. Direct exceptions from user code still propagate, and `fullgraph=True` fails closed instead of falling back. Eager fallback remains packed between operations; it does not retain dense weights.
 
-`QuantizeConfig(compile=False)` disables the Torch kernel's dequantization compiler when layers are created from that config; the default is `True`. This field is runtime-only and is not saved into checkpoint metadata. The lower-level Torch layer constructor also accepts `compile=False`. The generic `GPTQModel.load()` API does not expose a dedicated compile keyword, so do not assume an arbitrary load keyword changes this config. For a process-wide Torch switch before importing/loading, use `TORCHDYNAMO_DISABLE=1`. Successful eager inference does not prove the compiler/toolchain was repaired. See [compile fallback and its exception boundaries](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/torch-compile-fallback.md).
+`QuantizeConfig(compile=False)` disables the Torch kernel's dequantization compiler when layers are created from that config; the default is `True`. This field is runtime-only and is not saved into checkpoint metadata. The lower-level Torch layer constructor also accepts `compile=False`. The generic `GPTQModel.load()` API does not expose a dedicated compile keyword, so do not assume an arbitrary load keyword changes this config. For a process-wide Torch switch before importing/loading, use `TORCHDYNAMO_DISABLE=1`. Successful eager inference does not prove the compiler/toolchain was repaired. See [compile fallback and its exception boundaries](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/torch-compile-fallback.md).
 
 ### Tenstorrent ownership or block-float loading fails
 
@@ -572,10 +572,10 @@ There are several distinct cases:
 | Path | Behavior |
 | --- | --- |
 | `QuantizeConfig.from_quant_config(...)` | Lowercases keys, applies supported aliases, normalizes method/format, logs and ignores unknown top-level parameters. |
-| Public `QuantizeConfig(...)` factory | Routes to a concrete config class and filters payload to target-class init fields. A field from a different method can disappear rather than affect the result. |
+| Public `QuantizeConfig(...)` factory | Routes to a concrete config class, normalizes compatibility aliases, rejects unknown keys with `TypeError` and a close-match hint. Known fields belonging to another method warn and are ignored rather than silently disappearing. |
 | Nested configuration | Some normalizers reject unsupported fields/types, and strict dataclasses can raise. Top-level ignore behavior is not universal. |
 | Invalid known value | Can raise validation errors for group sizes, formats, dtype, nested limits or conflicting settings. |
-| Removed `is_marlin_format` | Explicitly rejected; replace with an explicit format field. Legacy inspection and new export are different cases. |
+| Deprecated `is_marlin_format` | False is accepted/dropped for legacy compatibility; truthy values raise. Use an explicit format field. |
 | Manual format plus checkpoint format metadata | `from_quant_config` rejects conflicting sources instead of silently overriding. |
 
 The serialized method field is `quant_method`; the public dataclass attribute is `method`. Use the current config API and inspect both the normalized object and serialized payload. Do not “fix” an incompatible checkpoint by editing `desc_act`, `sym`, group size, or format metadata without converting/requantizing the tensors.
@@ -705,7 +705,7 @@ The shared GPTQ `PackableQuantLinear.pack_block()`, `pack_gpu()`, and `pack_orig
 
 Inspect the named module's source weights and scales first. BF16/FP32 source weights can legitimately span a wider range, but changing the model dtype does not widen these stored scales. The check uses the cast result: FP32 `65505` still rounds to finite FP16 `65504`, while `65520` overflows; `2**-25` rounds to zero, while the next higher FP32 value survives as `2**-24`. Ordinary finite rounding and exact zero are not rejected by this storage guard.
 
-Do not suppress the error, clamp a scale, or edit checkpoint scale tensors without recomputing matching codes. This is a representation limit, not an OOM or kernel-build failure, and the same guard applies to all three shared pack paths. It is not a universal rule for every method's scale dtype; Torch AWQ preserves source scale precision separately. See [GPTQ's scale-storage contract](GPTQ#fp16-checkpoint-scale-range) and the [source guide](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/gptq-scale-storage-range.md).
+Do not suppress the error, clamp a scale, or edit checkpoint scale tensors without recomputing matching codes. This is a representation limit, not an OOM or kernel-build failure, and the same guard applies to all three shared pack paths. It is not a universal rule for every method's scale dtype; Torch AWQ preserves source scale precision separately. See [GPTQ's scale-storage contract](GPTQ#fp16-checkpoint-scale-range) and the [source guide](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/gptq-scale-storage-range.md).
 
 ## Reporting a useful bug
 
@@ -727,7 +727,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 
 ## Source files
 
-- [`docs/gptq-scale-storage-range.md`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/gptq-scale-storage-range.md), `gptqmodel/nn_modules/qlinear/__init__.py`, `tests/test_quant_scale_overflow.py` — FP16 scale-storage failures in the shared GPTQ packers.
+- [`docs/gptq-scale-storage-range.md`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/gptq-scale-storage-range.md), `gptqmodel/nn_modules/qlinear/__init__.py`, `tests/test_quant_scale_overflow.py` — FP16 scale-storage failures in the shared GPTQ packers.
 - `gptqmodel/utils/env.py`, `logger.py`, `cpp.py`, `device_telemetry.py`
 - `gptqmodel/extension.py`, `gptqmodel/version.py`, `gptqmodel/__init__.py`
 - `gptqmodel/_alloc_conf.py`, `docs/multi_gpu_quantization.md`, `tests/test_alloc_conf.py`, `tests/test_layerwise_device_placement.py`
@@ -741,7 +741,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `bitsandbytes_triton.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`

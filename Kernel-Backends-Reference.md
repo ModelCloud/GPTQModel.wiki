@@ -41,7 +41,7 @@
 
 This page describes the quantized linear implementations, packing boundaries, support declarations, and native extension sources in GPT-QModel. Use [Inference Backends](Inference-Backends) to choose a backend; use this reference to understand exactly which class executes a layer, what it stores, and why validation can reject a seemingly compatible checkpoint.
 
-The implementation baseline is commit [`e088f0d2309d04fd8fca90d1c381706277dd4ac6`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). Optional dependencies, installed Torch operators, target architecture, tensor qtype, and per-layer dimensions remain part of the executable contract. Declaration tables are not a promise that every declared combination works without runtime validation.
+The implementation baseline is commit [`39b62765e03b30901a60efad38f2ccfd994e605f`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f). Optional dependencies, installed Torch operators, target architecture, tensor qtype, and per-layer dimensions remain part of the executable contract. Declaration tables are not a promise that every declared combination works without runtime validation.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -301,9 +301,9 @@ GPTQ Marlin reads `GPTQMODEL_MARLIN_USE_FP32` with default `True`. Disabling it 
 
 `gptqmodel.utils.marlin.marlin_device_profile(device=None, dtype=torch.float16)` returns the cached exact-device profile used by launch selection: integer fields `sms`, `max_shared_mem`, `capability_major`, `capability_minor`, `l2_cache_size`, `max_threads_per_sm`, and `has_tensor_memory`. Both FP16 and BF16 extension libraries expose it. An omitted/index-less CUDA device means the current device; explicit ordinal zero remains zero, and raw integer/string ordinals are checked before Torch can narrow/wrap them. CPU, ROCm and out-of-range devices fail rather than reporting another GPU's profile. Tensor-memory support and narrow split-K architecture decisions come from this profile, not a blanket Blackwell assumption.
 
-Negative integer ordinals and strings such as `"cuda:-1"` raise Marlin's explicit out-of-range `ValueError` before `torch.device()` parsing. See the [device-profile validation flow](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/marlin-device-profile-validation.md).
+Negative integer ordinals and strings such as `"cuda:-1"` raise Marlin's explicit out-of-range `ValueError` before `torch.device()` parsing. See the [device-profile validation flow](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/marlin-device-profile-validation.md).
 
-Marlin `post_init` repacks the packed layout, which breaks Accelerate CPU-offloaded layers whose weights map still holds the pre-repack tensors. `gptqmodel_post_init` therefore handles `MarlinLinear` separately since `028e8f89`: for a layer-level `AlignDevicesHook` offload it materializes the offloaded tensors, runs `post_init`, writes the repacked tensors back into the writable CPU weights map, and returns the layer to meta. Resident weights just run `post_init` directly. The offload hook must own the layer with a dict-backed (or `PrefixedDataset`-over-dict) weights map; other hook arrangements raise rather than silently keeping a stale snapshot.
+Marlin `post_init` repacks the packed layout. The post-init helper can synchronize a supported layer-level `AlignDevicesHook` weights map, but that is not a general declaration of CPU-offload support. Native loader selection now rejects Marlin for CPU-offload maps because its initialization requires CUDA-resident tensors; AUTO chooses an offload-capable alternative. GPTQ Triton and AWQ GEMM Triton declare `SUPPORTS_CPU_OFFLOAD=True`; this is separate from `SUPPORTS_DEVICES` and does not imply CPU kernel execution.
 
 ### Scratch API
 
@@ -377,7 +377,7 @@ Both GPTQ and AWQ `validate_once()` reject ROCm with `NotImplementedError` befor
 
 `post_init()` prepares an extension matrix handle and FP16 scales, with scratch supplied by the loader. GPTQ and AWQ forward paths accept FP16/BF16/FP32 activations and preserve their dtype in the output instead of unconditionally narrowing inputs to FP16. The CUDA GEMM accumulates in FP32; scales remain FP16, so this is not an FP32 scale-storage format. `AwqExllamaV2Linear` first adapts AWQ GEMM tensors. Do not reuse an initialized native handle after replacing its underlying buffers without rebuilding runtime state.
 
-If an initialized AWQ module receives replacement checkpoint-layout words, the handle builder recognizes their non-native `qweight` shape, discards the old descriptor/shuffle state, and repacks before rebinding. Clearing the handle alone does not make raw AWQ checkpoint words a native ExLlama layout. See the [descriptor lifecycle](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/exllamav2-descriptor-lifecycle.md).
+If an initialized AWQ module receives replacement checkpoint-layout words, the handle builder recognizes their non-native `qweight` shape, discards the old descriptor/shuffle state, and repacks before rebinding. Clearing the handle alone does not make raw AWQ checkpoint words a native ExLlama layout. See the [descriptor lifecycle](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/exllamav2-descriptor-lifecycle.md).
 
 The GPTQ handle cache records its source signature after native act-order construction has inserted/populated `q_perm` and `q_invperm`. Unchanged forwards therefore reuse the completed handle instead of treating the newly created permutation metadata as a buffer replacement on every call. Actual source changes still invalidate the handle.
 
@@ -421,6 +421,10 @@ GPTQ dequant/GEMV/GEMM, AWQ GEMV, and ParoQuant GEMM have separate Ada/RDNA4 lau
 
 ## Torch families
 
+### Activation layout and AWQ tile correctness
+
+Updated native activation-consuming entry points pack strided inputs contiguously, select the activation tensor's device, use widened indexing for large offsets, and return correctly shaped empty results for `M=0`. This fixes views/permutations and non-current-device calls without requiring callers to change the public backend. AWQ split-K assigns every K tile even when the split does not divide K evenly; GEMV2 Triton bounds its K tile to the logical width rather than reading beyond a narrow matrix. See [input contract](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/kernel-input-contiguity.md) and [AWQ tile contract](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/awq-kernel-splitk.md).
+
 ### Portable GPTQ and AWQ
 
 `TorchLinear` supports 2–8-bit GPTQ-family weights, including GPTQ_P planar packing. `AwqTorchLinear` is the portable AWQ GEMM implementation. `TorchQuantEmbeddings` is a GPTQ packed embedding implementation, not another linear GEMM backend: it sets `SUPPORTS_BACKEND_SELECTION=False` and is excluded from general selector discovery despite sharing the `GPTQ_TORCH` declaration. Its rows above describe the role-specific class, not an additional AUTO candidate. These classes provide format-aware decoding and fallback math; "Torch" does not mean weights are permanently stored as a normal dense `nn.Linear.weight`.
@@ -429,7 +433,7 @@ GPTQ dequant/GEMV/GEMM, AWQ GEMV, and ParoQuant GEMM have separate Ada/RDNA4 lau
 
 For CPU FP16/BF16 GPTQ calls with bias, portable `TorchLinear` uses a fused `addmm` epilogue with CPU autocast disabled. Matching low-precision operands use `addmm` directly; wider decoded weights or checkpoint bias promote the operation to FP32 before the final output cast. This prevents a separately rounded matmul from losing bias cancellation without changing packed checkpoint storage.
 
-The eager and streaming GPTQ fallback paths also preserve a stored wide bias on CUDA and ROCm. When `linear_needs_wide_bias()` requires it, bias is added in FP32 before the output cast; autocast is disabled around the corrective wide computation. Streaming applies this per output tile without narrowing the bias first or retaining a dense weight. See the [low-precision bias epilogue](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/low-precision-bias-epilogue.md).
+The eager and streaming GPTQ fallback paths also preserve a stored wide bias on CUDA and ROCm. When `linear_needs_wide_bias()` requires it, bias is added in FP32 before the output cast; autocast is disabled around the corrective wide computation. Streaming applies this per output tile without narrowing the bias first or retaining a dense weight. See the [low-precision bias epilogue](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/low-precision-bias-epilogue.md).
 
 ### Quantized token embeddings
 
@@ -437,17 +441,21 @@ In eval mode, `TorchQuantEmbeddings` decodes only requested token rows when ther
 
 For continuous 2/4/8-bit packing, row lookup derives the word row and intra-word shift from the actual storage width: `pack_factor = pack_dtype_bits // bits`, word row `token // pack_factor`, and shift `(token % pack_factor) * bits`. This fixes incorrect row selection with INT8/INT16 packed words; it no longer assumes 32-bit storage. Continuous 3-bit packing retains its three-INT32-word layout per 32 tokens, and split-plane decoding is separate. No checkpoint conversion or threshold change is required.
 
-Training, larger ID batches, smaller tables, and ineligible metadata use whole-table dequantization followed by `F.embedding`. Empty IDs return an empty tensor shaped `ids.shape + (out_features,)` in the scale dtype. Row decoding retains indexing and zero-point metadata only; decoded weights remain temporary. Checkpoint loads, device/dtype moves, and ordinary packed-tensor mutations invalidate derived metadata; explicitly clear after unversioned source edits. See the [row-decode reference](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/quantized-embedding-row-decode.md) for eligibility, storage, and numerical checks.
+Training, larger ID batches, smaller tables, and ineligible metadata use whole-table dequantization followed by `F.embedding`. Empty IDs return an empty tensor shaped `ids.shape + (out_features,)` in the scale dtype. Row decoding retains indexing and zero-point metadata only; decoded weights remain temporary. Checkpoint loads, device/dtype moves, and ordinary packed-tensor mutations invalidate derived metadata; explicitly clear after unversioned source edits. See the [row-decode reference](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/quantized-embedding-row-decode.md) for eligibility, storage, and numerical checks.
 
 ### Fused INT4
 
 `TorchFusedLinear` / `TorchFusedAwqLinear` declare CPU and XPU, 4-bit weights, and training support. The fused operator ABI is not the same on CPU and XPU.
 
+CPU selection validates resolved group sizes against **32/64/128/256** even though the shared declaration also includes XPU's `-1` and `16`. A per-channel `-1` resolves to `in_features` and is CPU-valid only at one of those four widths. AUTO selects another compatible kernel otherwise; an explicit incompatible fused request raises before forward. XPU's separate support is unchanged.
+
+Biased FP16 CPU inference stays on the packed fused path: it requests an FP32 matmul output, adds bias in FP32, and casts once. The ATen GPTQ path uses the same epilogue; FP16 bias alone no longer forces full-weight reconstruction.
+
 `docs/torch_fused_int4_transformations.md` explains the checkpoint starting layout, XPU nibble unpack/reorder/transposition, and CPU int4pack conversion. Activation-order indices can require input permutation. AWQ first adapts its GEMM packing into the appropriate fused representation. Runtime code remains authoritative if historical line references in the note have shifted.
 
 The fused/ATen GPTQ classes key activation-order indices to the live `g_idx` tensor and refresh derived scale/zero metadata after checkpoint loads, device/dtype moves, or observable source-buffer changes. When a CPU checkpoint snapshot is present, clearing runtime state first restores the checkpoint layout; the next eligible inference call transforms it again. Neither path rebuilds a persistent dense weight matrix or requires callers to reconstruct the module.
 
-Fused GPTQ CPU conversion unpacks the checkpoint's actual zero codes and computes affine offsets `(2^(bits-1) - zero_code) * scale`; it no longer substitutes zero offsets for asymmetric groups. The shared scale/offset dtype selection retains FP32 metadata when narrowing would lose range or affine identity. This correction applies to CPU conversion, not the separate XPU ABI. See [INT4 transformations](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/torch_fused_int4_transformations.md).
+Fused GPTQ CPU conversion unpacks the checkpoint's actual zero codes and computes affine offsets `(2^(bits-1) - zero_code) * scale`; it no longer substitutes zero offsets for asymmetric groups. The shared scale/offset dtype selection retains FP32 metadata when narrowing would lose range or affine identity. This correction applies to CPU conversion, not the separate XPU ABI. See [INT4 transformations](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/torch_fused_int4_transformations.md).
 
 Training can use the Torch path and switch qzero format state; therefore a training-support declaration is not proof that the same fused inference operator has a backward implementation. Use the class's `train()` and normal initialization rather than manually toggling ABI buffers.
 
@@ -471,7 +479,7 @@ The transformed AWQ class preserves exact FP32 scales and bias across module dev
 
 `TorchInt8Linear` is an **8-bit-only**, CPU, explicit-only backend. `post_init()` centers each source GPTQ group's codes into signed INT8 while preserving that group's original scale and zero offset for `_weight_int8pack_mm`. It rejects raw packing and training. It is not a path for persistent INT4-to-INT8 expansion.
 
-The original `qweight`, `qzeros`, `scales`, and `g_idx` remain persistent checkpoint buffers after conversion; saves/strict reloads do not depend on deleting them or serializing native runtime codes. The derived `int8_weight_gnk`, `int8_group_scale`, optional `int8_group_offset`, and `int8_input_perm` layout is non-persistent. Forward restores activation ordering as needed, applies one native INT8 reduction per original GPTQ group, and accumulates scaled results and asymmetric offsets in FP32. It no longer dequantizes and requantizes grouped weights into one channel scale. Source signatures refresh the layout after versioned edits, replacement, state load, and moves; call `clear_weight_cache()` for in-place edits to unversioned inference tensors. Cold rebuilds are serialized while unchanged forwards reuse the layout. Fusion refreshes source leaves before binding its concatenated native runtime view and requires matching group/permutation contracts. Both source and runtime storage remain allocated, but no dense weight survives conversion/forward. Bias joins the FP32 reduction before the input-dtype output cast. See the [checkpoint lifecycle](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/torch-int8-checkpoint-lifecycle.md).
+The original `qweight`, `qzeros`, `scales`, and `g_idx` remain persistent checkpoint buffers after conversion; saves/strict reloads do not depend on deleting them or serializing native runtime codes. The derived `int8_weight_gnk`, `int8_group_scale`, optional `int8_group_offset`, and `int8_input_perm` layout is non-persistent. Forward restores activation ordering as needed, applies one native INT8 reduction per original GPTQ group, and accumulates scaled results and asymmetric offsets in FP32. It no longer dequantizes and requantizes grouped weights into one channel scale. Source signatures refresh the layout after versioned edits, replacement, state load, and moves; call `clear_weight_cache()` for in-place edits to unversioned inference tensors. Cold rebuilds are serialized while unchanged forwards reuse the layout. Fusion refreshes source leaves before binding its concatenated native runtime view and requires matching group/permutation contracts. Both source and runtime storage remain allocated, but no dense weight survives conversion/forward. Bias joins the FP32 reduction before the input-dtype output cast. See the [checkpoint lifecycle](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/torch-int8-checkpoint-lifecycle.md).
 
 `TorchInt8AwqLinear` is a retired compatibility class. It has priority zero and `SUPPORTS_RAW_PACKING=False`; construction and validation raise a migration error explaining that persistent AWQ INT4-to-INT8 expansion is disabled. Its continued presence in the enum is not runtime support.
 
@@ -552,7 +560,7 @@ The native AWQ GEMM/GEMV/GEMV_FAST/LLM_AWQ classes are CUDA-only; portable Trito
 
 AWQ GEMV/GEMV_FAST preserve the FP16 kernel result and bias until an FP32 bias addition, then cast to the input activation dtype. This avoids loss of cancellation when a BF16 interface would otherwise round operands before adding; it does not make the native FP16 operand computation a native BF16 kernel.
 
-Portable `AwqTorchLinear` preserves source scales/bias dtypes during packing and initialization, and the loader restores these buffers after Accelerate's model-dtype cast. Forward uses temporary compute-dtype scales and a bias moved without narrowing; `matmul_fp32_reduce()` keeps a wider or incomparable-dtype stored bias wide through the epilogue. Repeated FP16/BF16 calls do not overwrite checkpoint precision. The shared helper also dequantizes directly in FP32 for ParoQuant's FP32 dense fallback instead of passing through FP16. Dense weights remain call-local. See [Torch AWQ precision](AWQ#portable-torch-and-fused-cpuxpu-paths) and the [source flow](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/awq-runtime-dtype-precision.md).
+Portable `AwqTorchLinear` preserves source scales/bias dtypes during packing and initialization, and the loader restores these buffers after Accelerate's model-dtype cast. Forward uses temporary compute-dtype scales and a bias moved without narrowing; `matmul_fp32_reduce()` keeps a wider or incomparable-dtype stored bias wide through the epilogue. Repeated FP16/BF16 calls do not overwrite checkpoint precision. The shared helper also dequantizes directly in FP32 for ParoQuant's FP32 dense fallback instead of passing through FP16. Dense weights remain call-local. See [Torch AWQ precision](AWQ#portable-torch-and-fused-cpuxpu-paths) and the [source flow](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/awq-runtime-dtype-precision.md).
 
 Native GEMM now validates output widths divisible by 64 and groups `-1`, 32, 64 or 128 (`-1` is normalized to the input width for the native check). GEMV_FAST/LLM_AWQ require group size 128, input width divisible by 64, and output width divisible by 128. Unsupported geometry is rejected during selection, allowing AUTO to try another compatible backend instead of failing in packing/prefill.
 
@@ -721,11 +729,11 @@ AUTO checks cached runtime availability before shape/dtype validation, including
 
 Derived packed/native caches follow their source tensor identity/version and are invalidated on movement, state load or mutation. GGUF CUDA keeps at most eight execution plans in an LRU and closes evictions.
 
-ExLlamaV2 GPTQ/AWQ rebuilds stale matrix handles without reshuffling already finalized packed words. This preserves outputs across explicit cache clears, moves, and projection-fusion install/removal. Raw checkpoint loads detach fused views before copying; GPTQ runtime state dictionaries carry layout metadata, while AWQ recognizes its repacked runtime shapes. After AWQ finalization, raw checkpoint `qweight` and `qzeros` must be supplied together; incomplete raw pairs raise `RuntimeError`. See the [descriptor lifecycle and native validation](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/exllamav2-descriptor-lifecycle.md).
+ExLlamaV2 GPTQ/AWQ rebuilds stale matrix handles without reshuffling already finalized packed words. This preserves outputs across explicit cache clears, moves, and projection-fusion install/removal. Raw checkpoint loads detach fused views before copying; GPTQ runtime state dictionaries carry layout metadata, while AWQ recognizes its repacked runtime shapes. After AWQ finalization, raw checkpoint `qweight` and `qzeros` must be supplied together; incomplete raw pairs raise `RuntimeError`. See the [descriptor lifecycle and native validation](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/exllamav2-descriptor-lifecycle.md).
 
 CPU INT4 layers retain a non-persistent **packed** checkpoint snapshot before inference or fusion transforms their layout; AVX512 also preserves the bias widened to FP32. Explicit cache clears refresh metadata from the live packed tensors. Checkpoint loads, export through `get_state_dict_for_save()`, training restoration, and fusion removal restore checkpoint layout when the snapshot remains valid. ATen/fused device changes or changes to FP16/BF16 scale dtype also require reconstruction; same-device FP32 widening keeps the runtime layout. Partial state loads classify only supplied operands, preserve scales/bias-only updates in the live layout, and reject mixed or invalid layout shapes. Changed runtime-state loads make the old snapshot non-exportable until checkpoint-layout weights are reloaded. Snapshots are cloned outside inference mode and never appear in `state_dict()`. See [checkpoint export](Packing-Formats-and-Compatibility#writer-behavior-and-container-files) and [fusion storage](Projection-Fusion#storage-fallback-and-saving). No dense reconstructed weights are retained.
 
-Source: [`docs/kernel-validation-and-cache-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/kernel-validation-and-cache-lifecycle.md) and [`docs/rocm-rdna4.md`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/rocm-rdna4.md).
+Source: [`docs/kernel-validation-and-cache-lifecycle.md`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/kernel-validation-and-cache-lifecycle.md) and [`docs/rocm-rdna4.md`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/rocm-rdna4.md).
 
 ## Kernel implementation and validation checklist
 
@@ -747,31 +755,31 @@ Source: [`docs/kernel-validation-and-cache-lifecycle.md`](https://github.com/Mod
 
 ## Source files
 
-- [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/pyproject.toml)
-- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/models/loader.py)
-- [`gptqmodel/nn_modules/qlinear`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear)
-- [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/__init__.py)
-- [`gptqmodel/nn_modules/qlinear/_runtime_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
-- [`gptqmodel/nn_modules/qlinear/_fused_train_state.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/_fused_train_state.py)
-- [`gptqmodel/utils/model.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/model.py)
-- [`gptqmodel/nn_modules/triton_utils`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/triton_utils)
-- [`gptqmodel/nn_modules/exllamav3.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/exllamav3.py)
-- [`gptqmodel/nn_modules/exllamav3_torch.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/exllamav3_torch.py)
-- [`gptqmodel/nn_modules/hooked_linear.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/hooked_linear.py)
-- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/importer.py)
-- [`gptqmodel/utils/packing.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/packing.py)
-- [`gptqmodel/utils/planar_packing.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/planar_packing.py)
-- [`gptqmodel/utils/marlin.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/marlin.py)
-- [`gptqmodel/utils/marlin_scratch.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/marlin_scratch.py)
-- [`gptqmodel/utils/machete.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/machete.py)
-- [`gptqmodel/utils/swordfish.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/swordfish.py)
-- [`gptqmodel/utils/bitblas.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/bitblas.py)
-- [`gptqmodel/utils/rocm.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/utils/rocm.py)
-- [`gptqmodel/nn_modules/qlinear/bitblas_target_detector.py`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel/nn_modules/qlinear/bitblas_target_detector.py)
-- [`gptqmodel_ext`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6/gptqmodel_ext)
-- [`docs/marlin_scratch.md`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/marlin_scratch.md)
-- [`docs/torch_fused_int4_transformations.md`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/torch_fused_int4_transformations.md)
-- [`docs/rocm-quant-blas-backend.md`](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/rocm-quant-blas-backend.md)
+- [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/pyproject.toml)
+- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/loader.py)
+- [`gptqmodel/nn_modules/qlinear`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/nn_modules/qlinear)
+- [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/nn_modules/qlinear/__init__.py)
+- [`gptqmodel/nn_modules/qlinear/_runtime_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
+- [`gptqmodel/nn_modules/qlinear/_fused_train_state.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/nn_modules/qlinear/_fused_train_state.py)
+- [`gptqmodel/utils/model.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/model.py)
+- [`gptqmodel/nn_modules/triton_utils`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/nn_modules/triton_utils)
+- [`gptqmodel/nn_modules/exllamav3.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/nn_modules/exllamav3.py)
+- [`gptqmodel/nn_modules/exllamav3_torch.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/nn_modules/exllamav3_torch.py)
+- [`gptqmodel/nn_modules/hooked_linear.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/nn_modules/hooked_linear.py)
+- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/importer.py)
+- [`gptqmodel/utils/packing.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/packing.py)
+- [`gptqmodel/utils/planar_packing.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/planar_packing.py)
+- [`gptqmodel/utils/marlin.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/marlin.py)
+- [`gptqmodel/utils/marlin_scratch.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/marlin_scratch.py)
+- [`gptqmodel/utils/machete.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/machete.py)
+- [`gptqmodel/utils/swordfish.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/swordfish.py)
+- [`gptqmodel/utils/bitblas.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/bitblas.py)
+- [`gptqmodel/utils/rocm.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/utils/rocm.py)
+- [`gptqmodel/nn_modules/qlinear/bitblas_target_detector.py`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/nn_modules/qlinear/bitblas_target_detector.py)
+- [`gptqmodel_ext`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel_ext)
+- [`docs/marlin_scratch.md`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/marlin_scratch.md)
+- [`docs/torch_fused_int4_transformations.md`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/torch_fused_int4_transformations.md)
+- [`docs/rocm-quant-blas-backend.md`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/rocm-quant-blas-backend.md)
 
 ## See also
 

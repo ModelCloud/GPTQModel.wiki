@@ -34,7 +34,7 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`e088f0d`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`39b62765e`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -173,26 +173,34 @@ The nested Pydantic model in `setup_routes()` is:
 
 ```python
 class OpenAiRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
     model: str = ""
     messages: list = Field(default_factory=list, max_length=256)
-    max_tokens: int = Field(default=256, ge=1, le=4096)
-    temperature: float = 0.0
+    max_tokens: int | None = Field(default=None, ge=1, le=4096)
+    max_completion_tokens: int | None = Field(default=None, ge=1, le=4096)
+    temperature: float = Field(default=0.0, ge=0.0)
     top_p: float = 1.0
     n: int = Field(default=1, ge=1, le=16)
     stop: list | str | None = None
+    stream: bool = False
+    seed: int | None = None
 ```
 
 | Field | Default | Use |
 |---|---|---|
 | `model` | `""` | Schema field only; not used for routing. |
 | `messages` | `[]` | At most 256 entries; passed directly to `apply_chat_template`. An empty list returns HTTP 400. No strongly typed OpenAI message/content schema is defined here. |
-| `max_tokens` | `256` | Range 1–4096; passed to generation as `max_new_tokens`. |
+| `max_tokens` | `None` | Range 1–4096 when supplied. The effective generation budget is 256 when neither token-budget field is set. |
+| `max_completion_tokens` | `None` | Range 1–4096; takes precedence over `max_tokens` and becomes `max_new_tokens`. |
 | `temperature` | `0.0` | Nonzero selects `do_sample=True` and forwards `temperature`/`top_p`; zero selects greedy generation. |
 | `top_p` | `1.0` | Passed to generation only when `do_sample` is true. |
 | `n` | `1` | Range 1–16; passed as `num_return_sequences`. `n != 1` with `temperature=0` is rejected with HTTP 400 because Transformers refuses multiple greedy sequences. |
 | `stop` | `None` | String or list of strings; empty entries are dropped. Native generation gets `stop_strings` plus the tokenizer; runtime adapters get the OpenAI-style `stop` argument. Matched text is trimmed from the response. |
+| `stream` | `False` | False is accepted; True returns HTTP 400 because streaming is not implemented. |
+| `seed` | `None` | Forwarded to external runtime adapters. Native Transformers generation captures, seeds and restores CPU/already-initialized accelerator RNG state inside the generation lock, including restoration on failure. |
 
-The message-count, token-budget, and choice-count bounds are Pydantic field validators; invalid requests receive HTTP 422 before generation. Backend validation failures inside the route are caught and returned as HTTP 500 with `detail=str(exception)`.
+The message-count, token-budget, nonnegative-temperature and choice-count bounds are Pydantic field validators; invalid requests and unknown fields receive HTTP 422 before generation rather than silently dropping unsupported SDK options. Backend validation failures inside the route are caught and returned as HTTP 500 with `detail=str(exception)`.
 
 ### Response schema and compatibility
 
@@ -238,8 +246,8 @@ It supports a tensor or a mapping-like tokenizer result exposing `.to(...)` and 
 
 | Generation argument | Value |
 |---|---|
-| `max_new_tokens` | `request.max_tokens` |
-| `eos_token_id` | Tokenizer EOS ID |
+| `max_new_tokens` | `max_completion_tokens`, else `max_tokens`, else 256 |
+| `eos_token_id` | Deduplicated EOS IDs from generation config, model config and tokenizer; one integer or a list, omitted when empty |
 | `do_sample` | `request.temperature != 0.0` |
 | `temperature`, `top_p` | Request values, only when `do_sample` is true |
 | `num_return_sequences` | `request.n`, only when `n != 1` |
@@ -334,6 +342,7 @@ def convert_hf_params_to_vllm(hf_params: Dict[str, Any]):
 | `temperature`, `top_k`, `top_p`, `min_p` | Same | `do_sample=False` overrides temperature to zero. |
 | `frequency_penalty`, `presence_penalty` | Same | Engine validates accepted values. |
 | `ignore_eos`, `stop`, `stop_token_ids`, `seed` | Same | Supported conversion fields. |
+| `stop_strings` | `stop` | Merged with explicit `stop` entries by the vLLM adapter. |
 | `eos_token_id` | Added to `stop_token_ids` | Integer or integer sequence/tensor; merged and deduplicated. Booleans are not valid token IDs. |
 | `do_sample` | Temperature policy | False selects greedy temperature `0.0`. |
 | `max_length`, `min_length` | Unsupported by HF conversion | Non-`None` values raise; use new-token lengths instead. |

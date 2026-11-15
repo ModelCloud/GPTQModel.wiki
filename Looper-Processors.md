@@ -35,7 +35,7 @@
 
 Processors implement the algorithm-specific part of quantization: calibration hooks, statistics or activation capture, numerical conversion, reconstruction for sequential replay, packed-module installation, and adapter generation. The looper owns scheduling; the processor owns the work and state that scheduling invokes.
 
-This reference covers every direct `LoopProcessor` subclass in `gptqmodel/looper/` at source revision [`737474a4892358f244da130d90656e3bb4d6d7d9`](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9), including the planning-only `ModulePreProcessor`. For the full call graph, stages, device pools, offload policy, and resume transactions, read [Quantization Lifecycle](Quantization-Lifecycle).
+This reference covers every direct `LoopProcessor` subclass in `gptqmodel/looper/` at source revision [`39b62765e03b30901a60efad38f2ccfd994e605f`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f), including the planning-only `ModulePreProcessor`. For the full call graph, stages, device pools, offload policy, and resume transactions, read [Quantization Lifecycle](Quantization-Lifecycle).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -81,7 +81,7 @@ Selection is implemented in `BaseQModel._quantize_with_calibration()`, not in a 
 | `METHOD.QQQ` | `QQQProcessor` | Optional source preprocessor and EoRA |
 | `METHOD.VPTQ` | `VPTQProcessor` | Optional source preprocessor and EoRA |
 | `METHOD.PARO` | `ParoQuantProcessor` | Optional source preprocessor and EoRA |
-| `METHOD.EXL3` | `EXL3Processor` | Public `EXL3Config` has no `preprocessors`, `smoother`, or `smooth` constructor fields; adapter/EoRA, GPTAQ, and FOEM rejected |
+| `METHOD.EXL3` | `EXL3Processor` | `EXL3Config` inherits `PreProcessorConfig`, including `preprocessors`, `smoother`, and `smooth`; eligible AUTO_NF12 sources are restored at `quant_source`. Adapter/EoRA, GPTAQ, and FOEM remain rejected |
 | `qcfg.preprocessors` nonempty | No change to primary method | `ModulePreProcessor` before the primary processor |
 | `qcfg.gptaq is not None` | Numerical task chosen inside `GPTQProcessor` on the GPTQ branch | `NativeProcessor` inserted at the beginning |
 | `qcfg.foem is not None` and `qcfg.foem.alpha > 0` | FOEM task chosen inside `GPTQProcessor` on the GPTQ branch | `NativeProcessor` inserted at the beginning |
@@ -275,7 +275,7 @@ Source: `gptqmodel/looper/awq_processor.py`. See [AWQ](AWQ).
 
 AWQ uses captured activation features and model-defined scaling groups rather than converting each hooked module immediately. Construction requires both `gptq_model` and the underlying `model`; it resolves the quantized kernel from the wrapper or format mapping. Constructor defaults include `apply_clip=True`, `duo_scaling=True`, and `max_chunk_memory = 1024 * 1024 * 1024` for chunked internal search computations. These are processor implementation attributes, not additional public `quantize()` parameters.
 
-`preprocess()` registers each eligible module in `_AWQLayerState`, initializes its feature bucket, and records pending modules. Capture detaches input features to CPU, excludes matched padding rows, and retains batch metadata. Model policy can request MoE-root feature capture and bounded token-row aggregation; aggregation keeps deterministic rows from contributing batches instead of assuming a single latest batch represents the layer. Replay kwargs are aligned to those features.
+`preprocess()` registers each eligible module in `_AWQLayerState`, initializes its feature bucket, and records pending modules. Capture detaches input features to CPU, excludes matched padding rows, and retains batch metadata. All modules default to bounded `token_rows` aggregation, keeping deterministic rows from contributing batches even at different sequence lengths; model policy can additionally request MoE-root capture. Unmasked sibling activations share one host capture safely under inference mode; masked captures do not share that cache. Replay kwargs are aligned to those features, and scale-search reference outputs stay on the inspection device rather than round-tripping through CPU.
 
 `process()` merges the subset mapping, records completed subset indices and pending modules, and computes/caches previous-subset weight-scale context. It triggers `_quantize_layer()` only once the registered layer work is ready. A `process()` return for an early module therefore need not mean its module has already been solved independently.
 

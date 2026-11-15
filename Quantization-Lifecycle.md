@@ -40,7 +40,7 @@ There are two distinct execution paths:
 | Calibration-based | `quantize_config.uses_weight_only_lifecycle()` returns `False` | `ModuleLooper` | Input capture, subset statistics, and post-process replay as required by the processors |
 | Weight-only | That method returns `True` | `WeightOnlyLooper` with `WeightOnlyProcessor` | None; conversion uses the source weights directly |
 
-This page follows the implementation at source revision [`e088f0d2309d04fd8fca90d1c381706277dd4ac6`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+This page follows the implementation at source revision [`39b62765e03b30901a60efad38f2ccfd994e605f`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -282,6 +282,12 @@ The stage installs a forward pre-hook on the first decoder layer. For each calib
 
 Hybrid Transformers models replay each decoder with its own layer-type kwargs, not the first layer's mask/RoPE everywhere. Capture uses Transformers' registered mask-builder table for full, sliding-window, and chunked attention and retains per-type rotary tuples where needed. Layer execution selects the current layer type for both calibration and post-process replay, preserving padding and local-window semantics.
 
+Inherited replay-mask implementations are honored through `super()` without recursive redispatch; the raw two-dimensional padding mask remains available to build every layer type. AWQ resolves typed rotary state through a nested `self_attn` as well as layer-level attributes. Tokenizer outputs may be any `Mapping`, including `BatchEncoding`, and retain their supplied `attention_mask` instead of replacing it with all ones.
+
+Multimodal wrappers also preserve state normally applied by the outer model loop: Qwen3-VL/Omni DeepStack visual residuals and Gemma-3's image-block-aware full/sliding mask dictionary. Padded Qwen-VL/Mllama capture builds the appropriate 4-D first-layer mask; all-one masks can still use None. See [multimodal replay](Multimodal-and-MoE-Models#outer-loop-state-and-padded-calibration).
+
+HRM-Text captures every invocation of each recurrent L/H layer in a real full-model forward, rather than pretending the flattened stack runs once. This materializes the whole recurrent model for capture; it is not the ordinary first-layer-only low-memory path. The per-layer cache covers `H_cycles * L_cycles` L-stack invocations and `H_cycles` H-stack invocations.
+
 The first layer's checkpoint path is resolved in this order:
 
 1. Caller-supplied `layer_names[0]`.
@@ -362,6 +368,8 @@ For one cached batch, `run_single(...)`:
 6. Clears active attention-mask and batch-index state on exit.
 
 Not every subset forward needs to retain outputs. A statistics-capture pass may early-stop once its last necessary hook fires; authoritative next-layer outputs can instead come from the full replay after `process()`. Processors needing pristine layer IO, notably grouped ParoQuant optimization, request that context explicitly.
+
+After authoritative replay, obsolete activation references and prior-layer shared KV entries are released instead of surviving through later layers. MoE Hessian capture preserves the original batch keep-mask and drops padded token rows before expert statistics, including routing-bypass padding; this is separate from which experts are selected. AWQ shares unmasked sibling captures safely under inference mode and defaults every module to bounded token-row aggregation, so variable sequence lengths do not require a MoE-specific override. [Memory lifetime](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/quantization-memory.md) · [padding and capture sharing](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/moe-padding-and-awq-dedup.md).
 
 Forward data parallelism and quantization-module distribution are different mechanisms. Replicating a layer for forwarding can increase VRAM and startup cost; more visible GPUs do not guarantee a faster run.
 
@@ -483,7 +491,7 @@ Checkpointing captures **quantization execution**, not an arbitrary Python proce
 
 Qwen2 continuation covers sources with tied or untied word embeddings. The remaining restrictions above still apply; support for `qwen2` does not admit other Qwen model types automatically. An unsupported model type raises an error naming the supported set and the requested type.
 
-Dynamic per-module settings are resolved once when the module is scheduled; the winning rule, packing fields, kernel, and method-specific options are recorded with the completed packed module. This includes FP8 scales/format and BitsAndBytes block/compression settings. Resume restores those per-module values instead of applying global defaults again; runtime coverage exclusions remain dense and are restored as exclusions. Keep the original rule order and calibration inputs unchanged across attempts. See the [resolved module / checkpoint contracts](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/quantization-lifecycle-contracts.md#per-module-settings-api).
+Dynamic per-module settings are resolved once when the module is scheduled; the winning rule, packing fields, kernel, and method-specific options are recorded with the completed packed module. This includes FP8 scales/format and BitsAndBytes block/compression settings. Resume restores those per-module values instead of applying global defaults again; runtime coverage exclusions remain dense and are restored as exclusions. Keep the original rule order and calibration inputs unchanged across attempts. See the [resolved module / checkpoint contracts](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/quantization-lifecycle-contracts.md#per-module-settings-api).
 
 `QuantizationCheckpointAdapter.bind()` separately permits these **exact processor chains**:
 
