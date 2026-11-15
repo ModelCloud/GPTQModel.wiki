@@ -8,6 +8,7 @@
 - [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 
 **Quantization methods**
+- [MACaQ (MXFP4 W4A4)](MACaQ)
 - [GPTQ, GPTAQ, RTN](GPTQ)
 - [AWQ](AWQ)
 - [QQQ](QQQ)

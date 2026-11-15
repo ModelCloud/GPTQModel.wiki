@@ -187,7 +187,7 @@ The following table distinguishes normalized defaults from runtime restrictions.
 | `sym` | `True` | Both QQQ kernels require `True` |
 | `desc_act` | `False` | `True` raises in `QQQConfig`, including dynamic overrides; the quantizer and runtime also reject it |
 | `act_group_aware` | `False` | Inherited GPTQ-family option; the QQQ quantizer does not implement GPTQ's group-aware ordering |
-| `damp_percent` | `0.005` | Applied relative to the mean Hessian diagonal; validated as strictly between 0 and 1 |
+| `damp_percent` | `0.05` | Applied relative to the mean Hessian diagonal; validated as strictly between 0 and 1. Raised from 0.005; explicit saved/caller values remain authoritative. |
 | `damp_auto_increment` | `0.001` | Inherited and validated as nonnegative, but `QQQ.quantize()` does not implement an automatic damping-increment retry loop |
 | `static_groups` | `False` | Precomputes group parameters for positive group sizes; excludes the MLX quantization fast path. Do not combine with `group_size=-1`: the implementation iterates `range(0, columns, groupsize)` without resolving `-1` first |
 | `mse` | `MSEConfig(norm=0.0, grid_budget=None, clip_grid_budget=None)` | A positive `norm` enables scale shrink-grid search; a number such as `2.4` is normalized to that norm |
@@ -219,7 +219,7 @@ The remaining shared placement, offload, adapter, telemetry, and Hessian configu
 
 QQQ packed modules can be reconstructed inside a `torch.device("meta")` context during checkpoint restore. Their fixed packing/unpacking permutations are inverted as Python lists and materialized explicitly on CPU, even while checkpoint weight buffers remain meta. This avoids attempting `tolist()` or copying data from a meta permutation tensor; the runtime moves real permutation metadata to the packed weight's device when needed. The metadata is not a dense weight cache, and this fix does not widen the supported checkpoint/resume model or processor set.
 
-If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
+If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
 
 ## Rotation and QQQ
 
@@ -402,6 +402,8 @@ See [MLX on Apple Silicon](MLX-Apple-Silicon) for installation, model conversion
 
 ## Pitfalls and edge cases
 
+The in-memory module created by `quantize()` now uses the same dtype gate as reload: AUTO chooses `QQQ_TORCH` for BF16/non-FP16 models rather than installing the FP16-only native kernel. Explicit `BACKEND.QQQ` on an otherwise native-eligible non-FP16 model raises with guidance to select `QQQ_TORCH`. This does not make the native CUDA kernel BF16-capable.
+
 | Symptom or misconception | Explanation/action |
 | --- | --- |
 | `desc_act=True` fails | Expected. QQQ cannot encode activation-order group mappings; use `False`, including dynamic rules |
@@ -417,7 +419,7 @@ See [MLX on Apple Silicon](MLX-Apple-Silicon) for installation, model conversion
 
 ## Source files
 
-The behavior above follows the implementation at [e088f0d23](https://github.com/ModelCloud/GPTQModel/commit/e088f0d2309d04fd8fca90d1c381706277dd4ac6). Relevant paths in the repository:
+The behavior above follows the implementation at [1acb30fe9](https://github.com/ModelCloud/GPTQModel/commit/1acb30fe920ce097a0a04686f1ba2dee84416287). Relevant paths in the repository:
 
 | Path | Responsibility |
 | --- | --- |

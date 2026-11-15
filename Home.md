@@ -62,6 +62,7 @@ New here? Read **[What is Quantization?](What-Is-Quantization)** for the concept
 
 ## Quantization methods
 
+- [MACaQ](MACaQ) — calibrated MXFP4 weights and activations (W4A4), with Torch, CUDA/ROCm Triton, and Apple Silicon MLX inference.
 - [GPTQ, GPTAQ, and RTN](GPTQ) — calibrated Hessian-based solvers, GPTQ serialization variants, and calibration-free round-to-nearest.
 - [AWQ](AWQ) — activation-aware weight quantization with scale/clip search.
 - [QQQ](QQQ) — Hessian-compensated 4-bit weights and dynamic INT8 activations; no automatic model rotation.
@@ -117,8 +118,8 @@ Config modifiers that attach to several quantization lifecycles rather than stan
 
 ## Documentation scope
 
-These pages describe [GPT-QModel 7.11.0 at source revision `e088f0d23`](https://github.com/ModelCloud/GPTQModel/tree/e088f0d2309d04fd8fca90d1c381706277dd4ac6). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
+These pages describe [GPT-QModel 7.11.0 at source revision `1acb30fe9`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287). Examples and support tables are version-scoped; an accepted configuration or declared device is not a guarantee that an optional native kernel works in every environment. Each reference includes source paths and compatibility caveats.
 
-Release highlights are in the [repository README](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/README.md); notes for 7.5.0 and earlier are in the [changelog archive](https://github.com/ModelCloud/GPTQModel/blob/e088f0d2309d04fd8fca90d1c381706277dd4ac6/docs/changelog/archive.md).
+Release highlights are in the [repository README](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/README.md); notes for 7.5.0 and earlier are in the [changelog archive](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/changelog/archive.md).
 
 The workflow diagrams are SVGs with text alternatives. Each lane follows its arrows from left to right; the caption identifies alternatives, independent concerns, or nested loops. They complement the API references rather than replacing their validation rules.

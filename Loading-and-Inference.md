@@ -31,7 +31,7 @@
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`39b62765e`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`1acb30fe9`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -296,7 +296,7 @@ The native quantized loader rejects unsafe PyTorch `.bin` checkpoint loading. Us
 
 Explicit native backends are checked against the requested device set. A kernel supporting one GPU architecture may not support another GPU in a heterogeneous map. Consult [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU), [Inference Backends](Inference-Backends), and [Kernel Backends Reference](Kernel-Backends-Reference).
 
-For quantized loading, explicit `device` and `device_map` must select the same device family; a conflict raises rather than silently replacing `device`. CPU-offloaded maps also require a kernel whose initialization can run with CPU-resident weights. AUTO skips incompatible CUDA-only initialization; explicit incompatible Marlin/ExLlamaV2 selections raise. GPTQ Triton and AWQ GEMM Triton declare this offload capability, distinct from executing the kernel on CPU. See [CPU/offload dispatch](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/kernel-dispatch-cpu.md).
+For quantized loading, explicit `device` and `device_map` must select the same device family; a conflict raises rather than silently replacing `device`. CPU-offloaded maps also require a kernel whose initialization can run with CPU-resident weights. AUTO skips incompatible CUDA-only initialization; explicit incompatible Marlin/ExLlamaV2 selections raise. GPTQ Triton and AWQ GEMM Triton declare this offload capability, distinct from executing the kernel on CPU. See [CPU/offload dispatch](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/kernel-dispatch-cpu.md).
 
 **Asymmetric ROCm P2P:** successful multi-GPU quantization does not guarantee safe sharded inference. GPT-QModel's direction-aware quantization transfers do not replace Accelerate's `AlignDevicesHook` activation moves; those can still segfault inside `hipMemcpyPeerAsync` on an unsupported direction. Use single-device inference placement on affected topologies. See [P2P routing and limitations](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p).
 
@@ -488,6 +488,12 @@ Values are stripped and lowercased; an unset variable uses the supplied default 
 Quantized inference weights must remain quantized between uses. A legacy cache switch does not authorize retaining dense or INT4-to-INT8 expanded weights; dequantization temporaries are local to the current operation. Kernel-specific environment controls are documented in [Kernel Backends Reference](Kernel-Backends-Reference).
 
 ## Requirements and compatibility boundaries
+
+Recent checkpoint fixes preserve GPTQ v1 `load_state_dict()` round trips for loaded modules that record their on-disk layout and require v2 qzeros internally; partial loads without qzeros leave that runtime layout unchanged. Directly constructed shells without the recorded layout still require the caller to supply the correct convention. Optimized `TorchLinear` pickling drops its compiled dequantizer and restores eager execution on unpickle; this is not a new checkpoint container (exports remain safetensors).
+
+Native GPTQ/MoE Transformers loading is activated by importing `gptqmodel` before the optional Optimum path. Legacy quantized VL keys use the model's conversion map when the definition has no explicit converter. Packed GGUF safetensors intentionally identify their HF-facing method as `gptqmodel_gguf` and require a compatible loader. See [Hugging Face Integration](HuggingFace-Integration).
+
+For MLX, `generate()` now accepts `prompt`/`prompts`/`input_ids`, `max_new_tokens`, sampling aliases, seed, explicit EOS IDs, and returned-text stop trimming. It returns one string or a list of strings, not Transformers token tensors, and does not interpret attention masks. See the [generation adapter](MLX-Apple-Silicon#generation-adapter) for exact precedence and defaults.
 
 | Component | Declared requirement or boundary at this source revision |
 |---|---|

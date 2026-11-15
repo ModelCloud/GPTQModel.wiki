@@ -28,7 +28,7 @@
 
 ## Overview
 
-The contracts below describe [source revision c9704b72](https://github.com/ModelCloud/GPTQModel/tree/c9704b72c86be13ad1a8a7fd124110bc38074128); installed MLX-LM behavior and supported architectures can also vary by dependency version.
+The contracts below describe [source revision 1acb30fe9](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287); installed MLX-LM behavior and supported architectures can also vary by dependency version.
 
 GPT-QModel's MLX support has three separate entry points:
 
@@ -500,7 +500,7 @@ def convert_gptq_to_mlx_weights(
 
 The conversion wrapper in `utils/mlx.py` runs conversion under `mx.stream(mx.cpu)` while restoring the prior stream afterward. `_packed_mlx_weights` validates each supported source layer, transcodes checkpoint weights, creates the MLX-LM architecture from config, quantizes matching leaf modules, installs custom runtime wrappers, and loads transferred arrays. If packed layer names do not match the architecture's `to_quantized` modules, it returns `None` rather than pretending that the mapping succeeded.
 
-Supported conversion format values are `GPTQ`, `GPTQ_V2`, `GPTQ_P`, `GEMM`, `GEMV`, `GEMV_FAST`, `LLM_AWQ`, `MARLIN`, `BITBLAS`, `PAROQUANT`, `QQQ`, `GGUF`, `FP8`, `BITSANDBYTES`, and `EXL3`. This top-level list is broader than any one holder's bit/group contract. Nonempty dynamic configurations are also checked and currently accept dynamic bit values `2..8`, not dynamic one-bit settings.
+Supported conversion format values are `GPTQ`, `GPTQ_V2`, `GPTQ_P`, `GEMM`, `GEMV`, `GEMV_FAST`, `LLM_AWQ`, `MARLIN`, `BITBLAS`, `PAROQUANT`, `QQQ`, `GGUF`, `FP8`, `BITSANDBYTES`, `EXL3`, `MXFP4_MACAQ`, and `NF12`. This top-level list is broader than any one holder's bit/group contract; NF12's fixed 12-bit width bypasses the ordinary integer-bit gate. Nonempty dynamic configurations have a separate bit-override validation path; do not assume every base-format width is accepted there.
 
 Every nonempty dynamic rule must explicitly contain `bits`: this conversion wrapper reads `config["bits"]` rather than inheriting the base value. A group-size-only rule therefore raises `KeyError` here even if it is valid for the ordinary `QuantizeConfig` path. Empty rule dictionaries skip this bit check. This is a conversion limitation, not a general dynamic-configuration requirement.
 
@@ -509,7 +509,7 @@ Every nonempty dynamic rule must explicitly contain `bits`: this conversion wrap
 | Transferable packed source | Preserves supported checkpoint semantics through a method-specific transcode; logs transfer without requantization. This is not a statement that every method retains the original bit width; grouped QQQ and seven-bit affine sources change storage width as described below. |
 | Untransferable ordinary GPTQ/AWQ | Legacy fallback dequantizes source layers, casts to FP16, builds an MLX-LM model, and calls `quantize_model`; this is **requantization**, not a bit-exact transcode |
 | Legacy fallback group `-1` or `16` | Changes the config's group size to 64 before requantization |
-| Special formats without transferable state | ParoQuant, QQQ, GGUF, FP8, BNB, EXL3, GEMV, GEMV_FAST, LLM_AWQ, Marlin, and BitBLAS raise instead of taking the generic requantization fallback |
+| Special formats without transferable state | ParoQuant, QQQ, GGUF, FP8, BNB, EXL3, MACaQ, NF12, GEMV, GEMV_FAST, LLM_AWQ, Marlin, and BitBLAS raise instead of taking the generic requantization fallback |
 | Custom-runtime marker | `_gptqmodel_group16_runtime` or `_gptqmodel_custom_mlx_runtime` tells `models/loader.py` to retain the constructed runtime model directly |
 | Ordinary native runtime | Loader uses a temporary MLX-LM save/config/tokenizer directory and reloads it with `mlx_lm.load` |
 
@@ -586,6 +586,17 @@ Both return `(weight, scales, biases, quantization_params)`. GGUF affine transfe
 
 Use `repack_gguf_float4` for MXFP4/NVFP4; their appearance in the common supported-type set does not make them affine. The float4 helper reorders low/high half-block nibbles into native input order and retains each format's scale bytes.
 
+### Native MACaQ and NF12 inference
+
+Native MACaQ (`FORMAT.MXFP4_MACAQ`) and NF12 checkpoints now load through `BACKEND.MLX` on compatible Apple Silicon/MLX-LM models. These are packed transfers, not generic dequantize/requantize conversions or Torch MPS execution. Checkpoint holders declare FP16/BF16, no adapters, no training, and no automatic padding.
+
+- **MACaQ:** `MacaqMlxQuantLinear` preserves E2M1 codes, E8M0 scale bytes, `pre_scale`, `BH`, and `activation_precision`. `MlxMACaQLinear` applies the scale/rotation at runtime. W4A4 uses `mx.qqmm` through 16 flattened rows; larger calls quantize/dequantize activations explicitly before `mx.quantized_matmul`. W4A16 uses packed-weight matmul directly. K must divide into both 32-value scale blocks and `had_block`; output width is unrestricted.
+- **NF12:** `NF12MlxQuantLinear` preserves `nf12_packed`, `nf12_escapes`, and `nf12_exp_base`; `MlxNF12Linear` fuses packed decode into a single-row Metal dot. Multirow execution decodes an exact BF16 matrix for that call only, then multiplies in BF16 for FP16/BF16 activations or FP32 for FP32 activations. K must be divisible by 64 and N by 16. Empty escape tables receive an inert zero row for Metal buffer allocation.
+
+Both executable modules preserve leading dimensions and return the input activation dtype. Neither caches expanded weights. NF12's lossless BF16 storage does not mean FP16 and BF16 outputs share identical accumulation/rounding behavior. Missing compatible packed state raises rather than silently changing the quantizer. See [MACaQ](MACaQ), [NF12](NF12), and the [runtime source](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/gptqmodel/utils/mlx.py).
+
+For the generic GPTQ/AWQ requantization fallback, `_mlx_quant_predicate` now carries per-module `dynamic` exclusions and bits/group overrides into MLX-LM. Group sizes `-1` and `16` map to 64 on that fallback only; exact packed transfer retains each source layer's native bits/group contract. This predicate is not a promise that arbitrary serialized dynamic payloads pass the earlier conversion validation.
+
 ## Executing MLX qlinear kernels
 
 The following are the actual MLX `nn.Module` classes, installed by `utils/mlx.py` rather than called as Torch checkpoint holders:
@@ -601,6 +612,8 @@ The following are the actual MLX `nn.Module` classes, installed by `utils/mlx.py
 | `mlx_fp8.py` | `MlxFP8Linear`, `MlxFP8PackedLinear` | Compatible native MXFP8 computes unscaled dot in FP32 then applies output scale; general packed Metal decodes raw FP8/codebook bytes with row/tensor/block scales. |
 | `mlx_bitsandbytes.py` | `MlxBitsAndBytesLinear` | Packed NF4/FP4 Metal matmul; aligned int8 affine path or signed-int8 Metal path; decoded four-bit and non-affine int8 weight values intentionally round through FP16 before FP32 accumulation. |
 | `mlx_exl3.py` | `MlxEXL3Linear` | Packed trellis decode, input/output Hadamard and channel scaling, single-row or 16-row tiled prefill; no dense weight fallback. Supports bits `1..8`, codebooks `3inst,mcg,mul1`, positive feature multiples of 128. |
+| `mlx_macaq.py` | `MlxMACaQLinear` | D1/block-Hadamard transform and native MXFP4 W4A4/W4A16 packed matmul. |
+| `mlx_nf12.py` | `MlxNF12Linear` | Fused single-row packed BF16 dot; temporary exact decode for multirow matmul. |
 
 ### Decode and prefill dispatch are different numerical paths
 
@@ -629,14 +642,18 @@ These conditions describe this source version, not stable application knobs. A b
 
 ### Generation adapter
 
-`mlx_generate(model, tokenizer, **kwargs)` requires `prompt=`; it does not consume Transformers tensor input IDs as a substitute. It delegates to `mlx_lm.generate` and returns that function's result.
+`mlx_generate(model, tokenizer, **kwargs)` accepts `prompt`, then `prompts`, then `input_ids` (first non-`None` wins). Inputs may be a string, token-ID list, tensor/array, or batch of strings/token lists. It calls `mlx_lm.generate` separately for each prompt and returns a string for one result or a list for multiple results; this is serial prompt iteration, not batched decoding. Missing input or an empty prompt list raises.
 
 | Accepted keyword | Default / handling |
 | --- | --- |
-| `prompt` | Required; missing or `None` raises `ValueError` |
+| `prompt`, `prompts`, `input_ids` | Alternatives in that precedence order; tensors move to CPU token lists |
 | `verbose` | `False` |
-| `max_tokens` | `256`; use this, not an assumed `max_new_tokens` alias |
+| `max_new_tokens`, `max_tokens` | Non-`None` `max_new_tokens` wins; otherwise `max_tokens`, default `256` |
 | `sampler` | Optional explicit sampler |
+| `do_sample` | Without explicit temperature, `False` chooses temperature 0, `True` temperature 1; explicit sampler still wins |
+| `seed` | Calls `mx.random.seed(int(seed))` before generation |
+| `eos_token_id` | Integer or iterable merged into the tokenizer's EOS set |
+| `stop` | String/list; trims returned text at the earliest matching stop string, not an early decoding stop |
 | `temp` / `temperature`, `top_p`, `min_p`, `min_tokens_to_keep` | Creates a sampler if any is supplied and no explicit sampler exists; non-`None` `temp` takes precedence over `temperature`. Construction defaults `temp=0.0`, `top_p=0.0`, `min_p=0.0`, `min_tokens_to_keep=1`. |
 | `logits_processors` | Optional existing list |
 | `repetition_penalty`, `repetition_context_size` | Non-`None`, non-1 penalty appends processors; context default `20` |
@@ -645,7 +662,7 @@ These conditions describe this source version, not stable application knobs. A b
 | `max_kv_size`, `prompt_cache`, `kv_bits`, `prompt_progress_callback` | Forwarded only when present |
 | `formatter` | Removed, not forwarded |
 
-Only the explicitly collected sampling arguments reach MLX-LM. Unrecognized leftover keywords are not forwarded. A Transformers-style `do_sample`, `max_new_tokens`, attention-mask, or generation-config argument therefore must not be assumed to behave identically here. Apply any chat template deliberately with the tokenizer appropriate to the saved model. See [Hugging Face Integration](HuggingFace-Integration).
+Only the explicitly collected sampling arguments reach MLX-LM. Unrecognized leftover keywords are not forwarded: in particular, attention masks and `generation_config` are not interpreted as Transformers would interpret them. Apply chat templates deliberately, and do not pass padded input IDs expecting the ignored mask to remove padding. See [Hugging Face Integration](HuggingFace-Integration).
 
 ## Benchmarks and numerical validation
 

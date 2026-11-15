@@ -29,7 +29,7 @@
 
 GPT-QModel integrates with the Hugging Face ecosystem at several distinct levels: model/configuration/tokenizer loading, Transformers and Optimum quantized-layer selection and packing, checkpoint serialization, PEFT adapter interoperability, and local replacements for optional Hub kernels. These layers should not be confused: a checkpoint being hosted on the Hub does not imply that every Transformers backend can execute its packing format.
 
-This page describes [source revision 737474a48](https://github.com/ModelCloud/GPTQModel/tree/737474a4892358f244da130d90656e3bb4d6d7d9), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
+This page describes [source revision 1acb30fe9](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
 
 ```bash
 pip install 'gptqmodel[hf]' peft
@@ -110,26 +110,32 @@ For integrators, `gptqmodel.utils.hf_load` exposes loading hooks (also re-export
 
 `is_native_gptqmodel_checkpoint(model, checkpoint_files=None)` checks `meta.quantizer` provenance in `quantize_config.json`, `quant_config.json`, or `config.json`. GPTQModel provenance without Optimum provenance is native; a checkpoint naming Optimum keeps the Optimum path even if it also names GPTQModel. The prepare hook additionally recognizes a GPTQModel URI, `dynamic` settings, or GPTQ_V2 format when explicit provenance is absent. Missing manifests return `None`; native manifests with no `.qweight` tensors or unmatched module names raise actionable errors.
 
-The bridge supports CPU/meta model shells and chooses a compatible kernel per serialized module. Saved W4A activation policy selects its corresponding backend; rotated GPTQ/GPTQ_V2 checkpoints default to `GPTQ_TORCH` and require a rotation-aware backend. These hooks must be invoked by a compatible Transformers/Optimum integration: merely installing the minimum `optimum>=2.3.0` extra does not establish that the installed Optimum calls the new bridge. If that integration is unavailable, use `GPTQModel.load()` for native mixed-bit or structurally rewritten checkpoints.
+The bridge supports CPU/meta model shells and chooses a compatible kernel per serialized module. Saved W4A activation policy selects its corresponding backend; rotated GPTQ/GPTQ_V2 checkpoints default to `GPTQ_TORCH` and require a rotation-aware backend. Importing `gptqmodel` now installs `_patch_optimum_gptqmodel_load_bridge()` when Optimum's GPTQ API is available: it wraps `GPTQQuantizer.convert_model` and `post_init_model` to invoke these hooks. Checkpoints owned by Optimum retain its original path when prepare returns `None`. Import GPT-QModel before using Transformers; if the optional bridge cannot be installed, use `GPTQModel.load()` for native mixed-bit or expanded per-expert checkpoints rather than accepting missing/unexpected expert tensors.
+
+GPTQ exports with dynamic `-:` exclusions also record the exact quantized module set in `modules_in_block_to_quantize`, so plain Optimum loading does not allocate uninitialized quantized replacements for excluded dense modules. Quantized loading uses definition-specific key conversion when declared, otherwise the live model's Transformers conversion map; this remaps legacy VL `model.layers.*`/`visual.*` keys to current runtime trees and leaves already-current names unchanged.
 
 ### `GptqHfQuantizer` compatibility patches
 
-GPT-QModel calls both patch functions below during package initialization. They use `_MONKEY_PATCH_LOCK`, detect repeat application, and return without patching if the required Transformers imports are unavailable.
+GPT-QModel installs the following compatibility hooks during package initialization when their optional dependencies are available. Registration is lock-protected and repeat application is guarded.
 
 ```python
 def _patch_transformers_gptq_device_map_compat():
     ...
 
-def _patch_transformers_paroquant_quantizer_compat():
+def _patch_transformers_gptqmodel_gguf_quantizer_compat():
+    ...
+
+def _patch_optimum_gptqmodel_load_bridge():
     ...
 ```
 
 | Patch | Exact behavior | Why it matters |
 | --- | --- | --- |
 | GPTQ device map | Wraps `GptqHfQuantizer._process_model_before_weight_loading`. If `device_map` is a nonempty dict with exactly one unique value, and the model has no `hf_device_map`, assigns a copy of the map before invoking the original method. | Preserves a single-device map for Optimum's later packing step. It does not invent a map for `"auto"`, an empty dict, or a multi-value dict, and does not overwrite an existing attribute. The wrapper itself does not validate that shared value as a supported device. |
-| ParoQuant | Uses `setdefault("paroquant", GPTQConfig)` in `AUTO_QUANTIZATION_CONFIG_MAPPING` and `setdefault("paroquant", GptqHfQuantizer)` in `AUTO_QUANTIZER_MAPPING`. | Allows checkpoints with `quant_method="paroquant"` to enter GPT-QModel/Optimum loading semantics instead of being rejected as unknown before loading. Existing upstream registrations win. |
+| Packed GGUF guard | Registers config/quantizer handlers for `gptqmodel_gguf` with `setdefault`. | Rejects packed safetensors with an actionable load instruction instead of invoking Transformers' standalone `.gguf` quantizer. |
+| Native GPTQ bridge | Wraps Optimum `convert_model` and `post_init_model`. | Rebuilds the checkpoint's actual quantized module manifest, including expanded experts, before tensor assignment. |
 
-ParoQuant registration does not convert a ParoQuant checkpoint into ordinary GPTQ weights or remove its rotations. Its runtime still needs a compatible ParoQuant backend. See [ParoQuant](ParoQuant).
+The previous registration of ParoQuant as a generic GPTQ quantizer was removed: it could enter an incompatible homogeneous loader. Use `GPTQModel.load()` with a compatible [ParoQuant](ParoQuant) backend; the rotations and auxiliary state are not ordinary GPTQ weights.
 
 Another optional import-time patch broadens OpenVINO's GPTQ layer-type recognition by replacing its `supported_quant_types` membership container. This compatibility change alone is not a guarantee that every GPT-QModel kernel or checkpoint can be exported to OpenVINO.
 

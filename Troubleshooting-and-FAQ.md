@@ -32,7 +32,7 @@
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`39b62765e`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f), which declares GPT-QModel `7.11.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`1acb30fe9`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287), which declares GPT-QModel `7.11.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -266,7 +266,8 @@ Integer-based Torch flags accept numeric strings, not `true`/`false`. GGUF fused
 | `CUDA_VISIBLE_DEVICES` | CUDA visibility/logical indexing. Set before Python/Torch initialization; `optimize/_common.py` also writes and verifies it for its CLI. |
 | `ROCR_VISIBLE_DEVICES` | ROCm visibility variable considered by optimizer GPU setup. `models/auto.py` deletes it when both it and `CUDA_VISIBLE_DEVICES` are present, preferring the CUDA visibility setting to avoid the ROCm conflict. |
 | `CUDA_DEVICE_ORDER` | `models/auto.py` sets `PCI_BUS_ID` if the current value is missing or empty, preserving a nonempty explicit value. CI also selects PCI bus ordering. |
-| `PYTORCH_ALLOC_CONF`, `PYTORCH_CUDA_ALLOC_CONF` | At package import, before submodule imports, `_alloc_conf.py` sets both to `expandable_segments:True,max_split_size_mb:256,garbage_collection_threshold:0.7` only when neither has a nonempty value. Explicit caller settings are preserved. Already-initialized native CUDA gets a best-effort runtime update; non-native backends are left alone. For wide-layer Hessian OOMs, try `PYTORCH_ALLOC_CONF=backend:cudaMallocAsync` before Python starts; see [allocator defaults and caveats](Memory-Offload-and-Multi-GPU#cuda-allocator-defaults-and-wide-layer-ooms), including unsupported memory snapshots. |
+| `PYTORCH_ALLOC_CONF`, `PYTORCH_CUDA_ALLOC_CONF` | Defaults are installed before submodule imports only when no recognized caller setting is nonempty. NVIDIA: `expandable_segments:True,max_split_size_mb:256,garbage_collection_threshold:0.7`; ROCm: `max_split_size_mb:256,garbage_collection_threshold:0.7` (no expandable segments). On ROCm, `PYTORCH_HIP_ALLOC_CONF` also prevents default installation. Already-initialized native allocation gets a best-effort update; non-native backends remain unchanged. The opt-in `backend:cudaMallocAsync` wide-Hessian remedy is for affected NVIDIA runs, not a ROCm P2P fix. See [allocator defaults and caveats](Memory-Offload-and-Multi-GPU#cuda-allocator-defaults-and-wide-layer-ooms). |
+| `ROCBLAS_USE_HIPBLASLT` | On HIP builds, defaults to `0` before first BLAS use to avoid observed cross-process kernel-selection drift. Any caller value (even empty) wins. Set before Python starts; importing after a BLAS call is too late to change its initialized choice. |
 | `LOGBAR_ANIMATION` | LogBar's animation control; CI sets `0`. It is not the logger's sole pytest-capture detection mechanism. |
 | `PYTEST_CURRENT_TEST` | Pytest-owned signal used with non-TTY stdout to suppress live redraw during test capture. |
 | `GPU_ALLOCATOR_URL` | CI/optimization GPU-allocation service setting, not a qlinear backend or local device-selection API. |
@@ -341,13 +342,13 @@ Do not delete shared build directories while other processes are compiling/loadi
 
 The shared JIT resolver supports pip development wheels, explicit `ROCM_PATH` / `HIP_PATH` / Torch `ROCM_HOME`, versioned `/opt/rocm/core-*` SDKs, legacy `/opt/rocm`, and `/usr`, in that order. Within versioned SDKs it prefers the full/major-minor version reported by `torch.version.rocm` before other numeric versions. A sparse `_rocm_sdk_core` wheel containing HIP headers is not a complete development SDK.
 
-The resolver chooses one root with both development headers and the unversioned HIP library so include/link flags do not mix SDK versions. It derives `-I root/include` and `-L root/lib` from that root. If no complete root exists, a header-only fallback does not add `-L` from an unrelated library-only SDK. Device bitcode is resolved separately: `ROCM_HOME` is preferred, then only the selected complete toolkit root supplying `lib/llvm/amdgcn/bitcode/hip.bc`; an unrelated bitcode-only SDK is ignored. The selected directory supplies `--rocm-device-lib-path`. The Tenstorrent block-float HIP loader uses these shared flags rather than prepending a separate legacy `--rocm-path` / `-L`. TheRock's `hipcc` does not translate `ROCM_PATH`/`HIP_PATH` into `--rocm-path`, so setting an environment root alone is insufficient. If artifacts are missing, install/initialize the matching development SDK rather than borrowing headers from another version. See [ROCm JIT toolkit discovery](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/rocm-jit-toolkit-paths.md).
+The resolver chooses one root with both development headers and the unversioned HIP library so include/link flags do not mix SDK versions. It derives `-I root/include` and `-L root/lib` from that root. If no complete root exists, a header-only fallback does not add `-L` from an unrelated library-only SDK. Device bitcode is resolved separately: `ROCM_HOME` is preferred, then only the selected complete toolkit root supplying `lib/llvm/amdgcn/bitcode/hip.bc`; an unrelated bitcode-only SDK is ignored. The selected directory supplies `--rocm-device-lib-path`. The Tenstorrent block-float HIP loader uses these shared flags rather than prepending a separate legacy `--rocm-path` / `-L`. TheRock's `hipcc` does not translate `ROCM_PATH`/`HIP_PATH` into `--rocm-path`, so setting an environment root alone is insufficient. If artifacts are missing, install/initialize the matching development SDK rather than borrowing headers from another version. See [ROCm JIT toolkit discovery](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/rocm-jit-toolkit-paths.md).
 
 ### Deferred Torch compilation failures
 
 `torch.compile()` is lazy: its wrapper can be created successfully and fail on the first model call. GPT-QModel's shared `torch_compile()` wrapper now catches classified Dynamo/Inductor/compiler-worker failures at that invocation, logs the failure, releases the compiled callable, and uses eager execution on that call and subsequent calls. It does not repeatedly retry the compiler. Direct exceptions from user code still propagate, and `fullgraph=True` fails closed instead of falling back. Eager fallback remains packed between operations; it does not retain dense weights.
 
-`QuantizeConfig(compile=False)` disables the Torch kernel's dequantization compiler when layers are created from that config; the default is `True`. This field is runtime-only and is not saved into checkpoint metadata. The lower-level Torch layer constructor also accepts `compile=False`. The generic `GPTQModel.load()` API does not expose a dedicated compile keyword, so do not assume an arbitrary load keyword changes this config. For a process-wide Torch switch before importing/loading, use `TORCHDYNAMO_DISABLE=1`. Successful eager inference does not prove the compiler/toolchain was repaired. See [compile fallback and its exception boundaries](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/torch-compile-fallback.md).
+`QuantizeConfig(compile=False)` disables the Torch kernel's dequantization compiler when layers are created from that config; the default is `True`. This field is runtime-only and is not saved into checkpoint metadata. The lower-level Torch layer constructor also accepts `compile=False`. The generic `GPTQModel.load()` API does not expose a dedicated compile keyword, so do not assume an arbitrary load keyword changes this config. For a process-wide Torch switch before importing/loading, use `TORCHDYNAMO_DISABLE=1`. Successful eager inference does not prove the compiler/toolchain was repaired. See [compile fallback and its exception boundaries](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/torch-compile-fallback.md).
 
 ### Tenstorrent ownership or block-float loading fails
 
@@ -484,7 +485,7 @@ quant_config = GPTQConfig(
 
 For search-workspace failures, pass budgets through the config's `mse` object, for example `MSEConfig(grid_budget="64M", clip_grid_budget="64M")` from `gptqmodel.quantization.config`, rather than inventing an environment flag. Preserve the intended `norm` value: its default is `0.0`, which disables GPTQ/QQQ shrink-grid search, so replacing an existing MSE config with a default-norm object changes the algorithm as well as workspace sizing.
 
-Also check other processes, device visibility, host RAM/disk pressure, unexpected replicas, and stale application references. `PYTORCH_ALLOC_CONF=expandable_segments:True` may help allocation behavior on supporting builds; it cannot solve a genuinely oversized live working set. `torch.cuda.empty_cache()` cannot free tensors still referenced by your program.
+Also check other processes, device visibility, host RAM/disk pressure, unexpected replicas, and stale application references. `PYTORCH_ALLOC_CONF=expandable_segments:True` may help supporting NVIDIA builds; it cannot solve an oversized live working set and is deliberately not enabled by default on ROCm because of observed corruption after cache release. `torch.cuda.empty_cache()` cannot free tensors still referenced by your program. Completed device-worker tasks and `StopForward` capture tracebacks now release their own references instead of pinning the last layer replica/intermediates.
 
 The loader can disable disk offload for model definitions with `support_offload_to_disk=False` and for the `xielu` activation construction path. Inspect the effective normalized config and loader warning rather than assuming an initial `offload_to_disk=True` was retained for every architecture.
 
@@ -693,6 +694,8 @@ This is a Bash example; `pipefail` preserves failure status through `tee`. Keep 
 
 ## Quality, tokenizer and evaluation issues
 
+For recent fixes, regenerate affected quantization artifacts rather than expecting old packed weights to change on reload: AWQ retunes nondivisible group sizes and stabilizes offset-gain folds; QQQ's default damping is now 0.05; staged GSQ widens sensitive arithmetic; GPTAQ/FOEM stop pairing mismatched routed-expert activations. For cross-process ROCm variation, import GPT-QModel before the first BLAS call and check the explicit BLAS/allocator settings above. See the method pages for scope and exact defaults.
+
 Before changing quantization settings, run the original dense model with the same tokenizer, template, calibration/evaluation tasks, sequence lengths, generation settings and dependency versions. Compare exact rendered prompt text, input IDs, attention masks, special tokens and template behavior as well as scores.
 
 Reusable tokenizer/chat-template corrections belong in Tokenicer. `AGENTS.md` explicitly rejects accumulating GPT-QModel loader workarounds to avoid fixing that dependency. Task-specific few-shot/evaluation formatting belongs to the evaluator rather than a tokenizer normalization shim.
@@ -705,7 +708,7 @@ The shared GPTQ `PackableQuantLinear.pack_block()`, `pack_gpu()`, and `pack_orig
 
 Inspect the named module's source weights and scales first. BF16/FP32 source weights can legitimately span a wider range, but changing the model dtype does not widen these stored scales. The check uses the cast result: FP32 `65505` still rounds to finite FP16 `65504`, while `65520` overflows; `2**-25` rounds to zero, while the next higher FP32 value survives as `2**-24`. Ordinary finite rounding and exact zero are not rejected by this storage guard.
 
-Do not suppress the error, clamp a scale, or edit checkpoint scale tensors without recomputing matching codes. This is a representation limit, not an OOM or kernel-build failure, and the same guard applies to all three shared pack paths. It is not a universal rule for every method's scale dtype; Torch AWQ preserves source scale precision separately. See [GPTQ's scale-storage contract](GPTQ#fp16-checkpoint-scale-range) and the [source guide](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/gptq-scale-storage-range.md).
+Do not suppress the error, clamp a scale, or edit checkpoint scale tensors without recomputing matching codes. This is a representation limit, not an OOM or kernel-build failure, and the same guard applies to all three shared pack paths. It is not a universal rule for every method's scale dtype; Torch AWQ preserves source scale precision separately. See [GPTQ's scale-storage contract](GPTQ#fp16-checkpoint-scale-range) and the [source guide](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/gptq-scale-storage-range.md).
 
 ## Reporting a useful bug
 
@@ -727,7 +730,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 
 ## Source files
 
-- [`docs/gptq-scale-storage-range.md`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/gptq-scale-storage-range.md), `gptqmodel/nn_modules/qlinear/__init__.py`, `tests/test_quant_scale_overflow.py` — FP16 scale-storage failures in the shared GPTQ packers.
+- [`docs/gptq-scale-storage-range.md`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/gptq-scale-storage-range.md), `gptqmodel/nn_modules/qlinear/__init__.py`, `tests/test_quant_scale_overflow.py` — FP16 scale-storage failures in the shared GPTQ packers.
 - `gptqmodel/utils/env.py`, `logger.py`, `cpp.py`, `device_telemetry.py`
 - `gptqmodel/extension.py`, `gptqmodel/version.py`, `gptqmodel/__init__.py`
 - `gptqmodel/_alloc_conf.py`, `docs/multi_gpu_quantization.md`, `tests/test_alloc_conf.py`, `tests/test_layerwise_device_placement.py`
@@ -741,7 +744,7 @@ Include only relevant non-secret environment settings. Remove access tokens, pri
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paroquant.py`, `paroquant_triton.py`, `bitsandbytes.py`, `bitsandbytes_triton.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`

@@ -29,7 +29,7 @@ GPT-QModel provides model loading, post-training quantization, checkpoint saving
 
 Calibration is method-dependent: supported calibration-free lifecycles can use `model.quantize()` without a dataset. Inference from an already quantized checkpoint starts at loading and needs no quantization job. See the recipe table below before adapting the GPTQ example to another method.
 
-This page documents **GPT-QModel 7.11.0**, verified against source revision [`39b62765e03b30901a60efad38f2ccfd994e605f`](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
+This page documents **GPT-QModel 7.11.0**, verified against source revision [`1acb30fe920ce097a0a04686f1ba2dee84416287`](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287). Requirements below are the declarations in that revision, not a claim that an older PyPI release has identical dependencies or that every dependency publishes a wheel for every platform. Always inspect the requirements for the release you actually install.
 
 For the meaning of W4A16, scales, grouping, and activation precision, first read [What is Quantization?](What-Is-Quantization).
 
@@ -53,6 +53,8 @@ For the meaning of W4A16, scales, grouping, and activation precision, first read
 <!-- workflow:end -->
 
 ## Requirements and platform selection
+
+On ROCm, package import defaults `ROCBLAS_USE_HIPBLASLT=0` **before the first BLAS operation** for cross-process quantization reproducibility on the tested ROCm 10.1/gfx1201 stack. An explicit caller value, including an empty string, is preserved; importing after BLAS initialization cannot change the established choice. The default allocator also omits expandable segments on ROCm, unlike NVIDIA CUDA. See [allocator guidance](Memory-Offload-and-Multi-GPU#cuda-allocator-defaults-and-wide-layer-ooms) and [ROCm startup details](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/rocm-default-environment.md).
 
 ### Python and core packages
 
@@ -102,7 +104,7 @@ Importing `gptqmodel` now runs `gptqmodel/_torch_safety.py` before package utili
 
 Supported final-release ranges are **2.13.x or >=2.15.0**, not simply >=2.13.0. CUDA/ROCm local version suffixes do not hide an affected release; prereleases of a patch boundary remain affected, and unparseable versions fail closed. Python 3.10 requirements use the 2.13.x line because 2.15.0 has no CPython 3.10 wheel. Python 3.11+ requirements select >=2.15.0.
 
-Upgrade to a patched runtime rather than disabling the check. `GPTQ_BYPASS_SAFETY_CHECKS=1` is an explicitly unsupported, pre-import override for controlled pinned environments; it does not repair vulnerabilities. The [isolated Tenstorrent vendor stack](Tenstorrent#install-the-tenstorrent-runtime) documents its required exception. See the [runtime gate and advisory details](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/torch-runtime-safety-gate.md).
+Upgrade to a patched runtime rather than disabling the check. `GPTQ_BYPASS_SAFETY_CHECKS=1` is an explicitly unsupported, pre-import override for controlled pinned environments; it does not repair vulnerabilities. The [isolated Tenstorrent vendor stack](Tenstorrent#install-the-tenstorrent-runtime) documents its required exception. See the [runtime gate and advisory details](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/torch-runtime-safety-gate.md).
 
 ### Hardware and operating systems
 
@@ -178,7 +180,7 @@ Use either pip or uv for the environment you are maintaining; the two base insta
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 39b62765e03b30901a60efad38f2ccfd994e605f
+git checkout --detach 1acb30fe920ce097a0a04686f1ba2dee84416287
 python -m pip install -v .
 ```
 
@@ -191,6 +193,8 @@ apt install python3-dev
 ```
 
 Installing system packages requires the appropriate OS permissions. Other operating systems use their own compiler and Python-header installation procedures. Native JIT extensions additionally require the relevant C++/CUDA/HIP toolchain; installing Python headers alone is not a complete GPU build setup.
+
+ROCm GPTQ and AllSpark HIP JIT builds now stage their source trees into the writable build cache before hipification, so generated HIP files do not modify a checkout or require writable site-packages. Keep the configured build cache outside the source tree and writable; the change does not remove compiler/SDK requirements.
 
 An optional dependency can be selected for a source installation in the same way as a wheel installation:
 
@@ -471,6 +475,8 @@ See [Quantization Lifecycle](Quantization-Lifecycle) and [Multimodal and MoE Mod
 
 ## Choose method, format, and backend independently
 
+[MACaQ](MACaQ) adds calibrated MXFP4 W4A4/W4A16 through `MacaqConfig`, `FORMAT.MXFP4_MACAQ`, and `MACAQ_TORCH`/`MACAQ_TRITON`. Apple Silicon's `MLX` backend also accepts native MACaQ and NF12 packed checkpoints on compatible models. These formats are not interchangeable with ordinary GPTQ or generic MXFP4 files.
+
 The **method** describes the quantization recipe, the **format** describes serialized tensors, and the **backend** selects a runtime implementation. A compatible combination must satisfy all three axes plus dtype, dimensions, and device.
 
 | Starting recipe | Configuration | Calibration | Initial backend / layout guidance |
@@ -693,7 +699,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/39b62765e03b30901a60efad38f2ccfd994e605f):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.
