@@ -55,7 +55,7 @@ Here, **weight-only** describes inference storage: activations remain floating p
 
 The normal starting point is `AWQConfig(bits=4, group_size=128, format=FORMAT.GEMM)` with `BACKEND.AUTO` when loading the saved model. Use an explicit backend when a deployment requires a particular implementation, and check its bit width, group size, device, dtype, and shape requirements below.
 
-This page describes public source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
+This page describes public source revision [`3738366f7`](https://github.com/ModelCloud/GPTQModel/tree/3738366f796d75ef0310dfa9c9b41b5a87e2d148). Requirements and kernel dispatch are version-dependent; use the source and installation requirements matching your installed GPT-QModel version.
 
 ## Usage
 
@@ -173,6 +173,8 @@ Choose before quantization. In `BaseQModel.quantize()`, GEMV_FAST and LLM_AWQ au
 
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/awq.svg)
 <!-- workflow:end -->
+
+Per-call fallback settings are normalized against `AWQConfig.fallback` rather than replacing inherited preferences with an unset value. AWQ/ParoQuant post-initialization also receives its batch size explicitly; `AWQ_BATCH_SIZE` is no longer a supported environment channel. Continue to pass `batch_size` to `quantize()`.
 
 ## Concepts
 
@@ -460,9 +462,11 @@ The replay machinery sanitizes kwargs against each module's actual forward signa
 
 The default retention bound is `min(total_rows, max(largest_batch_rows, non_empty_batch_count))`. Sampling is deterministic and includes every non-empty batch within that bound, rather than keeping only the final, shortest document. Sibling projections reading the same activation share one host capture, including under `torch.inference_mode()`; masked captures are not shared. Per-layer finalization releases the raw captures. This bounds the replay tensor, not the peak memory of the entire calibration run.
 
+Packed replay preserves the captured attention-mask form: additive grids stay additive, Boolean grids retain whether `True` means keep or mask, and planar keep masks keep their rank. A planar mask cannot express cross-document block separation; causal handling remains in that attention implementation. Multimodal rotary discovery selects the text decoder's rotary module, not a vision/audio tower, and supports nested language-model wrappers. Folds do not cross residual/nonlinear boundaries such as LongCat post-attention norms or Nemotron-H MLP activations. These are correctness fixes, not new AWQ configuration flags.
+
 ### Scaling groups follow actual data flow
 
-Before calibration, AWQ asks the selected packing kernel whether each included Linear can use its configured group size, checking both input and output widths where that kernel requires it. If needed, it tries supported positive sizes no larger than the request, then per-channel `-1`. If none validates, it leaves the setting unchanged for later validation rather than claiming the shape is supported. Exact per-module `dynamic` overrides preserve resolved settings so search, packing, save, and reload agree. Excluded modules and an unquantized LM head are not retuned. See [the pinned processor](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/awq_processor.py).
+Before calibration, AWQ asks the selected packing kernel whether each included Linear can use its configured group size, checking both input and output widths where that kernel requires it. If needed, it tries supported positive sizes no larger than the request, then per-channel `-1`. If none validates, it leaves the setting unchanged for later validation rather than claiming the shape is supported. Exact per-module `dynamic` overrides preserve resolved settings so search, packing, save, and reload agree. Excluded modules and an unquantized LM head are not retuned. See [the pinned processor](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/looper/awq_processor.py).
 
 Offset-gain norm folds (such as Gemma's `1 + weight`) renormalize scales by their peak when it exceeds one, avoiding an unrepresentable BF16 `1 + weight` round trip. Captured features and non-quantized consumers use that same effective scale. Ordinary multiplicative-gain norms keep their prior behavior.
 
@@ -470,7 +474,7 @@ Tree order alone does not establish a valid fold source. Sandwich post-norms (`:
 
 One gain norm has one merged scaling group: routed/shared experts and parallel attention/MLP branches using that norm are scaled together. Shared `:in=<tag>` metadata resolves parallel branches to the same source. Non-quantized consumers such as the router and `shared_expert_gate` receive the same scale during both search and folding, preserving routing. DeepSeek MLA producer/consumer projections use separate sequential subsets.
 
-If no usable group exists, AWQ still pseudo-quantizes and packs the layer with `scales_list=[]`; it does not finalize an unquantized layer or leave missing `q_zeros`. See the source contracts for [scaling groups](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/awq-scaling-groups.md) and [calibration aggregation](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/awq-calibration-aggregation.md).
+If no usable group exists, AWQ still pseudo-quantizes and packs the layer with `scales_list=[]`; it does not finalize an unquantized layer or leave missing `q_zeros`. See the source contracts for [scaling groups](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/awq-scaling-groups.md) and [calibration aggregation](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/awq-calibration-aggregation.md).
 
 This is why new architectures need model-specific grouping and capture policies, not just a list of all `nn.Linear` modules. See [Model definitions and module tree](Model-Definitions-and-Module-Tree).
 
@@ -540,7 +544,7 @@ Scale and clip **searches** live in `AWQProcessor`; the AWQ package provides tra
 
 `apply_scale(module, scales_list, input_feat_dict=None)` dispatches according to predecessor type. Norm-to-linear folding resolves the actual gain parameterization with a live probe: plain gain uses `weight / scale`; offset gain uses `(1 + weight) / scale - 1` in FP32 before restoring storage dtype. This is not a fixed Gemma class list or a source-text heuristic. If gain semantics cannot be resolved, the group is logged and skipped without mutating norm weights, consumer weights, or captured features. Linear-to-linear folding divides the appropriate trailing predecessor weights/bias and multiplies one or several downstream linears. Activation-to-linear folding uses a scaled activation wrapper. When features are supplied, the same input-channel scale is divided out of captured downstream inputs. `apply_clip(module, clip_list)` reshapes weights into clip groups, clamps, and restores the module's prior device placement after working on its execution device.
 
-The predecessor is the last width-matching gain norm feeding the block, excluding definition leaves tagged `:postnorm`. In particular, LFM3 post-operator/post-FFN residual norms must not receive the input scale. If the remaining fallback is itself a declared post-norm, AWQ skips that block. See [normalization selection](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/awq-norm-selection.md).
+The predecessor is the last width-matching gain norm feeding the block, excluding definition leaves tagged `:postnorm`. In particular, LFM3 post-operator/post-FFN residual norms must not receive the input scale. If the remaining fallback is itself a declared post-norm, AWQ skips that block. See [normalization selection](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/awq-norm-selection.md).
 
 The standalone calibration helper has this source signature:
 
@@ -707,9 +711,9 @@ The optional dependency in this revision is `bitblas==0.1.0.post1`; the runtime 
 
 `AwqTorchLinear` uses `dequantize_gemm()` followed by `matmul_fp32_reduce()`, keeping packed weights as persistent state and constructing dense weights only for the current computation. It accepts 2–8-bit GEMM packing and preserves input dtype at output. FP16/BF16 inputs use that compute dtype; other input dtypes are cast to FP16 internally and restored at output. Its current `forward()` deliberately remains the dense reference path and does not invoke its CPU-AVX512 helper methods. Select `AWQ_TORCH_CPU_AVX512` explicitly, or use `AUTO` to choose a compatible packed kernel, for that optimized BF16 path. The portable implementation does not promise the latency or peak workspace of a fused packed kernel.
 
-`dequantize_gemm()` now reconstructs packed weights in group-aligned input-row tiles instead of expanding group scales/zeros and column reorder indices across the full matrix. The temporary decode workspace is bounded by a tile; the dense weight still exists only for the current forward, never as a persistent cache. The result matches the prior arithmetic for bits 2, 3, 4, and 8, and ragged input-feature tails retain their last group's scale while returning exactly `in_features` rows. A missing packed zero-point tensor raises `ValueError`; `group_size=-1` treats the whole row as one group. See the [AWQ dequantization flow and measured memory](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/awq-dequantize-tiling.md). These are portable Torch decoding changes, not new configuration flags or automatic selection of a fused backend.
+`dequantize_gemm()` now reconstructs packed weights in group-aligned input-row tiles instead of expanding group scales/zeros and column reorder indices across the full matrix. The temporary decode workspace is bounded by a tile; the dense weight still exists only for the current forward, never as a persistent cache. The result matches the prior arithmetic for bits 2, 3, 4, and 8, and ragged input-feature tails retain their last group's scale while returning exactly `in_features` rows. A missing packed zero-point tensor raises `ValueError`; `group_size=-1` treats the whole row as one group. See the [AWQ dequantization flow and measured memory](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/awq-dequantize-tiling.md). These are portable Torch decoding changes, not new configuration flags or automatic selection of a fused backend.
 
-Stored scales and bias retain their source precision through `pack()`, `post_init()`, and repeated forwards with different activation dtypes. The model loader restores Torch AWQ's checkpoint scales and bias after Accelerate's model-dtype cast. Forward converts scales only for the current computation and moves bias without narrowing it; a wider or incomparable-dtype bias is added to the FP32 reduction before the final output cast. An FP16 call therefore cannot permanently zero a tiny BF16 scale used by a later BF16 call, and a stored FP32 bias is not overflowed or rounded before cancellation. These guarantees concern the portable Torch implementation, not the separate operand contracts of native AWQ GEMM/GEMV kernels. See the [runtime precision flow](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/awq-runtime-dtype-precision.md).
+Stored scales and bias retain their source precision through `pack()`, `post_init()`, and repeated forwards with different activation dtypes. The model loader restores Torch AWQ's checkpoint scales and bias after Accelerate's model-dtype cast. Forward converts scales only for the current computation and moves bias without narrowing it; a wider or incomparable-dtype bias is added to the FP32 reduction before the final output cast. An FP16 call therefore cannot permanently zero a tiny BF16 scale used by a later BF16 call, and a stored FP32 bias is not overflowed or rounded before cancellation. These guarantees concern the portable Torch implementation, not the separate operand contracts of native AWQ GEMM/GEMV kernels. See the [runtime precision flow](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/awq-runtime-dtype-precision.md).
 
 Groups larger than the decode tile budget are split across bounded row tiles instead of forcing a full-group temporary, including whole-row `group_size=-1`. With autograd enabled and trainable scales, partial groups use out-of-place integer differences so later tile updates cannot invalidate saved tensors needed for scale gradients. No-grad execution can still use fused output writes. These bounds cover decode workspace, not the call-local dense output matrix.
 
@@ -814,7 +818,7 @@ The source revision declares Python >= 3.10, `torch>=2.13.0,<2.14.0` on Python <
 
 Research background: [AWQ: Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration](https://arxiv.org/abs/2306.00978). The search grids, config names, and packing behavior documented here follow GPT-QModel rather than another library's AWQ API.
 
-Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1).
+Paths below are relative to the [verified source tree](https://github.com/ModelCloud/GPTQModel/tree/3738366f796d75ef0310dfa9c9b41b5a87e2d148).
 
 | Area | Key paths |
 | --- | --- |

@@ -21,6 +21,7 @@
 - [GGUF identifier normalization](#gguf-identifier-normalization)
 - [RoPE configuration compatibility](#rope-configuration-compatibility)
 - [Loading adapters safely](#loading-adapters-safely)
+- [Concurrent loading and state validation](#concurrent-loading-and-state-validation)
 - [Requirements and compatibility boundaries](#requirements-and-compatibility-boundaries)
 - [Environment variables and inference controls](#environment-variables-and-inference-controls)
 - [Pitfalls and troubleshooting](#pitfalls-and-troubleshooting)
@@ -38,7 +39,7 @@ Load the checkpoint you actually have, pick a compatible runtime, and generate t
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`3738366f7`](https://github.com/ModelCloud/GPTQModel/tree/3738366f796d75ef0310dfa9c9b41b5a87e2d148). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 ## 🧭 Choose the right loading intent
 
@@ -112,7 +113,7 @@ Use `device_map` to control this HF dense-loading branch: its HF call does not t
 Next: [evaluate quality](Evaluation), [serve an API](Serving), or [plan memory and devices](Memory-Offload-and-Multi-GPU).
 
 
-Public source for this guide: [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/auto.py) · [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/loader.py) · [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/base.py). Examples and declarations target [revision `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1); older pinned citations below retain their original evidence scope.
+Public source for this guide: [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/models/auto.py) · [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/models/loader.py) · [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/models/base.py). Examples and declarations target [revision `3738366f7`](https://github.com/ModelCloud/GPTQModel/tree/3738366f796d75ef0310dfa9c9b41b5a87e2d148); older pinned citations below retain their original evidence scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -320,7 +321,7 @@ The native quantized loader rejects unsafe PyTorch `.bin` checkpoint loading. Us
 
 Explicit native backends are checked against the requested device set. A kernel supporting one GPU architecture may not support another GPU in a heterogeneous map. Consult [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU), [Inference Backends](Inference-Backends), and [Kernel Backends Reference](Kernel-Backends-Reference).
 
-For quantized loading, explicit `device` and `device_map` must select the same device family; a conflict raises rather than silently replacing `device`. CPU-offloaded maps also require a kernel whose initialization can run with CPU-resident weights. AUTO skips incompatible CUDA-only initialization; explicit incompatible Marlin/ExLlamaV2 selections raise. GPTQ Triton and AWQ GEMM Triton declare this offload capability, distinct from executing the kernel on CPU. See [CPU/offload dispatch](https://github.com/ModelCloud/GPTQModel/blob/1acb30fe920ce097a0a04686f1ba2dee84416287/docs/kernel-dispatch-cpu.md).
+For quantized loading, explicit `device` and `device_map` must select the same device family; a conflict raises rather than silently replacing `device`. CPU-offloaded maps also require a kernel whose initialization can run with CPU-resident weights. AUTO skips incompatible CUDA-only initialization; explicit incompatible Marlin/ExLlamaV2 selections raise. GPTQ Triton and AWQ GEMM Triton declare this offload capability, distinct from executing the kernel on CPU. See [CPU/offload dispatch](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/kernel-dispatch-cpu.md).
 
 **Asymmetric ROCm P2P:** successful multi-GPU quantization does not guarantee safe sharded inference. GPT-QModel's direction-aware quantization transfers do not replace Accelerate's `AlignDevicesHook` activation moves; those can still segfault inside `hipMemcpyPeerAsync` on an unsupported direction. Use single-device inference placement on affected topologies. See [P2P routing and limitations](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p).
 
@@ -491,9 +492,15 @@ The variables must contain verified values for that adapter. Both pins are requi
 
 See [EoRA](EoRA) for generating quantization-error recovery adapters and [Inference Backends](Inference-Backends) for kernel-specific adapter support.
 
+## Concurrent loading and state validation
+
+`GPTQModel.load()` construction through the model-definition `from_pretrained()` and `from_quantized()` entry points is serialized by a process-wide reentrant lock. This protects Transformers' global default-dtype, meta-device, and no-init contexts; concurrent calls queue rather than returning mixed-dtype or partially initialized models. It does not serialize subsequent `quantize()` calls on already-loaded models or arbitrary third-party Transformers loads.
+
+Load-time checks raise `RuntimeError` when the process default dtype changes, or a checked materialized model retains meta floating parameters or violates its requested/uniform dtype. Intentional disk-offloaded LazyTurtle shells skip materialization/dtype checks; MLX objects without Torch parameters only receive the default-dtype check. Native source loading also runs the model definition's pre-load hook before construction. See the [concurrent loading contract](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/concurrency.md) and [loader](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/models/loader.py).
+
 ## Requirements and compatibility boundaries
 
-Recent checkpoint fixes preserve GPTQ v1 `load_state_dict()` round trips for loaded modules that record their on-disk layout and require v2 qzeros internally; partial loads without qzeros leave that runtime layout unchanged. Directly constructed shells without the recorded layout still require the caller to supply the correct convention. Optimized `TorchLinear` pickling drops its compiled dequantizer and restores eager execution on unpickle; this is not a new checkpoint container (exports remain safetensors).
+GPTQ state dicts now carry their qzero convention in a persistent `qzeros_format` tensor, preserving v1/v2 round trips even after safetensors transport or plain-dict copying. Partial loads without qzeros preserve the live layout, and legacy checkpoints may omit the marker. Transformed CPU GPTQ/AWQ int4pack layers emit their checkpoint snapshots; kernel-private runtime payloads are marked `0` and cannot be loaded as checkpoints or written with Transformers `save_pretrained()`. See [checkpoint interoperability](Packing-Formats-and-Compatibility#hugging-face-optimum-and-autogptq-interoperability). Optimized `TorchLinear` pickling drops its compiled dequantizer and restores eager execution on unpickle; this is not a new checkpoint container (exports remain safetensors).
 
 Native GPTQ/MoE Transformers loading is activated by importing `gptqmodel` before the optional Optimum path. Legacy quantized VL keys use the model's conversion map when the definition has no explicit converter. Packed GGUF safetensors intentionally identify their HF-facing method as `gptqmodel_gguf` and require a compatible loader. See [Hugging Face Integration](HuggingFace-Integration).
 
