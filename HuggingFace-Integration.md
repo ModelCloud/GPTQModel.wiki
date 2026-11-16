@@ -39,13 +39,13 @@ A Hugging Face repository is a distribution location; it does not tell you which
 
 For a standalone `.gguf` file, follow [GGUF artifact discovery](#gguf-artifacts-hosted-on-the-hub). GGUF encompasses multiple tensor qtypes; a file extension is not a dtype or a promise of Transformers compatibility.
 
-Guide source: [hf.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/hf.py), [hf_load.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/hf_load.py), [auto.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/auto.py).
+Guide source: [hf.py](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/utils/hf.py), [hf_load.py](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/utils/hf_load.py), [auto.py](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/models/auto.py).
 
 ### Overview
 
 GPT-QModel integrates with the Hugging Face ecosystem at several distinct levels: model/configuration/tokenizer loading, Transformers and Optimum quantized-layer selection and packing, checkpoint serialization, PEFT adapter interoperability, and local replacements for optional Hub kernels. These layers should not be confused: a checkpoint being hosted on the Hub does not imply that every Transformers backend can execute its packing format.
 
-This page describes [source revision 1acb30fe9](https://github.com/ModelCloud/GPTQModel/tree/1acb30fe920ce097a0a04686f1ba2dee84416287), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
+This page describes [source revision 47a0bc569](https://github.com/ModelCloud/GPTQModel/tree/47a0bc569efd55f9165787338a902c2194ec0efb), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
 
 ```bash
 pip install 'gptqmodel[hf]' peft
@@ -172,7 +172,7 @@ This `peft.LoraConfig` is the external training configuration. It is **not** the
 | `layer_replication`, `auto_mapping` | `None` |
 | `task_type`, `peft_type` | `"CAUSAL_LM"`, `"LORA"` (`peft_type` forced to `"LORA"` after init) |
 
-`__post_init__` converts target/exclude lists to sets. Regex `target_modules` cannot be combined with `layers_to_transform` or `layers_pattern`; a truthy `layers_pattern` requires truthy `layers_to_transform`. It rejects LoftQ selection/config, LoRA bias, DoRA combined with Megatron config, EVA selection without an EVA config, or an EVA config when not selecting EVA. It also rejects the combination of RSLoRA, rank/alpha patterns, and PiSSA/OLoRA initialization. These checks are narrower than blanket claims that every annotated PEFT feature is implemented or always rejected.
+`__post_init__` converts target/exclude lists to sets. Regex `target_modules` cannot be combined with `layers_to_transform` or `layers_pattern`; a truthy `layers_pattern` requires truthy `layers_to_transform`. It rejects LoftQ selection/config, LoRA bias, DoRA, non-default trained bias, `modules_to_save`, and layer replication. It also rejects EVA selection without an EVA config, an EVA config when not selecting EVA, and the combination of RSLoRA, rank/alpha patterns, and PiSSA/OLoRA initialization. Accepting a metadata field is not evidence that the minimal runtime implements the corresponding PEFT behavior.
 
 `to_dict()` removes `None`, empty dict, and empty list values, converts sets to lists, and retains false/zero values. `save_pretrained(self, save_dir: str)` writes `adapter_config.json`. The loader signature is:
 
@@ -189,7 +189,7 @@ def from_pretrained(
     ...
 ```
 
-It resolves the file through `adapter.remote.resolve_path`, discards unknown/empty fields, and constructs the dataclass. Remote config resolution is explicitly opt-in and requires an immutable 40-character Hub commit revision. This config-only loader has no weights-digest parameter; it is not the complete adapter-loading security boundary.
+It resolves the file through `adapter.remote.resolve_path` and rejects enabled QALoRA, aLoRA, `target_parameters`, CORDA, and `trainable_token_indices` features before filtering unknown/empty fields and constructing the dataclass. Other unknown metadata is warned about and ignored. Adapter tensor loading separately rejects DoRA magnitude vectors, saved extra modules, trained-token deltas, and bias tensors even if JSON flags are missing. See [EoRA feature limits](EoRA#peft-compatible-loraconfig) for the supported subset. Remote config resolution is explicitly opt-in and requires an immutable 40-character Hub commit revision. This config-only loader has no weights-digest parameter; it is not the complete adapter-loading security boundary.
 
 #### Explicit adapters and checkpoint-manifest paths
 
