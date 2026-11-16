@@ -39,13 +39,13 @@ Choose the **algorithm/config class** first, then its bit width and grouping, th
 
 GGUF selects from multiple tensor qtypes rather than one dtype; NF12 preserves BF16 values losslessly with data-dependent effective storage. Use [Dtypes and Formats](Dtypes-and-Formats) when comparing those goals with integer or floating quantization.
 
-Guide source: [config.py](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/gptqmodel/quantization/config.py), [__init__.py](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/gptqmodel/quantization/__init__.py).
+Guide source: [config.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/gptqmodel/quantization/config.py), [__init__.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/gptqmodel/quantization/__init__.py).
 
 ### Overview
 
 `QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, `ParoConfig`, `MacaqConfig`, `NF12Config`, or `TTBlockfloatConfig` directly.
 
-This reference describes the source API at revision [`722d9359a`](https://github.com/ModelCloud/GPTQModel/tree/722d9359afe8c120b9626b36985056c5115aa056). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
+This reference describes the source API at revision [`842d666db`](https://github.com/ModelCloud/GPTQModel/tree/842d666db10bfb1fd0b08f62800f1d03a103e22d). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
 
 Most public classes are exported from `gptqmodel.quantization`. Import `TTBlockfloatConfig`, MoE routing classes, and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
 
@@ -76,9 +76,9 @@ rtn = RTNConfig(bits=4, group_size=128)
 
 Select **one** config for your workflow. RTN defaults to `METHOD.GPTQ` / `FORMAT.GPTQ` metadata here; there is no `METHOD.RTN` enum. The shared storage family does not make its optimization algorithm identical to GPTQ. See [GPTQ](GPTQ) for the objective and math, [RTN usage](GPTQ#quantize-without-calibration-using-rtn) for the weight-only path, and [GPTQConfig](#gptqconfig) below for field-level controls.
 
-GPTAQ’s asymmetric calibration correction is separate from choosing asymmetric zero points with `sym=False`. Its cross-term correction uses `alpha`; that coefficient is not GPTQ damping. [GPTAQ implementation](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/gptqmodel/quantization/gptaq.py).
+GPTAQ’s asymmetric calibration correction is separate from choosing asymmetric zero points with `sym=False`. Its cross-term correction uses `alpha`; that coefficient is not GPTQ damping. [GPTAQ implementation](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/gptqmodel/quantization/gptaq.py).
 
-For GPTQ, start with the model’s real calibration workload, then tune group size, damping, activation ordering, or optional controls one at a time. Tiny strings in any snippet are **API demos, not accuracy recipes**. GSQ changes quantization controls and EoRA supplies a correction adapter; neither is a replacement storage format. [Public config definitions](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/gptqmodel/quantization/config.py).
+For GPTQ, start with the model’s real calibration workload, then tune group size, damping, activation ordering, or optional controls one at a time. Tiny strings in any snippet are **API demos, not accuracy recipes**. GSQ changes quantization controls and EoRA supplies a correction adapter; neither is a replacement storage format. [Public config definitions](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/gptqmodel/quantization/config.py).
 
 ### Usage examples
 
@@ -128,7 +128,9 @@ qcfg = GPTQConfig(
 )
 ```
 
-Rules use full module paths, not just leaf names. PCRE `.match()` is start-anchored; use `$` to require a full match and escape literal dots. `+:` marks a positive rule; no prefix is also positive. `-:` returns False (skip that module). Use `{}` as the payload of a negative rule: ordinary config normalization iterates payload dictionaries, so a raw boolean payload is not generally safe even though some internal helpers recognize False. All keys starting `-` are moved first during post-init; ordering among each group remains stable. The **first matching rule wins**, and dictionaries from different matching rules are not merged.
+Rules use full module paths, not just leaf names. PCRE `.match()` is start-anchored; use `$` to require a full match and escape literal dots. `+:` marks a positive rule; no prefix is also positive. `-:` returns False (skip that module). Use `{}` as the payload of a negative rule: ordinary config normalization iterates payload dictionaries, so a raw boolean payload is not generally safe even though some internal helpers recognize False. `-:` exclusions precede positive rules both on construction and after root-level mutations such as assignment, `update`, `setdefault`, or `|=`; ordering within each group remains stable. Appending an exclusion therefore takes effect immediately and agrees with save/reload. The **first matching rule wins**, and dictionaries from different matching rules are not merged.
+
+Protocol selectors use search semantics. Compiling a negative selector such as `down_proj` emits a dynamic pattern with a leading `.*`, preserving its match anywhere in the module path; `*` excludes every module. Handwritten `dynamic` regexes still use the start-anchored semantics above.
 
 `dynamic_get(layer_name, key=None, default=None, sub_key=None)` returns a copy of the override dictionary (or selected value), False for an exclusion, or the supplied default for no match/key. The module-level `dynamic_matching_pattern()` identifies the deciding rule. Exact anchored literal patterns use a fast lookup; mixed regex rules preserve the same ordering. Mutable tracked dictionaries/lists invalidate content-keyed caches after in-place edits. Cache helpers are implementation details, not serialization fields.
 
@@ -419,7 +421,7 @@ Ordinary GPTQ defaults to `desc_act=False, act_group_aware=True`. Explicit `desc
 
 Legacy GPTAQ booleans normalize as False → None and True → `GPTAQConfig`, preserving valid `meta.gptaq_alpha` and `meta.gptaq_memory_device` from 5.4.x checkpoints. Boolean FOEM follows the same on/off contract. Object/dictionary forms remain the preferred API.
 
-GPTAQ/FOEM native capture is forward-only and keeps source modules dense: no AUTO_NF12 wrapper is installed without a later source-restoration task. FOEM's `beta` correction also applies to the first column of each subsequent quantization block, fixing the previous block-boundary omission. See [capture and block-boundary fixes](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/docs/fp8-save-offload.md).
+GPTAQ/FOEM native capture is forward-only and keeps source modules dense: no AUTO_NF12 wrapper is installed without a later source-restoration task. FOEM's `beta` correction also applies to the first column of each subsequent quantization block, fixing the previous block-boundary omission. See [capture and block-boundary fixes](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/docs/fp8-save-offload.md).
 
 #### HessianConfig
 
@@ -513,10 +515,13 @@ Opt-in staged dense-Llama block training, accepted on `GPTQConfig` (initializer 
 | `method` | `METHOD` | `METHOD.AWQ` | Algorithm family, normalized to METHOD. Concrete classes validate their allowed family; the factory may repair incompatible family hints. |
 | `format` | `FORMAT` | `FORMAT.GEMM` | Authoritative serialized layout. Usually a FORMAT value; GGUF, FP8, and BitsAndBytes instead expose a subtype string and resolve their family separately. |
 | `scale_search_chunked_activations` | `bool` | `True` | Stream/chunk AWQ reference and reconstruction activations to reduce peak scale-search memory; saved in meta. |
+| `modules_to_not_convert` | `Optional[List[str]]` | `None` | AutoAWQ/HF-compatible exclusions, folded into authoritative `-:` dynamic rules during construction as well as checkpoint loading. |
 | `gsq` | `Optional[GSQConfig]` | `None` | Optional GSQConfig/dict; 4-bit GEMM/GEMV/GEMV_FAST/LLM_AWQ only, non-GEMM also requires `group_size` in -1, 32, 64, 128. |
 | `gsq_training` | `Optional[GSQTrainingConfig]` | `None` | Optional GSQTrainingConfig/dict; staged training requires `initializer` `awq` and 4-bit GEMM export. Mutually exclusive with enabled `gsq`. |
 
 AWQ defaults to `desc_act=False`. Valid config exports are GEMM, GEMV, GEMV_FAST, MARLIN, BITBLAS and LLM_AWQ; unsupported recognized formats are repaired to GEMM. Export writes `zero_point = not sym` and `version = format`. GEMV_FAST and LLM_AWQ packing are forced to int16 by the model quantization entry point. New MARLIN-format quantization is rejected there even though the config accepts the legacy layout.
+
+For example, `AWQConfig(modules_to_not_convert=["down_proj"])` leaves matching modules dense during quantization and reload. Plain names become escaped dotted-suffix patterns; explicit regex syntax is retained. Derived exclusions win over positive dynamic rules and are exported through the compatibility metadata, preventing a quantized-save/dense-reload mismatch.
 
 Global and dynamic AWQ widths may be 2, 3, 4, or 8. Per-module widths now drive scale/clip search, pseudo-quantization, refinement, and packing consistently. Non-4-bit GEMM modules use `AwqTorchLinear`; explicitly select `FORMAT.GEMM` and `BACKEND.AWQ_TORCH` for mixed-width quantization and reload, since the native GEMM/GEMV kernels require INT4. This does not relax the 4-bit `gsq`/`gsq_training` config constraints. See [AWQ](AWQ#mixed-width-modules) and [format-aware RCO](GSQ#format-aware-allocation-for-awq-exl3-and-gguf).
 
@@ -677,7 +682,7 @@ Import directly from `gptqmodel.quantization.config`, or use `QuantizeConfig(met
 
 The block-float loader supplies `pack_dtype=torch.uint8` and preserves mixed-width `bits_per_layer` metadata. The generic base packing default remains `torch.int32`; it is not the block-float payload's dtype. See [Tenstorrent](Tenstorrent) for the codes/exponents layout and portable execution limits.
 
-The standalone [ttbfp helper](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/gptqmodel_ext/ttbfp/README.md) has CPU support for `bf8_b`, `bf4_b`, and `bf2_b` through its own Makefile/Python binding. That is a separate support surface from this model config (4/8-bit decoder weights), package JIT extensions, and TTNN/XLA execution. A helper dtype is not an additional accepted `bits` value here.
+The standalone [ttbfp helper](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/gptqmodel_ext/ttbfp/README.md) has CPU support for `bf8_b`, `bf4_b`, and `bf2_b` through its own Makefile/Python binding. That is a separate support surface from this model config (4/8-bit decoder weights), package JIT extensions, and TTNN/XLA execution. A helper dtype is not an additional accepted `bits` value here.
 
 ### EXL3Config
 

@@ -36,7 +36,7 @@ Find out whether a smaller checkpoint is good enough for your task—not just wh
 
 Quantization quality needs more than a successful load or plausible generated sentence. GPT-QModel's current model-test evaluation delegates benchmark execution to [Evalution](https://github.com/ModelCloud/Evalution), while repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
 
-This page documents source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
+This page documents source revision [`842d666db`](https://github.com/ModelCloud/GPTQModel/tree/842d666db10bfb1fd0b08f62800f1d03a103e22d). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
 
 ## 🧭 Pick a question, then a measurement
 
@@ -67,7 +67,7 @@ This page documents source revision [`13ee428f2`](https://github.com/ModelCloud/
 If dense and quantized both fail similarly, investigate tokenization/template or evaluator configuration first. Reusable tokenizer normalization belongs in [Tokenicer](https://github.com/ModelCloud/Tokenicer), not an ad hoc model-loader patch.
 
 
-Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/calibration.py). Examples and declarations target [revision `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1); older pinned citations below retain their original evidence scope.
+Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/gptqmodel/utils/calibration.py). Examples and declarations target [revision `842d666db`](https://github.com/ModelCloud/GPTQModel/tree/842d666db10bfb1fd0b08f62800f1d03a103e22d); older pinned citations below retain their original evidence scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -424,22 +424,22 @@ def prepare_calibration_dataset(
 ):
 ```
 
-This is the normalization path used by model calibration preparation, not a downstream task metric. It materializes the incoming iterable, rejects empty datasets and a single dataset string, and uses `qmodel.tokenizer` and `qmodel.support_batch_quantize`.
+This is the normalization path used by model calibration preparation, not a downstream task metric. It materializes finite incoming iterables, rejects empty datasets and a single dataset string, and uses `qmodel.tokenizer` and `qmodel.support_batch_quantize`. Top-level mappings may describe one example or columns of examples, including a batched tokenizer `BatchEncoding`; recognized columns must have equal row counts. A Hugging Face split mapping such as `DatasetDict` is rejected: select `dataset["train"]` first.
 
 | Input/policy | Behavior |
 |---|---|
 | List/iterable of raw strings | Requires a tokenizer; tokenizes with added special tokens and PT tensors. A bare string is not the whole dataset. |
-| Dictionary with `messages` | Prefers callable `apply_template`; otherwise requires an actual chat template for `apply_chat_template`. The latter is requested with `tokenize=False, add_generation_prompt=False`; `apply_template` is requested with `tokenize=False` only. On `TypeError`, the helper retries with messages alone. |
+| Dictionary with `messages` | Prefers callable `apply_template`; otherwise requires an actual chat template for `apply_chat_template`. The latter is requested with `tokenize=False, add_generation_prompt=False`; `apply_template` is requested with `tokenize=False` only. On `TypeError`, the helper retries with messages alone. Rendered template text is tokenized with `add_special_tokens=False`, avoiding duplicate BOS. |
 | `messages` without a usable template | Falls back to that row's `text` if present, with a warning; otherwise fails. |
 | Dictionary with `text` | Raw-text tokenization. |
-| Dictionary with `input_ids` | Normalizes supplied IDs and optional masks. |
+| Dictionary with `input_ids` | Normalizes integer IDs of rank 1 or 2 and optional masks; rejects boolean, floating, complex, scalar, or empty IDs. |
 | Integer sequence/tensor | Normalizes IDs; absent attention mask becomes all ones. |
-| Attention masks | Normalized into sequence keep masks, including supported higher-rank masks; incompatible shapes raise. |
+| Attention masks | Normalized into sequence keep masks, including 3D/4D causal grids and additive masks. Causal query axes collapse with `any` so a token attended by any query is kept; incompatible shapes raise. |
 | Position limits | Uses `qmodel.model.config.max_position_embeddings` and supported fallback names (`max_sequence_length`, `max_seq_len`, `n_positions`, `seq_length`); trims IDs/masks together according to `tokenizer.truncation_side` (default `right`), independently of padding side, and logs trimming. |
-| Minimum length | Removes examples whose first normalized row length is **less than or equal to** `calibration_data_min_length` (default 10). |
+| Minimum length | Removes each row with **less than or equal to** `calibration_data_min_length` non-padding tokens (default 10), even if other rows in the item are longer. |
 | Concatenation size | Optional target-size token blocks, spanning source examples/chunks; final partial buffer is padded. A nonempty separator can force an earlier short block to flush without padding. Requires tokenizer access. |
-| Concatenation separator | `None` means empty string, not automatic newline or EOS. A nonempty separator is tokenized and inserted by the concatenation loop. |
-| Sort | `asc`, `desc`, `shuffle`; any other value/`None` retains native order. Shuffle uses Python RNG. |
+| Concatenation separator | `None` means empty string, not automatic newline or EOS. A nonempty separator is tokenized with `add_special_tokens=False` and inserted by the concatenation loop. |
+| Sort | `asc`, `desc`, `shuffle`, or `None` (preserve order); other values raise. Shuffle uses Python RNG. |
 | Batch-quantization support | Uses `collate_data` with tokenizer padding side and logs padded/nonpadded totals. Otherwise returns individual blocks with `input_ids` only. |
 
 `GPTQMODEL_LOG_CALIBRATION_SAMPLES` is an integer count (default `0`), not `env_flag` boolean syntax. Positive values preview the exact sorted token rows before batching, decode up to 128 IDs, and limit displayed text. Previewing can reveal calibration text; avoid it for sensitive datasets. Invalid noninteger values fail integer parsing.
