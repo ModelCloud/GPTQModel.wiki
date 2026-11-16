@@ -39,13 +39,13 @@ A Hugging Face repository is a distribution location; it does not tell you which
 
 For a standalone `.gguf` file, follow [GGUF artifact discovery](#gguf-artifacts-hosted-on-the-hub). GGUF encompasses multiple tensor qtypes; a file extension is not a dtype or a promise of Transformers compatibility.
 
-Guide source: [hf.py](https://github.com/ModelCloud/GPTQModel/blob/ae89c3dc1578381425cf6ac8b2a1722329c2374e/gptqmodel/utils/hf.py), [hf_load.py](https://github.com/ModelCloud/GPTQModel/blob/ae89c3dc1578381425cf6ac8b2a1722329c2374e/gptqmodel/utils/hf_load.py), [auto.py](https://github.com/ModelCloud/GPTQModel/blob/ae89c3dc1578381425cf6ac8b2a1722329c2374e/gptqmodel/models/auto.py).
+Guide source: [hf.py](https://github.com/ModelCloud/GPTQModel/blob/260af2a4689de3c77f9473ac341d88b9f77fb8af/gptqmodel/utils/hf.py), [hf_load.py](https://github.com/ModelCloud/GPTQModel/blob/260af2a4689de3c77f9473ac341d88b9f77fb8af/gptqmodel/utils/hf_load.py), [auto.py](https://github.com/ModelCloud/GPTQModel/blob/260af2a4689de3c77f9473ac341d88b9f77fb8af/gptqmodel/models/auto.py).
 
 ### Overview
 
 GPT-QModel integrates with the Hugging Face ecosystem at several distinct levels: model/configuration/tokenizer loading, Transformers and Optimum quantized-layer selection and packing, checkpoint serialization, PEFT adapter interoperability, and local replacements for optional Hub kernels. These layers should not be confused: a checkpoint being hosted on the Hub does not imply that every Transformers backend can execute its packing format.
 
-This page describes [source revision ae89c3dc1](https://github.com/ModelCloud/GPTQModel/tree/ae89c3dc1578381425cf6ac8b2a1722329c2374e), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
+This page describes [source revision 260af2a46](https://github.com/ModelCloud/GPTQModel/tree/260af2a4689de3c77f9473ac341d88b9f77fb8af), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
 
 ```bash
 pip install 'gptqmodel[hf]' peft
@@ -370,7 +370,9 @@ def normalize_hf_config_compat(config: Any, *, trust_remote_code: bool = False) 
 
 `normalize_torch_dtype_kwarg` consumes deprecated `torch_dtype`, warns once, and normalizes to `dtype`. A missing, `None`, or `"auto"` modern dtype can be replaced by the legacy argument. Otherwise any unequal legacy value raises `ValueError`, including legacy `None` or `"auto"`; the function compares values directly rather than resolving dtype names first. With `explicit_dtype` supplied it returns the chosen value instead of inserting `kwargs["dtype"]`. Use `dtype=` in new code.
 
-#### Native support takes precedence over remote model code
+<a id="native-support-takes-precedence-over-remote-model-code"></a>
+
+#### Native support and remote model layouts
 
 ```python
 def resolve_trust_remote_code(model_id_or_path: Optional[str], *, trust_remote_code: bool) -> bool:
@@ -383,7 +385,7 @@ def ensure_qwen_drive_registered(model_id_or_path: Optional[str] = None) -> bool
     ...
 ```
 
-The native-support probe loads `AutoConfig` with `trust_remote_code=False` and checks `AutoModelForCausalLM._model_mapping[type(config)]`. If a caller requested remote code but the installed Transformers supplies a native causal-LM class, GPT-QModel changes the effective setting to `False` and emits a warning once per model/type/class tuple. If native support cannot be established, it preserves the remote-code request. Thus a different Transformers installation can change which class is used.
+The native-support probe loads `AutoConfig` with `trust_remote_code=False` and checks `AutoModelForCausalLM._model_mapping[type(config)]`. With native support, GPT-QModel normally reduces a caller's `trust_remote_code=True` to `False` and warns once per model/type/class tuple. It first checks the checkpoint's raw `config.json`: an `auto_map.AutoModelForCausalLM` naming a different class preserves the explicit remote-code request. A `bailing_hybrid` checkpoint with that remote mapping and a truthy `q_lora_rank` also preserves it, even when the class name matches. This allows Ling-2.6-flash's remote `attention.*`/MLA layout instead of substituting the native `self_attn` layout. A same-class mapping without that marker still loads natively. If native support cannot be established, the request remains enabled; `False` is never automatically elevated to `True`. See the [trust resolver](https://github.com/ModelCloud/GPTQModel/blob/260af2a4689de3c77f9473ac341d88b9f77fb8af/gptqmodel/utils/hf.py).
 
 Qwen-Drive is deliberately not bundled. A local config with `model_type="qwen_drive"` triggers import of the official `qwen_drive` package before `AutoConfig`; missing support produces an installation hint pointing to `https://github.com/QwenLM/Qwen-Drive-1.0`. Unrelated model loads do not eagerly import that optional stack.
 
@@ -428,7 +430,7 @@ These are implementation compatibility shims, not new public configuration knobs
 | Phi-4 multimodal | Handles specific scalar/positional-buffer meta-init cases, infers missing language/vision/speech input mode, supplies an inner generation-input hook for PEFT, and narrows AutoAWQ availability checks to `awq.modules.linear`. |
 | Deci | Bridges mismatched remote config/model classes during AutoModel registration. |
 
-For Transformers 5.22, `Cache.get_max_length(layer_idx=0)` is restored whenever that legacy method is missing, even when the cache-level `get_max_cache_shape` was also removed. It queries the selected layer's `get_max_length()` first, then its `get_max_cache_shape()`, and falls back to cache-level `get_max_cache_shape(layer_idx)` only when available. Missing queries, out-of-range layers, and negative/unbounded limits return `None`. This supports legacy remote decoders without assuming an obsolete cache-level API or recursing through older compatibility aliases. See the [cache compatibility flow](https://github.com/ModelCloud/GPTQModel/blob/ae89c3dc1578381425cf6ac8b2a1722329c2374e/docs/transformers-5-compat.md#j7-legacy-cache-length-shim-follows-the-layer-api-transformers-522).
+For Transformers 5.22, `Cache.get_max_length(layer_idx=0)` is restored whenever that legacy method is missing, even when the cache-level `get_max_cache_shape` was also removed. It queries the selected layer's `get_max_length()` first, then its `get_max_cache_shape()`, and falls back to cache-level `get_max_cache_shape(layer_idx)` only when available. Missing queries, out-of-range layers, and negative/unbounded limits return `None`. This supports legacy remote decoders without assuming an obsolete cache-level API or recursing through older compatibility aliases. See the [cache compatibility flow](https://github.com/ModelCloud/GPTQModel/blob/260af2a4689de3c77f9473ac341d88b9f77fb8af/docs/transformers-5-compat.md#j7-legacy-cache-length-shim-follows-the-layer-api-transformers-522).
 
 `normalize_hf_config_compat` always normalizes RoPE. Remote-code shims and legacy config aliases are used when remote code is trusted or a causal-LM remote `auto_map` exists. `prepare_remote_code_compat(config)` invokes that normalization with remote-code compatibility enabled. `prepare_remote_model_init_compat` pre-imports and patches the actual remote class before construction.
 
