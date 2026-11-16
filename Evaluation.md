@@ -36,7 +36,7 @@ Find out whether a smaller checkpoint is good enough for your task—not just wh
 
 Quantization quality needs more than a successful load or plausible generated sentence. GPT-QModel's current model-test evaluation delegates benchmark execution to [Evalution](https://github.com/ModelCloud/Evalution), while repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
 
-This page documents source revision [`9f6d62fe8`](https://github.com/ModelCloud/GPTQModel/tree/9f6d62fe8048212c6eeb32fc52098cced5472e25). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
+This page documents source revision [`4bc041304`](https://github.com/ModelCloud/GPTQModel/tree/4bc04130431614511743685d4a0b1f4b3dad131a). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
 
 ## 🧭 Pick a question, then a measurement
 
@@ -67,7 +67,7 @@ This page documents source revision [`9f6d62fe8`](https://github.com/ModelCloud/
 If dense and quantized both fail similarly, investigate tokenization/template or evaluator configuration first. Reusable tokenizer normalization belongs in [Tokenicer](https://github.com/ModelCloud/Tokenicer), not an ad hoc model-loader patch.
 
 
-Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/9f6d62fe8048212c6eeb32fc52098cced5472e25/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/9f6d62fe8048212c6eeb32fc52098cced5472e25/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/9f6d62fe8048212c6eeb32fc52098cced5472e25/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/9f6d62fe8048212c6eeb32fc52098cced5472e25/gptqmodel/utils/calibration.py). Examples and declarations target [revision `9f6d62fe8`](https://github.com/ModelCloud/GPTQModel/tree/9f6d62fe8048212c6eeb32fc52098cced5472e25); older pinned citations below retain their original evidence scope.
+Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/4bc04130431614511743685d4a0b1f4b3dad131a/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/4bc04130431614511743685d4a0b1f4b3dad131a/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/4bc04130431614511743685d4a0b1f4b3dad131a/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/4bc04130431614511743685d4a0b1f4b3dad131a/gptqmodel/utils/calibration.py). Examples and declarations target [revision `4bc041304`](https://github.com/ModelCloud/GPTQModel/tree/4bc04130431614511743685d4a0b1f4b3dad131a); historical validation artifacts retain their original run scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -135,7 +135,7 @@ def evaluate(
 | `model_or_id_or_path` | `None` | Model path/ID or supported loaded model/wrapper. `None` is not a valid evaluation target. |
 | `tokenizer` | `None` | Used to resolve tokenizer-path configuration; a live-model session still requires a tokenizer attached to the model. |
 | `tasks` | `None` | Defaults to `("arc_challenge",)`; list/tuple or one task identifier accepted. |
-| `batch_size` | `1` | Engine batch policy. String `"auto"` becomes `None` at suite level, not a fixed universal batch size. |
+| `batch_size` | `1` | Engine batch policy. String `"auto"` is resolved to a conservative integer before Evalution runs: an estimated batch of 1–16, or fallback 8 when memory/config information is unavailable. Explicit sizes are preserved. |
 | `trust_remote_code` | `False` | Model/config custom-code permission. |
 | `output_path` | `None` | Result writing only occurs for a path whose suffix is `.json`. A directory path does not automatically create a result filename. |
 | `llm_backend` | `"gptqmodel"` | Only `gptqmodel`, `vllm`, `sglang`, normalized case/whitespace. Chooses the Evalution engine family. |
@@ -146,6 +146,10 @@ def evaluate(
 | `suite_kwargs` in `**args` | `{}` | Passed to the selected benchmark factory/local suite, with task-specific defaults filled via `setdefault`. |
 
 Any other top-level `**args` cause `TypeError`. This helper is not a drop-in implementation of every old lm-eval option.
+
+`evaluate(batch_size="auto")`, also used by `scripts/eval_model.py --batch-size auto`, estimates per-request logits, KV-cache, and activation storage from a live model's config or a local checkpoint's `config.json`. It budgets 25% of the smaller of total and positive free accelerator memory, applies a 2× per-request allowance, and caps the initial batch at 16 with a minimum of 1. The sequence estimate uses 512 prompt tokens plus `suite_kwargs["max_new_tokens"]` (default 256); dtype sizing uses `model_args["dtype"]` (default two bytes). Missing accelerator-memory data, config, or vocabulary size selects 8, including a Hub ID without a live/local config. This is a heuristic rather than a guarantee that the batch fits; pass an explicit size when needed. Benchmark-specific `suite_kwargs` can override a suite's batch setting independently.
+
+The repository model-test harness also halves the last attempted batch after an OOM, avoiding the previous unconditional jump to 8. That retry belongs to `tests/models/model_test.py`; the standalone `evaluate()` helper does not supply this retry loop. See the [batch resolver](https://github.com/ModelCloud/GPTQModel/blob/4bc04130431614511743685d4a0b1f4b3dad131a/tests/eval.py) and [model-test harness](https://github.com/ModelCloud/GPTQModel/blob/4bc04130431614511743685d4a0b1f4b3dad131a/tests/models/model_test.py).
 
 ```python
 # Run from a checkout where the repository's tests package is importable.
