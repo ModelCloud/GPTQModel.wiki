@@ -19,7 +19,7 @@
 
 MACaQ compresses weights and, optionally, activations to MXFP4 using calibration data to protect important signals. This guide is for model builders comparing four-bit floating-point W4A4 inference with a weight-only W4A16 path.
 
-GPT-QModel includes a native port of Huawei CSL's [MACaQ](https://github.com/huawei-csl/MACaQ), a calibrated quantizer for low-precision weights and activations. This page describes source revision [`47a0bc569`](https://github.com/ModelCloud/GPTQModel/tree/47a0bc569efd55f9165787338a902c2194ec0efb).
+GPT-QModel includes a native port of Huawei CSL's [MACaQ](https://github.com/huawei-csl/MACaQ), a calibrated quantizer for low-precision weights and activations. This page describes source revision [`9b11fb3b0`](https://github.com/ModelCloud/GPTQModel/tree/9b11fb3b0cd2566847f0ab7cc535a2752ededb89).
 
 ## 🧭 Choose and understand
 
@@ -112,7 +112,7 @@ Here $V_i,Q_i$ denote column-vector versions of weight row $i$. The practical so
 2. Screen candidate scale exponents $\lfloor\log_2(\max|V_{\mathrm{block}}|)\rfloor-2+\mathrm{offset}$ using the diagonal of the metric.
 3. Freeze exponents and greedily move individual values to adjacent E2M1 levels. For a decoded-value change $c$ at coordinate $j$, objective change is $c^2G_{jj}-2c\,g_j$, where $g=G(V_i-Q_i)$.
 
-The refinement metric adds `ridge * mean(diag(G))` to the diagonal, rather than an absolute `ridge`. W4A4 also rounds transformed activations at runtime, adding an error source beyond this weight objective. W4A16 keeps the packed weights and avoids that extra activation rounding. See the [implementation](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/quantization/macaq.py) and [OCP MX specification](https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf).
+The refinement metric adds `ridge * mean(diag(G))` to the diagonal, rather than an absolute `ridge`. W4A4 also rounds transformed activations at runtime, adding an error source beyond this weight objective. W4A16 keeps the packed weights and avoids that extra activation rounding. See the [implementation](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/macaq.py) and [OCP MX specification](https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf).
 
 #### Configuration reference
 
@@ -161,7 +161,7 @@ This keeps calibrated Hessian-weighted exponent screening and optional flips whi
 
 The config chooses `mxfp4` only when the base settings and every non-excluded dynamic override disable both transforms; an explicit `format` does not override this decision. Both formats retain `method="macaq"`. A bare `format="mxfp4"` without that method still resolves to GGUF.
 
-On MLX, a transform-free **W4A16** layer becomes stock `mlx.nn.QuantizedLinear(mode="mxfp4", group_size=32, bits=4)`. Packed codes and E8M0 scales transfer without requantization. For a compatible model whose quantized layers all meet this contract, `GPTQModel.export(..., format="mlx")` produces an export readable by stock `mlx_lm.load`. W4A4 or layers retaining transforms use the custom `MlxMACaQLinear` runtime for packed transfer. See the [source guide](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/docs/macaq.md#rotation-free-weight-only-mxfp4).
+On MLX, a transform-free **W4A16** layer becomes stock `mlx.nn.QuantizedLinear(mode="mxfp4", group_size=32, bits=4)`. Packed codes and E8M0 scales transfer without requantization. For a compatible model whose quantized layers all meet this contract, `GPTQModel.export(..., format="mlx")` produces an export readable by stock `mlx_lm.load`. W4A4 or layers retaining transforms use the custom `MlxMACaQLinear` runtime for packed transfer. See the [source guide](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/docs/macaq.md#rotation-free-weight-only-mxfp4).
 
 #### Backends and packed storage
 
@@ -179,7 +179,7 @@ Checkpoint buffers are `W_packed` (`uint8`, `[out_features, in_features / 2]`), 
 
 ### Scope and troubleshooting
 
-- A usable calibration Hessian is required for the calibrated solve. When the configured low-sample `fallback` threshold triggers, the port instead uses MXFP4 RTN with an identity metric, no D1 pre-scale, and no flips. Configured exponent screening remains active under that identity metric, choosing by plain squared error. Without a triggered fallback, an unusable Hessian raises. This recovery path does not make the normal workflow calibration-free; see the [fallback implementation](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/quantization/macaq.py#L734-L778).
+- A usable calibration Hessian is required for the calibrated solve. When the configured low-sample `fallback` threshold triggers, the port instead uses MXFP4 RTN with an identity metric, no D1 pre-scale, and no flips. Configured exponent screening remains active under that identity metric, choosing by plain squared error. Without a triggered fallback, an unusable Hessian raises. This recovery path does not make the normal workflow calibration-free; see the [fallback implementation](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/macaq.py#L734-L778).
 - W4A16 avoids the additional runtime activation-quantization error; it does not change the saved 4-bit weight grid.
 - This port does not include the upstream MoE-specific kernels, W4A8 FP8 lane, cuDNN/CUTLASS backend, Diffusers/TTS pipelines, GGUF writer, or vLLM plugin. Do not infer those integrations from the method name.
 - Report output quality separately from speed. Repository measurements are model/device/recipe-specific, not guaranteed performance or quality for another workload.
@@ -196,13 +196,15 @@ Checkpoint buffers are `W_packed` (`uint8`, `[out_features, in_features / 2]`), 
 
 **Next:** validate on held-out data with [Evaluation](Evaluation), then choose a matching [Inference Backend](Inference-Backends).
 
+Non-finite MXFP4 activation blocks are not converted into plausible finite codes: Torch packing and Triton activation quantization propagate NaN/Inf through the E8M0 NaN scale byte `0xFF`. Torch/Triton dequantization treats that byte as NaN, not `2**128`; the rotated activation path checks values after rotation too. Finite-block quantization and packed layout are unchanged. [Activation and decode source](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/utils/macaq_triton.py) · [Torch packing source](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/macaq.py).
+
 ## Source files
 
-- [Config and validation](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/quantization/config.py)
-- [Quantizer](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/quantization/macaq.py) and [processor](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/looper/macaq_processor.py)
-- [Torch/Triton modules](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/nn_modules/qlinear/macaq.py) and [Triton primitives](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/utils/macaq_triton.py)
-- [MLX runtime](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/nn_modules/qlinear/mlx_macaq.py)
-- [Port scope, measured validation, and upstream credits](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/docs/macaq.md)
+- [Config and validation](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/config.py)
+- [Quantizer](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/macaq.py) and [processor](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/looper/macaq_processor.py)
+- [Torch/Triton modules](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/macaq.py) and [Triton primitives](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/utils/macaq_triton.py)
+- [MLX runtime](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/mlx_macaq.py)
+- [Port scope, measured validation, and upstream credits](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/docs/macaq.md)
 
 ## See also
 

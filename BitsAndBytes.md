@@ -26,7 +26,7 @@ GPT-QModel supports BitsAndBytes weight-only checkpoints with four-bit **FP4** o
 
 This is a distinct quantization method, not a four-bit GPTQ packing variant. Its codebooks, block maxima, nested statistics, and state tensors must stay together. A nominal bit width alone does not identify a compatible checkpoint.
 
-This page describes [source revision 13ee428f2](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). GPT-QModel's `BitsAndBytesConfig` is its own configuration class; it is not `transformers.BitsAndBytesConfig` and does not accept an interchangeable set of constructor arguments.
+This page describes [source revision 13ee428f2](https://github.com/ModelCloud/GPTQModel/tree/9b11fb3b0cd2566847f0ab7cc535a2752ededb89). GPT-QModel's `BitsAndBytesConfig` is its own configuration class; it is not `transformers.BitsAndBytesConfig` and does not accept an interchangeable set of constructor arguments.
 
 ### 🧭 Choose and understand
 
@@ -225,7 +225,7 @@ $$
 
 The saved scale is $\widehat{a}_b$: with compressed statistics, the maxima themselves are quantized and reconstructed from nested state. Codebook, scale state, offset, and shape therefore belong to the weight representation. Changing the format string after saving cannot transform the codes.
 
-NF4's uneven levels are motivated by normally distributed weights; that motivation does not guarantee that NF4 beats FP4 for your model. FP4 uses a different floating-point-derived codebook. The [QLoRA paper](https://arxiv.org/abs/2305.14314) explains NormalFloat and double quantization; the [public Metal implementation](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/mlx_bitsandbytes.py) contains the actual codebooks and rounding rules used by that path.
+NF4's uneven levels are motivated by normally distributed weights; that motivation does not guarantee that NF4 beats FP4 for your model. FP4 uses a different floating-point-derived codebook. The [QLoRA paper](https://arxiv.org/abs/2305.14314) explains NormalFloat and double quantization; the [public Metal implementation](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/mlx_bitsandbytes.py) contains the actual codebooks and rounding rules used by that path.
 
 For rowwise INT8, each output row $i$ has maximum $a_i$, signed codes approximately $q_{ij}=\operatorname{round}(127w_{ij}/a_i)$, and reconstruction $\widehat{w}_{ij}=q_{ij}a_i/127$. Zero rows use the implementation's zero handling. This is a different scale granularity and representation from FP4/NF4. In the standard Torch INT8 forward, activations are quantized too; the weight-only lifecycle describes how the checkpoint is produced, not every runtime's arithmetic.
 
@@ -369,16 +369,16 @@ The fused Triton GEMM and its dequantizer use the **global flattened weight inde
 
 Both helpers normalize non-contiguous packed bytes, reconstructed scales, and codebooks before dense-offset decoding. GEMM also normalizes activation rows and bias, so transposes, padded-row slices, and other strided views are interpreted by logical tensor values rather than storage gaps. A required contiguous copy is temporary; the saved format and fused-route eligibility are unchanged.
 
-On NVIDIA Ada (RTX 4090 / SM 8.9), vendor CUDA kernels remain the default. `GPTQMODEL_BNB_TRITON=1` (default false) enables forced A/B use on a registered family, including Ada; it does **not** bypass the 16-row or compute-dtype gates. Setting this flag to `0` does not disable the ROCm default. This changes inference dispatch, not the saved format or quantization recipe. See the source-pinned [RDNA4 measurements](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/rocm-rdna4.md) for tested hardware/shapes rather than treating a reported speedup as universal.
+On NVIDIA Ada (RTX 4090 / SM 8.9), vendor CUDA kernels remain the default. `KernelConfig.bitsandbytes_triton=True` (default false) enables forced A/B use on a registered family, including Ada; it does **not** bypass the 16-row or compute-dtype gates. Setting this field to `False` does not disable the ROCm default. This changes inference dispatch, not the saved format or quantization recipe. See the source-pinned [RDNA4 measurements](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/docs/rocm-rdna4.md) for tested hardware/shapes rather than treating a reported speedup as universal.
 
 #### Optional CPU paths
 
 | Control | Default and effect |
 |---|---|
-| `GPTQMODEL_BITSANDBYTES_CPU_PACKED` | Default off; a truthy value enables CPU packed four-bit attempts |
-| `GPTQMODEL_BITSANDBYTES_CPU_INT8_DENSE` | Default on under conservative geometry/feature gates; a false value disables it, but enabling it does not bypass those gates |
+| `KernelConfig.bitsandbytes_cpu_packed` | Default off; `True` enables CPU packed four-bit attempts |
+| `KernelConfig.bitsandbytes_cpu_int8_dense` | Default on under conservative geometry/feature gates; a false value disables it, but enabling it does not bypass those gates |
 
-Both controls use `env_flag`: truthy values are `1`, `true`, `yes`, `on`, and `y`, ignoring case and surrounding whitespace. Other explicitly supplied values are false.
+These are boolean [KernelConfig fields](QuantizeConfig-Reference#kernel-policy), not environment variables. Pass actual `True`/`False` values through the quantization config or `GPTQModel.load(..., kernel=...)`; strings and integers are rejected.
 
 The four-bit optimization requires BF16 compute, CPU weights, compatible BitsAndBytes helpers, AVX512-BF16, output width divisible by 32, even input width divisible by the BNB block size, inference/no active input-or-bias gradient requirements, and row limits derived from matrix/thread geometry. Initial packed output is compared with canonical BNB output using relative L2 error `norm(packed - canonical) / norm(canonical)` at most `2e-3`; a zero reference norm requires exact equality, and nonfinite values fail. A packing/execution failure or accuracy failure restores canonical layout and disables that optimization for the module. This accuracy gate is not a global guarantee for every BNB computation or dtype.
 
@@ -466,21 +466,21 @@ Paths below are relative to the repository and link to the documented revision.
 
 | Source | Responsibility |
 |---|---|
-| [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/config.py) | Enums, format/block normalizers, config, aliases, dynamic rules |
-| [gptqmodel/utils/backend.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/backend.py) | Backend enum values |
-| [gptqmodel/nn_modules/qlinear/bitsandbytes.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/bitsandbytes.py) | Torch buffers, packing, state loading, CPU/CUDA/HIP inference |
-| [gptqmodel/nn_modules/qlinear/bitsandbytes_triton.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/bitsandbytes_triton.py) | Fused NF4/FP4 matmul, scale reconstruction, row/dtype/family gates |
-| [gptqmodel/nn_modules/qlinear/mlx_bitsandbytes.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/mlx_bitsandbytes.py) | Packed Metal inference and INT8 affine repacking |
-| [gptqmodel/quantization/mlx_bitsandbytes.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/mlx_bitsandbytes.py) | Metal NF4/FP4/INT8 quantizers and nested statistics |
-| [gptqmodel/nn_modules/qlinear/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/mlx.py) | MLX checkpoint holder and native payload extraction |
-| [gptqmodel/utils/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/mlx.py) | Model conversion/selection for MLX |
-| [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/auto.py) | Quantization metadata recognition and public dispatch |
-| [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/loader.py) | Checkpoint loading and allowed backends |
-| [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/base.py) | Quantization/save lifecycle entry points |
-| [gptqmodel/utils/model_dequant.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/model_dequant.py) | Packed-state detection and dense safetensors conversion |
-| [gptqmodel/utils/env.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/env.py) | Runtime flag parsing |
-| [gptqmodel/nn_modules/qlinear/torch.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/torch.py) | Generic HF export's TorchLinear-only dequantization restriction |
-| [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/pyproject.toml) | Dependency extras and version floors |
+| [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/config.py) | Enums, format/block normalizers, config, aliases, dynamic rules |
+| [gptqmodel/utils/backend.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/utils/backend.py) | Backend enum values |
+| [gptqmodel/nn_modules/qlinear/bitsandbytes.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/bitsandbytes.py) | Torch buffers, packing, state loading, CPU/CUDA/HIP inference |
+| [gptqmodel/nn_modules/qlinear/bitsandbytes_triton.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/bitsandbytes_triton.py) | Fused NF4/FP4 matmul, scale reconstruction, row/dtype/family gates |
+| [gptqmodel/nn_modules/qlinear/mlx_bitsandbytes.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/mlx_bitsandbytes.py) | Packed Metal inference and INT8 affine repacking |
+| [gptqmodel/quantization/mlx_bitsandbytes.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/mlx_bitsandbytes.py) | Metal NF4/FP4/INT8 quantizers and nested statistics |
+| [gptqmodel/nn_modules/qlinear/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/mlx.py) | MLX checkpoint holder and native payload extraction |
+| [gptqmodel/utils/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/utils/mlx.py) | Model conversion/selection for MLX |
+| [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/auto.py) | Quantization metadata recognition and public dispatch |
+| [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/loader.py) | Checkpoint loading and allowed backends |
+| [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/base.py) | Quantization/save lifecycle entry points |
+| [gptqmodel/utils/model_dequant.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/utils/model_dequant.py) | Packed-state detection and dense safetensors conversion |
+| [gptqmodel/utils/env.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/utils/env.py) | Runtime flag parsing |
+| [gptqmodel/nn_modules/qlinear/torch.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/torch.py) | Generic HF export's TorchLinear-only dequantization restriction |
+| [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/pyproject.toml) | Dependency extras and version floors |
 
 ## See also
 

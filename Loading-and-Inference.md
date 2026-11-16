@@ -39,7 +39,7 @@ Load the checkpoint you actually have, pick a compatible runtime, and generate t
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`842d666db`](https://github.com/ModelCloud/GPTQModel/tree/842d666db10bfb1fd0b08f62800f1d03a103e22d). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`9b11fb3b0`](https://github.com/ModelCloud/GPTQModel/tree/9b11fb3b0cd2566847f0ab7cc535a2752ededb89). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 ## 🧭 Choose the right loading intent
 
@@ -113,7 +113,7 @@ Use `device_map` to control this HF dense-loading branch: its HF call does not t
 Next: [evaluate quality](Evaluation), [serve an API](Serving), or [plan memory and devices](Memory-Offload-and-Multi-GPU).
 
 
-Public source for this guide: [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/gptqmodel/models/auto.py) · [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/gptqmodel/models/loader.py) · [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/gptqmodel/models/base.py). Examples and declarations target [revision `842d666db`](https://github.com/ModelCloud/GPTQModel/tree/842d666db10bfb1fd0b08f62800f1d03a103e22d); source citations below use the same implementation revision.
+Public source for this guide: [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/auto.py) · [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/loader.py) · [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/base.py). Examples and declarations target [revision `9b11fb3b0`](https://github.com/ModelCloud/GPTQModel/tree/9b11fb3b0cd2566847f0ab7cc535a2752ededb89); source citations below use the same implementation revision.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -321,7 +321,7 @@ The native quantized loader rejects unsafe PyTorch `.bin` checkpoint loading. Us
 
 Explicit native backends are checked against the requested device set. A kernel supporting one GPU architecture may not support another GPU in a heterogeneous map. Consult [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU), [Inference Backends](Inference-Backends), and [Kernel Backends Reference](Kernel-Backends-Reference).
 
-For quantized loading, explicit `device` and `device_map` must select the same device family; a conflict raises rather than silently replacing `device`. CPU-offloaded maps also require a kernel whose initialization can run with CPU-resident weights. AUTO skips incompatible CUDA-only initialization; explicit incompatible Marlin/ExLlamaV2 selections raise. GPTQ Triton and AWQ GEMM Triton declare this offload capability, distinct from executing the kernel on CPU. See [CPU/offload dispatch](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/docs/kernel-dispatch-cpu.md).
+For quantized loading, explicit `device` and `device_map` must select the same device family; a conflict raises rather than silently replacing `device`. CPU-offloaded maps also require a kernel whose initialization can run with CPU-resident weights. AUTO skips incompatible CUDA-only initialization; explicit incompatible Marlin/ExLlamaV2 selections raise. GPTQ Triton and AWQ GEMM Triton declare this offload capability, distinct from executing the kernel on CPU. See [CPU/offload dispatch](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/docs/kernel-dispatch-cpu.md).
 
 **Asymmetric ROCm P2P:** successful multi-GPU quantization does not guarantee safe sharded inference. GPT-QModel's direction-aware quantization transfers do not replace Accelerate's `AlignDevicesHook` activation moves; those can still segfault inside `hipMemcpyPeerAsync` on an unsupported direction. Use single-device inference placement on affected topologies. See [P2P routing and limitations](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p).
 
@@ -498,9 +498,9 @@ See [EoRA](EoRA) for generating quantization-error recovery adapters and [Infere
 
 `GPTQModel.load()` construction through the model-definition `from_pretrained()` and `from_quantized()` entry points is serialized by a process-wide reentrant lock. Save-side quantized-shell reconstruction, model dequantization, and Tenstorrent block-float `from_config` construction use the same lock. This protects Transformers' global default-dtype, meta-device, and no-init contexts; concurrent construction calls queue rather than returning mixed-dtype or partially initialized models. It does not serialize subsequent `quantize()` calls on already-loaded models or arbitrary third-party Transformers loads.
 
-Load-time checks raise `RuntimeError` when the process default dtype changes, or a checked materialized model retains meta floating parameters or violates its requested/uniform dtype. Intentional disk-offloaded LazyTurtle shells skip materialization/dtype checks; MLX objects without Torch parameters only receive the default-dtype check. Native source loading also runs the model definition's pre-load hook before construction. See the [concurrent loading contract](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/docs/concurrency.md) and [loader](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/gptqmodel/models/loader.py).
+Load-time checks raise `RuntimeError` when the process default dtype changes, or a checked materialized model retains meta floating parameters or violates its requested/uniform dtype. Intentional disk-offloaded LazyTurtle shells skip materialization/dtype checks; MLX objects without Torch parameters only receive the default-dtype check. Native source loading also runs the model definition's pre-load hook before construction. See the [concurrent loading contract](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/docs/concurrency.md) and [loader](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/loader.py).
 
-**Declared FP32 parameters are intentional, not dtype corruption.** `assert_loaded_model_state()` collects `_keep_in_fp32_modules` and `_keep_in_fp32_modules_strict` declarations from the model and its submodules. A parameter matching a declaration is excluded from the requested/uniform-dtype checks only while it is actually `torch.float32`. Matching follows Transformers 5.22: expand `*` to `.*`, compile as a regex, and search the full parameter name. This permits legitimate half-precision loads with FP32-pinned modules, such as Ernie4.5-MoE gates and GPT-OSS norms. Undeclared FP32 leakage still fails, declared parameters in another dtype receive the normal dtype checks, and declared parameters left on `meta` still fail materialization checks. See the [state validator](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/gptqmodel/utils/hf.py) and [load-state regression coverage](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/tests/test_load_state_assertions.py).
+**Declared FP32 parameters are intentional, not dtype corruption.** `assert_loaded_model_state()` collects `_keep_in_fp32_modules` and `_keep_in_fp32_modules_strict` declarations from the model and its submodules. A parameter matching a declaration is excluded from the requested/uniform-dtype checks only while it is actually `torch.float32`. Matching follows Transformers 5.22: expand `*` to `.*`, compile as a regex, and search the full parameter name. This permits legitimate half-precision loads with FP32-pinned modules, such as Ernie4.5-MoE gates and GPT-OSS norms. Undeclared FP32 leakage still fails, declared parameters in another dtype receive the normal dtype checks, and declared parameters left on `meta` still fail materialization checks. See the [state validator](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/utils/hf.py) and [load-state regression coverage](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/tests/test_load_state_assertions.py).
 
 ## Requirements and compatibility boundaries
 
@@ -521,6 +521,8 @@ For MLX, `generate()` now accepts `prompt`/`prompts`/`input_ids`, `max_new_token
 
 ## Environment variables and inference controls
 
+Runtime kernel, numerical-path and worker-count controls use [KernelConfig](QuantizeConfig-Reference#kernel-policy), supplied with `GPTQModel.load(..., kernel=KernelConfig(...))` or an equivalent dictionary. The old runtime environment switches are no longer read. `None` installs defaults; this policy is process-wide and is not stored in the checkpoint.
+
 `utils/env.py` contains the shared boolean parser, not a registry of all settings:
 
 ```python
@@ -530,7 +532,7 @@ def env_flag(name: str, default: str | bool | None = "0") -> bool:
     ...
 ```
 
-Values are stripped and lowercased; an unset variable uses the supplied default (`None` means false). A variable present with an empty or unrecognized value is false. Not every module uses this parser: numeric Torch-kernel switches below use `int(...)`, so use `0`/`1` rather than `yes`/`no` there.
+Values are stripped and lowercased; an unset variable uses the supplied default (`None` means false). A variable present with an empty or unrecognized value is false. These remaining environment readers are separate from typed kernel policy.
 
 | Variable | Default/interpretation | Scope |
 |---|---|---|
@@ -539,19 +541,10 @@ Values are stripped and lowercased; an unset variable uses the supplied default 
 | `GPTQMODEL_POOL_PREWARM` | True via `env_flag` | Controls the best-effort device thread-pool prewarm initiated for source quantization loading. |
 | `GPTQMODEL_LINEAR_PREWARM` | True via `env_flag` | Best-effort one-time background accelerator linear-library initialization. |
 | `GPTQMODEL_QUANTIZE_PREWARM` | True via `env_flag` | Best-effort one-time quantization-payload prewarm. |
-| `GPTQMODEL_CPU_WORKERS` | Explicit integer is clamped to at least 1; invalid value falls back | Device-thread-pool CPU workers. Default is capped at 12 for GIL builds, 8 for free-threading, with CPU-count-dependent sizing. |
 | `DEBUG` | False via `env_flag` | Package/importer debugging. |
 | `GPTQMODEL_LOG_TIMES` | False via `env_flag` | Logger timing display. |
-| `GPTQMODEL_DISABLE_BITBLAS` | False via `env_flag` | Disables BitBLAS availability in its backend module. |
-| `GPTQMODEL_MARLIN_USE_FP32` | True via `env_flag` | Marlin implementation's FP32 accumulation flag. |
-| `GPTQMODEL_FP32_ACCUM` | True via `env_flag` | AWQ/related GEMM accumulation paths that import this flag. |
-| `GPTQ_TORCH_STREAMING` | `0`, parsed as integer | Torch GPTQ bounded streaming dequantization path when its device/layout conditions allow it. |
-| `GPTQ_TORCH_STREAM_TILE` | `512`, parsed as integer | Column tile size for that streaming path. |
-| `GPTQ_TORCH_TRITON_DEQUANT` | Auto based on Triton dequantizer availability | Explicit `0`, `false`, or `False` disables it; other values still require an available implementation. |
-| `GPTQ_TORCH_ROCM_GEMV` / `GPTQ_TORCH_ROCM_GEMM` | `1`, parsed as integers | Enables the corresponding ROCm-specialized Torch GPTQ paths when supported. |
-| `GPTQ_TORCH_CACHE_WEIGHTS` / `GPTQ_TORCH_LOOKAHEAD` | `0`, parsed as integers | Legacy compatibility switches only: enabling them warns; dense weight caching/lookahead remains disabled. |
 
-Quantized inference weights must remain quantized between uses. A legacy cache switch does not authorize retaining dense or INT4-to-INT8 expanded weights; dequantization temporaries are local to the current operation. Kernel-specific environment controls are documented in [Kernel Backends Reference](Kernel-Backends-Reference).
+Quantized inference weights must remain quantized between uses. `KernelConfig.torch_cache_weights` and `torch_lookahead` are retired compatibility options: requesting them warns and leaves expanded-weight caching disabled. Dequantization temporaries are local to the current operation. Kernel-specific controls are documented in [Kernel Backends Reference](Kernel-Backends-Reference).
 
 ## Pitfalls and troubleshooting
 

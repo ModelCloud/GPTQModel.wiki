@@ -36,7 +36,7 @@ Find out whether a smaller checkpoint is good enough for your task—not just wh
 
 Quantization quality needs more than a successful load or plausible generated sentence. GPT-QModel's current model-test evaluation delegates benchmark execution to [Evalution](https://github.com/ModelCloud/Evalution), while repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
 
-This page documents source revision [`842d666db`](https://github.com/ModelCloud/GPTQModel/tree/842d666db10bfb1fd0b08f62800f1d03a103e22d). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
+This page documents source revision [`9b11fb3b0`](https://github.com/ModelCloud/GPTQModel/tree/9b11fb3b0cd2566847f0ab7cc535a2752ededb89). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
 
 ## 🧭 Pick a question, then a measurement
 
@@ -67,7 +67,7 @@ This page documents source revision [`842d666db`](https://github.com/ModelCloud/
 If dense and quantized both fail similarly, investigate tokenization/template or evaluator configuration first. Reusable tokenizer normalization belongs in [Tokenicer](https://github.com/ModelCloud/Tokenicer), not an ad hoc model-loader patch.
 
 
-Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/842d666db10bfb1fd0b08f62800f1d03a103e22d/gptqmodel/utils/calibration.py). Examples and declarations target [revision `842d666db`](https://github.com/ModelCloud/GPTQModel/tree/842d666db10bfb1fd0b08f62800f1d03a103e22d); older pinned citations below retain their original evidence scope.
+Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/utils/calibration.py). Examples and declarations target [revision `9b11fb3b0`](https://github.com/ModelCloud/GPTQModel/tree/9b11fb3b0cd2566847f0ab7cc535a2752ededb89); older pinned citations below retain their original evidence scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -448,7 +448,7 @@ The optional concatenation loop consumes **every row** of each normalized exampl
 
 Calibration and evaluation must remain separate. Changing concatenation, separators, truncation, tokenizer/template, or ordering changes the quantization input distribution. A dataset described as streaming can still be materialized by this helper, so bound the iterable and memory budget before calling it.
 
-`GPTQMODEL_RESUME=1` is retired and raises during quantization; checkpoint resumption now uses explicit `CheckpointConfig`. `AWQ_BATCH_SIZE` is set from quantization batch size by the AWQ/ParoQuant processor setup; it is not the benchmark evaluation batch-size control. See [Quantization Lifecycle](Quantization-Lifecycle).
+`GPTQMODEL_RESUME=1` is retired and no longer read; checkpoint resumption uses explicit `CheckpointConfig`. `AWQ_BATCH_SIZE` is set from quantization batch size by the AWQ/ParoQuant processor setup; it is not the benchmark evaluation batch-size control. See [Quantization Lifecycle](Quantization-Lifecycle).
 
 ## Standalone MMLU-Pro utility
 
