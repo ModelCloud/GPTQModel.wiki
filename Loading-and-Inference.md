@@ -39,7 +39,7 @@ Load the checkpoint you actually have, pick a compatible runtime, and generate t
 
 `GPTQModel.load()` is the public entry point for saved quantized checkpoints, dense inference/evaluation, and source models prepared for quantization. It inspects the checkpoint and dispatches to `from_quantized()` or `from_pretrained()`; these two paths have different device, tokenizer, adapter, and backend behavior. Supplying a `QuantizeConfig` does not itself quantize weights: quantization is a separate `model.quantize(...)` operation.
 
-This reference describes source revision [`9b11fb3b0`](https://github.com/ModelCloud/GPTQModel/tree/9b11fb3b0cd2566847f0ab7cc535a2752ededb89). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
+This reference describes source revision [`beb6db85e`](https://github.com/ModelCloud/GPTQModel/tree/beb6db85ea8507ca4a07588eb5983dedaa56d196). See [Installation and Quickstart](Installation-and-Quickstart) for installation and [Quantization Lifecycle](Quantization-Lifecycle) for source-model preparation and quantization.
 
 ## 🧭 Choose the right loading intent
 
@@ -113,7 +113,7 @@ Use `device_map` to control this HF dense-loading branch: its HF call does not t
 Next: [evaluate quality](Evaluation), [serve an API](Serving), or [plan memory and devices](Memory-Offload-and-Multi-GPU).
 
 
-Public source for this guide: [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/auto.py) · [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/loader.py) · [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/base.py). Examples and declarations target [revision `9b11fb3b0`](https://github.com/ModelCloud/GPTQModel/tree/9b11fb3b0cd2566847f0ab7cc535a2752ededb89); source citations below use the same implementation revision.
+Public source for this guide: [gptqmodel/models/auto.py](https://github.com/ModelCloud/GPTQModel/blob/beb6db85ea8507ca4a07588eb5983dedaa56d196/gptqmodel/models/auto.py) · [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/beb6db85ea8507ca4a07588eb5983dedaa56d196/gptqmodel/models/loader.py) · [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/beb6db85ea8507ca4a07588eb5983dedaa56d196/gptqmodel/models/base.py). Examples and declarations target [revision `beb6db85e`](https://github.com/ModelCloud/GPTQModel/tree/beb6db85ea8507ca4a07588eb5983dedaa56d196); source citations below use the same implementation revision.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -216,7 +216,7 @@ def load(
         quantize_config: Optional[QuantizeConfig | Dict] = None,
         device_map: Optional[Union[str, Dict[str, Union[str, int]]]] = None,
         device: Optional[Union[str, torch.device]] = None,
-        backend: Union[str, BACKEND] = BACKEND.AUTO,
+        backend: Backend = BACKEND.AUTO,
         profile: Union[str, int, PROFILE] = PROFILE.AUTO,
         trust_remote_code: bool = False,
         allow_remote_adapter: bool = False,
@@ -224,6 +224,9 @@ def load(
         adapter_sha256: Optional[str] = None,
         fuse: bool = False,
         p2p: Optional[Union[P2PConfig, Dict]] = None,
+        kernel: Optional[Union[KernelConfig, Dict]] = None,
+        module_tree: Optional[Union[str, List[Any], tuple]] = None,
+        runtime: Optional[RuntimeConfig] = None,
         **kwargs,
 ):
     ...
@@ -237,7 +240,7 @@ def load(
 | `quantize_config` | `None` | `QuantizeConfig` or a dictionary converted with `QuantizeConfig(**quantize_config)`. Used for source-model loading/re-quantization, not as an override for the saved quantization configuration on the normal quantized path. |
 | `device_map` | `None` | Forwarded to the selected loading path. A dictionary provides module-to-device placements; string policies enter device normalization/automatic placement logic. Source-model and quantized loading implement different placement policies. |
 | `device` | `None` | Requested device, forwarded to either loading path. Lists/tuples of one or more concrete accelerator ordinals constrain source quantization and default quantized layer-wise placement; singleton/duplicate sequences stay constrained, and integer ordinals use the active accelerator namespace. Concrete/abstract mixed sequences raise `ValueError`. Automatic quantization compute filtering requires `quantize_config.device` and `compute_device_filter` to be unset. See [specific GPU selection](Memory-Offload-and-Multi-GPU#selecting-specific-gpus-at-load-time). |
-| `backend` | `BACKEND.AUTO` | Normalized through `normalize_backend()`, then passed to the selected path. Explicit incompatible kernels/formats fail validation; selecting an engine does not convert a checkpoint into an arbitrary supported format. |
+| `backend` | `BACKEND.AUTO` | String, `BACKEND` member, or concrete `BackendConfig` such as `MarlinConfig(fp32=False)`. Typed configurations select and tune a fixed backend. Explicit incompatible kernels/formats still fail validation. See [typed backend configurations](Inference-Backends#typed-backend-configurations). |
 | `profile` | `PROFILE.AUTO` | Normalized through `normalize_profile()`, passed to source loading. It is not passed to the normal `from_quantized()` dispatch. |
 | `trust_remote_code` | `False` | Model custom-code permission, resolved through `resolve_trust_remote_code()`. Native Transformers support can cause a caller's `True` to be safely reduced to `False`. This is separate from remote adapter download permission. |
 | `allow_remote_adapter` | `False` | Explicit opt-in for a caller-selected remote adapter on a quantized model. Requires an adapter path, pinned commit, and weights digest; it is not a global permission for checkpoint metadata to fetch adapters. |
@@ -245,6 +248,9 @@ def load(
 | `adapter_sha256` | `None` | 64-hex-character SHA-256 digest of the remote `adapter_model.safetensors`. |
 | `fuse` | `False` | Explicit boolean opt-in for post-quantization projection fusion. A quantized wrapper applies it during initialization; a source wrapper records it for quantization finalization. Requires a qualified model definition; does not change backend selection. See [Projection Fusion](Projection-Fusion). |
 | `p2p` | `None` | `P2PConfig` or equivalent dictionary for multi-GPU peer-copy policy. With a target config it overrides `quantize_config.p2p`; otherwise that field supplies the policy. Quantized loads install the policy before peer setup. Also accepted by `from_pretrained()` and `from_quantized()`. See [P2P configuration](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p). |
+| `kernel` | `None` | Legacy `KernelConfig` or dictionary; accepted with enum/string selectors. Cannot combine with typed `backend=` or `runtime=`. Runtime-only. |
+| `runtime` | `None` | `RuntimeConfig` instance for shared quantizer, worker and host controls; overrides the quantization config's runtime when resolving without a legacy policy. Not a dictionary and not checkpoint metadata. |
+| `module_tree` | `None` | Explicit module-tree override; see [Module plans](Module-Plan-Guide). |
 | `**kwargs` | Empty | Passed to the selected loader after the public dispatcher's normalization. Examples include `dtype`, `adapter` on the quantized path, or engine initialization kwargs for an external backend. Not every kwarg is valid for every path. Use the explicit loader methods for a separate `tokenizer_trust_remote_code` override; `load()` already supplies that keyword internally. |
 
 The initial `AutoConfig` probe is not a generic passthrough of all `**kwargs`: it receives the model identifier, resolved model trust, and internal GGUF load kwargs. Do not assume that a loader kwarg such as `revision` changes every earlier probing step.
@@ -259,9 +265,13 @@ def from_pretrained(
         cls,
         model_id_or_path: str,
         quantize_config: QuantizeConfig,
-        backend: Union[str, BACKEND] = BACKEND.AUTO,
+        backend: Backend = BACKEND.AUTO,
         profile: Union[str, int, PROFILE] = PROFILE.AUTO,
         trust_remote_code: bool = False,
+        p2p: Optional[Union[P2PConfig, Dict]] = None,
+        kernel: Optional[Union[KernelConfig, Dict]] = None,
+        module_tree: Optional[Union[str, List[Any], tuple]] = None,
+        runtime: Optional[RuntimeConfig] = None,
         **model_init_kwargs,
 ) -> BaseQModel:
     ...
@@ -282,12 +292,16 @@ def from_quantized(
         model_id_or_path: Optional[str],
         device_map: Optional[Union[str, Dict[str, Union[str, int]]]] = None,
         device: Optional[Union[str, int]] = None,
-        backend: Union[str, BACKEND] = BACKEND.AUTO,
+        backend: Backend = BACKEND.AUTO,
         adapter: Optional[Adapter | Dict] = None,
         trust_remote_code: bool = False,
         allow_remote_adapter: bool = False,
         adapter_revision: Optional[str] = None,
         adapter_sha256: Optional[str] = None,
+        p2p: Optional[Union[P2PConfig, Dict]] = None,
+        kernel: Optional[Union[KernelConfig, Dict]] = None,
+        module_tree: Optional[Union[str, List[Any], tuple]] = None,
+        runtime: Optional[RuntimeConfig] = None,
         **kwargs,
 ) -> BaseQModel:
     ...
@@ -321,7 +335,7 @@ The native quantized loader rejects unsafe PyTorch `.bin` checkpoint loading. Us
 
 Explicit native backends are checked against the requested device set. A kernel supporting one GPU architecture may not support another GPU in a heterogeneous map. Consult [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU), [Inference Backends](Inference-Backends), and [Kernel Backends Reference](Kernel-Backends-Reference).
 
-For quantized loading, explicit `device` and `device_map` must select the same device family; a conflict raises rather than silently replacing `device`. CPU-offloaded maps also require a kernel whose initialization can run with CPU-resident weights. AUTO skips incompatible CUDA-only initialization; explicit incompatible Marlin/ExLlamaV2 selections raise. GPTQ Triton and AWQ GEMM Triton declare this offload capability, distinct from executing the kernel on CPU. See [CPU/offload dispatch](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/docs/kernel-dispatch-cpu.md).
+For quantized loading, explicit `device` and `device_map` must select the same device family; a conflict raises rather than silently replacing `device`. CPU-offloaded maps also require a kernel whose initialization can run with CPU-resident weights. AUTO skips incompatible CUDA-only initialization; explicit incompatible Marlin/ExLlamaV2 selections raise. GPTQ Triton and AWQ GEMM Triton declare this offload capability, distinct from executing the kernel on CPU. See [CPU/offload dispatch](https://github.com/ModelCloud/GPTQModel/blob/beb6db85ea8507ca4a07588eb5983dedaa56d196/docs/kernel-dispatch-cpu.md).
 
 **Asymmetric ROCm P2P:** successful multi-GPU quantization does not guarantee safe sharded inference. GPT-QModel's direction-aware quantization transfers do not replace Accelerate's `AlignDevicesHook` activation moves; those can still segfault inside `hipMemcpyPeerAsync` on an unsupported direction. Use single-device inference placement on affected topologies. See [P2P routing and limitations](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p).
 
@@ -498,9 +512,9 @@ See [EoRA](EoRA) for generating quantization-error recovery adapters and [Infere
 
 `GPTQModel.load()` construction through the model-definition `from_pretrained()` and `from_quantized()` entry points is serialized by a process-wide reentrant lock. Save-side quantized-shell reconstruction, model dequantization, and Tenstorrent block-float `from_config` construction use the same lock. This protects Transformers' global default-dtype, meta-device, and no-init contexts; concurrent construction calls queue rather than returning mixed-dtype or partially initialized models. It does not serialize subsequent `quantize()` calls on already-loaded models or arbitrary third-party Transformers loads.
 
-Load-time checks raise `RuntimeError` when the process default dtype changes, or a checked materialized model retains meta floating parameters or violates its requested/uniform dtype. Intentional disk-offloaded LazyTurtle shells skip materialization/dtype checks; MLX objects without Torch parameters only receive the default-dtype check. Native source loading also runs the model definition's pre-load hook before construction. See the [concurrent loading contract](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/docs/concurrency.md) and [loader](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/loader.py).
+Load-time checks raise `RuntimeError` when the process default dtype changes, or a checked materialized model retains meta floating parameters or violates its requested/uniform dtype. Intentional disk-offloaded LazyTurtle shells skip materialization/dtype checks; MLX objects without Torch parameters only receive the default-dtype check. Native source loading also runs the model definition's pre-load hook before construction. See the [concurrent loading contract](https://github.com/ModelCloud/GPTQModel/blob/beb6db85ea8507ca4a07588eb5983dedaa56d196/docs/concurrency.md) and [loader](https://github.com/ModelCloud/GPTQModel/blob/beb6db85ea8507ca4a07588eb5983dedaa56d196/gptqmodel/models/loader.py).
 
-**Declared FP32 parameters are intentional, not dtype corruption.** `assert_loaded_model_state()` collects `_keep_in_fp32_modules` and `_keep_in_fp32_modules_strict` declarations from the model and its submodules. A parameter matching a declaration is excluded from the requested/uniform-dtype checks only while it is actually `torch.float32`. Matching follows Transformers 5.22: expand `*` to `.*`, compile as a regex, and search the full parameter name. This permits legitimate half-precision loads with FP32-pinned modules, such as Ernie4.5-MoE gates and GPT-OSS norms. Undeclared FP32 leakage still fails, declared parameters in another dtype receive the normal dtype checks, and declared parameters left on `meta` still fail materialization checks. See the [state validator](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/utils/hf.py) and [load-state regression coverage](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/tests/test_load_state_assertions.py).
+**Declared FP32 parameters are intentional, not dtype corruption.** `assert_loaded_model_state()` collects `_keep_in_fp32_modules` and `_keep_in_fp32_modules_strict` declarations from the model and its submodules. A parameter matching a declaration is excluded from the requested/uniform-dtype checks only while it is actually `torch.float32`. Matching follows Transformers 5.22: expand `*` to `.*`, compile as a regex, and search the full parameter name. This permits legitimate half-precision loads with FP32-pinned modules, such as Ernie4.5-MoE gates and GPT-OSS norms. Undeclared FP32 leakage still fails, declared parameters in another dtype receive the normal dtype checks, and declared parameters left on `meta` still fail materialization checks. See the [state validator](https://github.com/ModelCloud/GPTQModel/blob/beb6db85ea8507ca4a07588eb5983dedaa56d196/gptqmodel/utils/hf.py) and [load-state regression coverage](https://github.com/ModelCloud/GPTQModel/blob/beb6db85ea8507ca4a07588eb5983dedaa56d196/tests/test_load_state_assertions.py).
 
 ## Requirements and compatibility boundaries
 
@@ -521,7 +535,9 @@ For MLX, `generate()` now accepts `prompt`/`prompts`/`input_ids`, `max_new_token
 
 ## Environment variables and inference controls
 
-Runtime kernel, numerical-path and worker-count controls use [KernelConfig](QuantizeConfig-Reference#kernel-policy), supplied with `GPTQModel.load(..., kernel=KernelConfig(...))` or an equivalent dictionary. The old runtime environment switches are no longer read. `None` installs defaults; this policy is process-wide and is not stored in the checkpoint.
+Select and tune an execution backend with `GPTQModel.load(..., backend=MarlinConfig(fp32=False))`, and supply shared controls with `runtime=RuntimeConfig(max_packers=2)`. Import these classes from `gptqmodel.backend` or `gptqmodel`. All three public loaders accept both controls. A typed selection retained while loading a source model is reused by `model.quantize()` with its default AUTO argument; an explicit backend at quantization time can replace it.
+
+Legacy `kernel=KernelConfig(...)` or a dictionary remains supported with enum/string selectors. Combining legacy `kernel=` with typed `backend=` or `runtime=` raises `ValueError`. Quantized linears snapshot their own policy, so later loads do not retune existing modules; shared quantizer/host utilities still use a process fallback. Unset run policies reset to defaults. These settings are not checkpoint metadata, and the retired runtime environment switches are no longer read. See [typed configurations](Inference-Backends#typed-backend-configurations) and [policy lifetime](QuantizeConfig-Reference#kernel-policy).
 
 `utils/env.py` contains the shared boolean parser, not a registry of all settings:
 
