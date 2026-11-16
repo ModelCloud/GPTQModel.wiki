@@ -39,13 +39,13 @@ A Hugging Face repository is a distribution location; it does not tell you which
 
 For a standalone `.gguf` file, follow [GGUF artifact discovery](#gguf-artifacts-hosted-on-the-hub). GGUF encompasses multiple tensor qtypes; a file extension is not a dtype or a promise of Transformers compatibility.
 
-Guide source: [hf.py](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/utils/hf.py), [hf_load.py](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/utils/hf_load.py), [auto.py](https://github.com/ModelCloud/GPTQModel/blob/47a0bc569efd55f9165787338a902c2194ec0efb/gptqmodel/models/auto.py).
+Guide source: [hf.py](https://github.com/ModelCloud/GPTQModel/blob/ae89c3dc1578381425cf6ac8b2a1722329c2374e/gptqmodel/utils/hf.py), [hf_load.py](https://github.com/ModelCloud/GPTQModel/blob/ae89c3dc1578381425cf6ac8b2a1722329c2374e/gptqmodel/utils/hf_load.py), [auto.py](https://github.com/ModelCloud/GPTQModel/blob/ae89c3dc1578381425cf6ac8b2a1722329c2374e/gptqmodel/models/auto.py).
 
 ### Overview
 
 GPT-QModel integrates with the Hugging Face ecosystem at several distinct levels: model/configuration/tokenizer loading, Transformers and Optimum quantized-layer selection and packing, checkpoint serialization, PEFT adapter interoperability, and local replacements for optional Hub kernels. These layers should not be confused: a checkpoint being hosted on the Hub does not imply that every Transformers backend can execute its packing format.
 
-This page describes [source revision 47a0bc569](https://github.com/ModelCloud/GPTQModel/tree/47a0bc569efd55f9165787338a902c2194ec0efb), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
+This page describes [source revision ae89c3dc1](https://github.com/ModelCloud/GPTQModel/tree/ae89c3dc1578381425cf6ac8b2a1722329c2374e), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
 
 ```bash
 pip install 'gptqmodel[hf]' peft
@@ -427,6 +427,8 @@ These are implementation compatibility shims, not new public configuration knobs
 | Hymba init | Avoids a hard-coded CUDA device during remote RoPE construction under meta initialization. |
 | Phi-4 multimodal | Handles specific scalar/positional-buffer meta-init cases, infers missing language/vision/speech input mode, supplies an inner generation-input hook for PEFT, and narrows AutoAWQ availability checks to `awq.modules.linear`. |
 | Deci | Bridges mismatched remote config/model classes during AutoModel registration. |
+
+For Transformers 5.22, `Cache.get_max_length(layer_idx=0)` is restored whenever that legacy method is missing, even when the cache-level `get_max_cache_shape` was also removed. It queries the selected layer's `get_max_length()` first, then its `get_max_cache_shape()`, and falls back to cache-level `get_max_cache_shape(layer_idx)` only when available. Missing queries, out-of-range layers, and negative/unbounded limits return `None`. This supports legacy remote decoders without assuming an obsolete cache-level API or recursing through older compatibility aliases. See the [cache compatibility flow](https://github.com/ModelCloud/GPTQModel/blob/ae89c3dc1578381425cf6ac8b2a1722329c2374e/docs/transformers-5-compat.md#j7-legacy-cache-length-shim-follows-the-layer-api-transformers-522).
 
 `normalize_hf_config_compat` always normalizes RoPE. Remote-code shims and legacy config aliases are used when remote code is trusted or a causal-LM remote `auto_map` exists. `prepare_remote_code_compat(config)` invokes that normalization with remote-code compatibility enabled. `prepare_remote_model_init_compat` pre-imports and patches the actual remote class before construction.
 
