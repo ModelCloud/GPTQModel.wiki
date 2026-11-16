@@ -56,7 +56,7 @@ The name **GPTAQ** needs particular care:
 - `FORMAT.GPTQ_V2`, whose string value is `"gptq_v2"`, is a **checkpoint zero-point convention**. It is not a switch for the GPTAQ algorithm.
 - There is **no `v2` field** in the current `GPTQConfig`. Do not copy `v2=True` from a different API or an older example into a current configuration.
 
-This page describes public source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). The method-specific configuration API, protocol compiler, and W4A policies below should be read in that source context. See [Installation and Quickstart](Installation-and-Quickstart) for installation and [QuantizeConfig Reference](QuantizeConfig-Reference) for the complete shared configuration surface.
+This page describes public source revision [`a91d129ba`](https://github.com/ModelCloud/GPTQModel/tree/a91d129baa30c40e202c755573182769ec242a4b). The method-specific configuration API, protocol compiler, and W4A policies below should be read in that source context. See [Installation and Quickstart](Installation-and-Quickstart) for installation and [QuantizeConfig Reference](QuantizeConfig-Reference) for the complete shared configuration surface.
 
 ## Usage
 
@@ -66,7 +66,7 @@ Install a matching GPT-QModel environment and choose an accessible [supported mo
 
 Plan space for source weights, the dense input-width-squared Hessian and factorization workspace, and (for GPTAQ) native-reference state. Offload and Hessian chunking help particular allocations; they do not cap total memory. Check [NVIDIA CUDA and AMD ROCm backend contracts](Kernel-Backends-Reference) separately; an available Triton installation is not a hardware-support matrix.
 
-The examples use exported config classes from [`gptqmodel.quantization`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/__init__.py). Start with a compatible saved layout, then select an inference backend; neither `gptq_v2` nor a backend name chooses GPTAQ for you.
+The examples use exported config classes from [`gptqmodel.quantization`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/__init__.py). Start with a compatible saved layout, then select an inference backend; neither `gptq_v2` nor a backend name chooses GPTAQ for you.
 
 
 ### Quantize a model with GPTQ
@@ -545,7 +545,7 @@ Materialization is cumulative: adding batches after a previous materialization r
 
 The processor's forward hook is responsible for supplying usable inputs. Masked inputs preserve per-sample boundaries where required, and embeddings have their own handling rather than being treated as ordinary Linear input activations.
 
-For GPTAQ and FOEM with native activation comparison (`alpha > 0`), capture splits `[B, S, H]` and its keep mask into one native entry per kept sample, matching each later `add_batch` call. All-masked samples are skipped on both sides. Calibration `batch_size > 1` no longer consumes one whole-batch entry as if it belonged to the first sample. See [native calibration batch split](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/native-calibration-batch-split.md).
+For GPTAQ and FOEM with native activation comparison (`alpha > 0`), capture splits `[B, S, H]` and its keep mask into one native entry per kept sample, matching each later `add_batch` call. All-masked samples are skipped on both sides. Calibration `batch_size > 1` no longer consumes one whole-batch entry as if it belonged to the first sample. See [native calibration batch split](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/native-calibration-batch-split.md).
 
 ### 2. Finalization, dead columns, and ordering
 
@@ -595,7 +595,7 @@ q = torch.clamp(torch.round(x / scale) + zero, 0, maxq)
 x_hat = scale * (q - zero)
 ```
 
-`find_params()` includes zero in the observed range, adjusts ranges for `sym=True`, uses midpoint zeros for symmetric affine quantization, and rounds `-xmin / scale` for asymmetric quantization. All-zero ranges receive finite sentinel ranges. `_replace_zero_scale()` prevents division by zero and repairs undefined zero points in affected lanes.
+`find_params()` includes zero in the observed range. With `sym=True`, it always fits `[-amax, +amax]`, where `amax = max(abs(xmin), xmax)`, including groups containing only nonnegative values, and uses the fixed midpoint zero point. This repairs excessive positive saturation from fitting `[0, xmax]` against that midpoint; integer endpoint asymmetry remains part of the grid. Asymmetric quantization rounds `-xmin / scale`. All-zero ranges receive finite sentinel ranges. `_replace_zero_scale()` prevents division by zero and repairs undefined zero points in affected lanes. The corresponding symmetric fitting correction also applies to QQQ and the MLX RTN/GPTAQ/FOEM/QQQ implementations; no config default changes.
 
 When `mse.norm > 0`, the shrink grid evaluates smaller ranges. With the raw quantizer defaults, candidates are based on `p = 1 - i / grid` for `i` in `range(int(maxshrink * grid))`. For each candidate, scale/zero values are recomputed and ranked by the sum of `abs(x_hat - x)**norm`. Despite the name, an exponent such as `2.4` is supported; it need not be mathematical mean squared error with exponent exactly two.
 
@@ -667,7 +667,7 @@ For diagnosis, set `GPTQMODEL_DISABLE_GPTQ_CUDA=1` before quantizing. The shared
 
 ### GPTAQ: native inputs and the activation-difference term
 
-At the pinned source, **routed experts do not pair native and replayed tokens by call order**: routing may change the token subset, so tasks structurally marked `is_routed_expert` omit the native delta and use GPTQ-style compensation. Modules receiving zero calibration samples take the data-independent fallback before Hessian use. This does not add ordinary GPTQ's percentage-threshold policy to all GPTAQ modules. See the [implementation](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gptaq.py).
+At the pinned source, **routed experts do not pair native and replayed tokens by call order**: routing may change the token subset, so tasks structurally marked `is_routed_expert` omit the native delta and use GPTQ-style compensation. Modules receiving zero calibration samples take the data-independent fallback before Hessian use. This does not add ordinary GPTQ's percentage-threshold policy to all GPTAQ modules. See the [implementation](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/gptaq.py).
 
 `GPTAQ` subclasses `GPTQ`, but it keeps its own input-statistics recurrence and block loop. Its constructor takes `module: NamedModule`, a configuration, and the optional region timer. It consumes native inputs from module state under `NATIVE_INPUTS_STATE_KEY = "native_inp"`.
 
@@ -738,7 +738,7 @@ The MLX path returns quantized weights, scales, and zeros through DLPack. Otherw
 
 For integer weight quantization, `Quantizer.find_params(..., weight=True)` bounds nonnegative scales at `2**-24`, the smallest positive FP16 subnormal, before computing integer codes and affine zero points. MSE shrink candidates use the same bound before scoring. Near-dead groups, including scales that underflow to zero during arithmetic, therefore get a representable weight grid. Activation ranges and ternary endpoints retain their own semantics; exact zero ranges still use the sentinel-range handling above.
 
-GPTQ fallback strategies follow this storage contract too. `SmoothMSE` uses the floor during candidate selection and reconstruction; row/column smoothing divides the bound by the factor later restored, so the final weight-domain scale stays packable. This does not hide negative/nonfinite values or overflow, and is not a configurable epsilon. See [quantization scale storage](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/quantization-scale-storage.md).
+GPTQ fallback strategies follow this storage contract too. `SmoothMSE` uses the floor during candidate selection and reconstruction; row/column smoothing divides the bound by the factor later restored, so the final weight-domain scale stays packable. This does not hide negative/nonfinite values or overflow, and is not a configurable epsilon. See [quantization scale storage](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/quantization-scale-storage.md).
 
 The shared GPTQ `PackableQuantLinear` packers store `scales` as FP16, even when source weights or quantization arithmetic use BF16/FP32. `pack_block()`, `pack_gpu()`, and `pack_original()` call `_scales_for_storage()` before registering that buffer. Packing raises `ValueError` if a source scale is nonfinite, a finite scale becomes nonfinite in FP16, or a nonzero scale rounds to zero. The error names the tensor (for example, `layer.q_proj.scales`) and reports counts for `source nonfinite`, `cast overflow`, and `cast underflow`, plus the largest finite offending magnitude when available.
 
@@ -751,7 +751,7 @@ The guard checks the **actual cast result**, not a simple comparison against FP1
 | `2**-25` | Zero | Rejected as cast underflow; the next higher FP32 value rounds to the smallest FP16 subnormal, `2**-24` |
 | Exact zero | Zero | Not rejected by this guard; the quantizer's `_replace_zero_scale()` separately handles zero scales before packing |
 
-This is a checkpoint-representation limit, not a calibration-memory or inference-backend error. The packers do not clamp invalid stored scales: codes computed from the source scales would no longer match them. A wider source/model dtype does not widen these FP16 checkpoint buffers. Inspect the named module's weights and scale range before retrying, and do not patch the saved scales independently of their packed codes. This contract is specific to these shared GPTQ packers; [Torch AWQ](AWQ#portable-torch-and-fused-cpuxpu-paths) has its own source-precision storage behavior. See the [source scale-storage guide](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/gptq-scale-storage-range.md).
+This is a checkpoint-representation limit, not a calibration-memory or inference-backend error. The packers do not clamp invalid stored scales: codes computed from the source scales would no longer match them. A wider source/model dtype does not widen these FP16 checkpoint buffers. Inspect the named module's weights and scale range before retrying, and do not patch the saved scales independently of their packed codes. This contract is specific to these shared GPTQ packers; [Torch AWQ](AWQ#portable-torch-and-fused-cpuxpu-paths) has its own source-precision storage behavior. See the [source scale-storage guide](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/gptq-scale-storage-range.md).
 
 ## Looper integration
 
@@ -787,9 +787,9 @@ See [Looper Processors](Looper-Processors), [Quantization Lifecycle](Quantizatio
 
 The design document contains forward-looking DSL examples, multi-rule patch semantics, and activation-aware `activation_mode="ignore"`, `"fake"`, and a reserved `"real"` mode. Those examples are **not all implemented constructor arguments**. In particular, they are not a `v2` flag and should not be passed indiscriminately to `GPTQConfig`.
 
-The [implemented compiler](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/protocol.py) parses protocol version `2` and requires exactly one rule carrying a weight target for config compilation; action-only rules/stages may accompany it. Aliases, `stop`, and non-default target replacement modes are rejected. This is not a general input/output/KV-cache compiler. Method compilation supports `"gguf"`, `"gptq"`, and `"awq"`; use `RTNConfig` directly for RTN.
+The [implemented compiler](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/protocol.py) parses protocol version `2` and requires exactly one rule carrying a weight target for config compilation; action-only rules/stages may accompany it. Aliases, `stop`, and non-default target replacement modes are rejected. This is not a general input/output/KV-cache compiler. Method compilation supports `"gguf"`, `"gptq"`, and `"awq"`; use `RTNConfig` directly for RTN.
 
-Config compilation validates registered rule `actions` but does not execute them. `apply_plan_actions()` executes them against a live model; `compile_and_apply_plan()` combines those steps. Actions needing activation statistics, such as SmoothQuant, also need a calibration callback. See the [public action guide](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/protocol-actions.md) before using multi-stage plans.
+Config compilation validates registered rule `actions` but does not execute them. `apply_plan_actions()` executes them against a live model; `compile_and_apply_plan()` combines those steps. Actions needing activation statistics, such as SmoothQuant, also need a calibration callback. See the [public action guide](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/protocol-actions.md) before using multi-stage plans.
 
 This single-rule GPTQ example uses the implemented mapping API:
 
@@ -942,28 +942,28 @@ Links below point to the documented revision so signatures and defaults can be a
 
 | Source | Responsibilities |
 | --- | --- |
-| [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/__init__.py) and [`docs/gptq-scale-storage-range.md`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/gptq-scale-storage-range.md) | Shared GPTQ packers and FP16 scale-storage validation |
-| [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gptq.py) | GPTQ tasks, Hessian lifecycle, inverse recovery, ordering, block loop, fallbacks, compatibility wrappers |
-| [`gptqmodel/quantization/quantizer.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/quantizer.py) | Ranges, affine rounding, dead-column helpers, vectorized MSE grid |
-| [`gptqmodel/quantization/gptaq.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gptaq.py) | Native-reference cross term and activation-aware solve |
-| [`gptqmodel/quantization/rtn.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/rtn.py) | Weight-only rounding, smoothing, optional MLX dispatch |
-| [`gptqmodel/quantization/fallback_smooth.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/fallback_smooth.py) | Shared smoothing and ternary MSE range search used by RTN/fallbacks |
-| [`gptqmodel/utils/fallback.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/fallback.py) | Absolute/percentage threshold resolution and strict low-sample fallback comparison |
-| [`gptqmodel/quantization/gptq_cuda.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/gptq_cuda.py) | Optional native block-update loader |
-| [`gptqmodel/utils/env.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/env.py) | Boolean environment-flag parsing, including the CUDA block-update opt-out |
-| [`gptqmodel_ext/gptq_block`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel_ext/gptq_block) | C++ registration and CUDA within-block kernel |
-| [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/config.py) | Method-specific dataclasses, defaults, normalization, enums, serialization |
-| [`gptqmodel/looper/gptq_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/gptq_processor.py) | Task selection, dynamic config, hooks, shared inputs, quantization, packing |
-| [`gptqmodel/looper/native_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/native_processor.py) | GPTAQ/FOEM native input capture and placement |
-| [`gptqmodel/looper/module_looper.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/looper/module_looper.py) | Sequential subset replay and execution coordination |
-| [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/base.py) | Public quantization lifecycle, calibration requirements, processor construction |
-| [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/loader.py) and [`gptqmodel/utils/model.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/model.py) | Checkpoint compatibility and packed-zero conversion |
-| [`gptqmodel/quantization/protocol.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/protocol.py) | Implemented protocol parser and restricted config compiler |
-| [`docs/quantization_protocol.md`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/quantization_protocol.md) | Broader protocol design, matching/override model, algorithm/export distinction |
-| [`docs/gptq-w4a-gb10.md`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/gptq-w4a-gb10.md) | W4A usage, transport, requirements, quality gates, memory-safe validation |
-| [`docs/gptq-w4a-accuracy-notes.md`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/gptq-w4a-accuracy-notes.md) | Recorded experiments, failed candidates, same-weight comparisons, dated full-model results |
-| [`gptqmodel/nn_modules/qlinear/w4a_floatx.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/w4a_floatx.py) and [`w4a_nvfp4.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/nn_modules/qlinear/w4a_nvfp4.py) | Actual FP8/NVFP4 backend support declarations and hardware validation |
-| [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/pyproject.toml) and [`requirements.txt`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/requirements.txt) | Python and dependency requirements at this revision |
+| [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/__init__.py) and [`docs/gptq-scale-storage-range.md`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/gptq-scale-storage-range.md) | Shared GPTQ packers and FP16 scale-storage validation |
+| [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/gptq.py) | GPTQ tasks, Hessian lifecycle, inverse recovery, ordering, block loop, fallbacks, compatibility wrappers |
+| [`gptqmodel/quantization/quantizer.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/quantizer.py) | Ranges, affine rounding, dead-column helpers, vectorized MSE grid |
+| [`gptqmodel/quantization/gptaq.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/gptaq.py) | Native-reference cross term and activation-aware solve |
+| [`gptqmodel/quantization/rtn.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/rtn.py) | Weight-only rounding, smoothing, optional MLX dispatch |
+| [`gptqmodel/quantization/fallback_smooth.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/fallback_smooth.py) | Shared smoothing and ternary MSE range search used by RTN/fallbacks |
+| [`gptqmodel/utils/fallback.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/fallback.py) | Absolute/percentage threshold resolution and strict low-sample fallback comparison |
+| [`gptqmodel/quantization/gptq_cuda.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/gptq_cuda.py) | Optional native block-update loader |
+| [`gptqmodel/utils/env.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/env.py) | Boolean environment-flag parsing, including the CUDA block-update opt-out |
+| [`gptqmodel_ext/gptq_block`](https://github.com/ModelCloud/GPTQModel/tree/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel_ext/gptq_block) | C++ registration and CUDA within-block kernel |
+| [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/config.py) | Method-specific dataclasses, defaults, normalization, enums, serialization |
+| [`gptqmodel/looper/gptq_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/looper/gptq_processor.py) | Task selection, dynamic config, hooks, shared inputs, quantization, packing |
+| [`gptqmodel/looper/native_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/looper/native_processor.py) | GPTAQ/FOEM native input capture and placement |
+| [`gptqmodel/looper/module_looper.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/looper/module_looper.py) | Sequential subset replay and execution coordination |
+| [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/models/base.py) | Public quantization lifecycle, calibration requirements, processor construction |
+| [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/models/loader.py) and [`gptqmodel/utils/model.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/model.py) | Checkpoint compatibility and packed-zero conversion |
+| [`gptqmodel/quantization/protocol.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/protocol.py) | Implemented protocol parser and restricted config compiler |
+| [`docs/quantization_protocol.md`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/quantization_protocol.md) | Broader protocol design, matching/override model, algorithm/export distinction |
+| [`docs/gptq-w4a-gb10.md`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/gptq-w4a-gb10.md) | W4A usage, transport, requirements, quality gates, memory-safe validation |
+| [`docs/gptq-w4a-accuracy-notes.md`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/gptq-w4a-accuracy-notes.md) | Recorded experiments, failed candidates, same-weight comparisons, dated full-model results |
+| [`gptqmodel/nn_modules/qlinear/w4a_floatx.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/w4a_floatx.py) and [`w4a_nvfp4.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/w4a_nvfp4.py) | Actual FP8/NVFP4 backend support declarations and hardware validation |
+| [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/pyproject.toml) and [`requirements.txt`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/requirements.txt) | Python and dependency requirements at this revision |
 
 ## See also
 

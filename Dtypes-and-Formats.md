@@ -52,7 +52,7 @@ See [FP8/NVFP4](FP8-and-NVFP4), [QQQ](QQQ), [MACaQ](MACaQ), and [NF12 source sto
 | **GPTQ / GPTAQ / RTN scalar integers** | Integer codes, scales, zero-point semantics, optional group indices | GPTAQ and RTN are solver/lifecycle choices, not independent number systems; [GPTQ](GPTQ) |
 | **AWQ** | Scalar integer codes with AWQ packing/scale conventions | Activation-aware solve is distinct from GEMM/GEMV serialization; [AWQ](AWQ) |
 | **QQQ** | INT4 weights, grouped/channel scale hierarchy; dynamic INT8 activations at runtime | Not ordinary GPTQ INT4 with a renamed backend; [QQQ](QQQ) |
-| **MACaQ MXFP4** | E2M1 codes, one E8M0 scale per 32 values, plus MACaQ transform state | `mxfp4_macaq` is not interchangeable with generic MXFP4/NVFP4; [MACaQ](MACaQ) |
+| **MACaQ MXFP4** | E2M1 codes, one E8M0 scale per 32 values, plus enabled transform state | `mxfp4_macaq` with transforms; `mxfp4` when both are disabled. Retain `method="macaq"`; see [MACaQ](MACaQ). |
 | **EXL3** | Trellis-coded integers with per-module widths, scales and transform/layout state | Model-average target width differs from module width and physical storage; [EXL3](EXL3) |
 | **VPTQ** | Indices into vector centroids, optional residual centroids, scaling/state | Index bits amortized over vector length omit codebook and metadata cost; [VPTQ](VPTQ) |
 | **ParoQuant** | Four-bit symmetric packed weights plus learned rotation/scale side tensors | Side tensors are required to reproduce execution; [ParoQuant](ParoQuant) |
@@ -122,7 +122,7 @@ All three use calibration-free weight-only lifecycles, but the outputs have diff
 
 The same spelling can appear in more than one registry without making the concepts identical. Some families have subtype fields rather than one `FORMAT` member per numeric encoding. For example, selecting NF4 uses the bitsandbytes config subtype, while `FORMAT.BITSANDBYTES` identifies the checkpoint family.
 
-GPT-QModel defaults to safetensors checkpoints, including non-quantized tensors. A standalone `.gguf` file is a different container: the public GGUF path supports eligible imports and GPT-QModel directory outputs, not a general standalone `.gguf` writer. See [GGUF](GGUF) and the [public serialization rule](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/.agents/skills/gptqmodel-checkpoint-serialization/SKILL.md).
+GPT-QModel defaults to safetensors checkpoints, including non-quantized tensors. A standalone `.gguf` file is a different container: the public GGUF path supports eligible imports and GPT-QModel directory outputs, not a general standalone `.gguf` writer. See [GGUF](GGUF) and the [public serialization rule](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/.agents/skills/gptqmodel-checkpoint-serialization/SKILL.md).
 
 ## 🧠 Go deeper
 
@@ -145,7 +145,7 @@ For block floating point, the exponent is shared rather than stored independentl
 
 VPTQ reconstructs a vector from a centroid selected by an index, optionally adding a residual centroid. This changes the unit of quantization from a scalar to a vector, so an index-width label alone cannot predict total memory. The [VPTQ math](VPTQ) defines shapes, weighting and residual state.
 
-NF12 instead preserves eligible BF16 bits through a compact exponent window plus escaped groups. It does not solve the scalar integer objective above. Compression depends on the exponent distribution; the [NF12 specification](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel_ext/nf12/docs/SPEC.md) defines the actual tiled layout. Exact restored weights do not guarantee identical outputs across kernels with different accumulation/output rounding.
+NF12 instead preserves eligible BF16 bits through a compact exponent window plus escaped groups. It does not solve the scalar integer objective above. Compression depends on the exponent distribution; the [NF12 specification](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel_ext/nf12/docs/SPEC.md) defines the actual tiled layout. Exact restored weights do not guarantee identical outputs across kernels with different accumulation/output rounding.
 
 ### Advanced controls and common traps
 
@@ -158,6 +158,6 @@ NF12 instead preserves eligible BF16 bits through a compact exponent window plus
 
 ### Public source and next steps
 
-Scoped to [source `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). Registry/config definitions: [config.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/config.py). Float source dtype/decode helpers: [dtype.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/dtype.py). Runtime registry: [backend.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/backend.py).
+Scoped to [source `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/a91d129baa30c40e202c755573182769ec242a4b). Registry/config definitions: [config.py](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/config.py). Float source dtype/decode helpers: [dtype.py](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/dtype.py). Runtime registry: [backend.py](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/backend.py).
 
 **Next:** [choose a method](Choosing-a-Method-and-Dtype), inspect [packing compatibility](Packing-Formats-and-Compatibility), or [load a checkpoint](Loading-and-Inference).

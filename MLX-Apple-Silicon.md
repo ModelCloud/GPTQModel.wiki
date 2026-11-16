@@ -39,11 +39,11 @@ Start with the kind of artifact you have, rather than a kernel name. If you are 
 
 The high-level `quantize_mlx` method accepts **GPTQ or AWQ**. GPTAQ and RTN are separate choices at the lower-level/processor layer; their presence in the native API inventory does not broaden that high-level argument. See [QuantizeConfig](QuantizeConfig-Reference) for the GPTQ/GPTAQ/RTN distinction.
 
-Guide source: [mlx_native.py](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/quantization/mlx_native.py), [mlx.py](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/mlx.py).
+Guide source: [mlx_native.py](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/mlx_native.py), [mlx.py](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/mlx.py).
 
 ### Overview
 
-The contracts below describe [source revision 3738366f7](https://github.com/ModelCloud/GPTQModel/tree/3738366f796d75ef0310dfa9c9b41b5a87e2d148); installed MLX-LM behavior and supported architectures can also vary by dependency version.
+The contracts below describe [source revision a91d129ba](https://github.com/ModelCloud/GPTQModel/tree/a91d129baa30c40e202c755573182769ec242a4b); installed MLX-LM behavior and supported architectures can also vary by dependency version.
 
 GPT-QModel's MLX support has three separate entry points:
 
@@ -315,6 +315,8 @@ These are dispatch conditions, not a substitute for each primitive's shape/dtype
 These APIs operate on MLX arrays and are opt-in building blocks. Unless noted, a weight uses `[out_features, in_features]`. Caller-owned calibration, activation ordering, smoothing, packer selection, and model serialization are not implicitly supplied.
 
 #### RTN, GPTAQ, FOEM, and QQQ
+
+Symmetric fitting in these implementations always mirrors the maximum absolute endpoint around zero, including all-nonnegative groups. This keeps fitted ranges consistent with fixed midpoint zero points and repairs excessive positive clipping; method options and packed layouts are unchanged. See [GPTQ range fitting](GPTQ#3-quantizer-parameter-selection-and-the-shrink-grid) and [QQQ weight quantization](QQQ#whole-row-and-grouped-weight-quantization).
 
 ```python
 def quantize_rtn_weight_mlx(weight, *, bits=4, group_size=128, sym=True):
@@ -614,16 +616,16 @@ Use `repack_gguf_float4` for MXFP4/NVFP4; their appearance in the common support
 
 #### Native MACaQ and NF12 inference
 
-Native MACaQ (`FORMAT.MXFP4_MACAQ`) and NF12 checkpoints now load through `BACKEND.MLX` on compatible Apple Silicon/MLX-LM models. These are packed transfers, not generic dequantize/requantize conversions or Torch MPS execution. Checkpoint holders declare FP16/BF16, no adapters, no training, and no automatic padding.
+Native MACaQ (`FORMAT.MXFP4_MACAQ`, or `FORMAT.MXFP4` with `method="macaq"`) and NF12 checkpoints load through `BACKEND.MLX` on compatible Apple Silicon/MLX-LM models. These are packed transfers, not generic dequantize/requantize conversions or Torch MPS execution. Checkpoint holders declare FP16/BF16, no adapters, no training, and no automatic padding.
 
-- **MACaQ:** `MacaqMlxQuantLinear` preserves E2M1 codes, E8M0 scale bytes, `pre_scale`, `BH`, and `activation_precision`. `MlxMACaQLinear` applies the scale/rotation at runtime. W4A4 uses `mx.qqmm` through 16 flattened rows; larger calls quantize/dequantize activations explicitly before `mx.quantized_matmul`. W4A16 uses packed-weight matmul directly. K must divide into both 32-value scale blocks and `had_block`; output width is unrestricted.
+- **MACaQ:** `MacaqMlxQuantLinear` preserves E2M1 codes, E8M0 scale bytes, enabled `pre_scale`/`BH` state, and `activation_precision`. With `rotation="none"`, `pre_mode="none"`, and `activation_precision="w4a16"`, it transfers directly into stock `mlx.nn.QuantizedLinear(mode="mxfp4", group_size=32, bits=4)` without requantization. Compatible models with only such quantized layers can export with `GPTQModel.export(..., format="mlx")` for stock `mlx_lm.load`. Other MACaQ layers use `MlxMACaQLinear`, which skips absent transforms. W4A4 uses `mx.qqmm` through 16 flattened rows; larger calls quantize/dequantize activations explicitly before `mx.quantized_matmul`. W4A16 uses packed-weight matmul directly. K must divide into both 32-value scale blocks and `had_block`; output width is unrestricted.
 - **NF12:** `NF12MlxQuantLinear` preserves `nf12_packed`, `nf12_escapes`, and `nf12_exp_base`; `MlxNF12Linear` fuses packed decode into a Metal dot for 1–15 flattened rows, sharing activation loads across adjacent output blocks. At 16 rows it uses that dot below output width 65536 and a packed matrix tile at larger widths. Above 16 rows it decodes an exact BF16 matrix for that call only, then multiplies in BF16 for FP16/BF16 activations or FP32 for FP32 activations. K must be divisible by 64 and N by 16. Empty escape tables receive an inert zero row for Metal buffer allocation.
 
-Both executable modules preserve leading dimensions and return the input activation dtype. Neither caches expanded weights. NF12's lossless BF16 storage does not mean FP16 and BF16 outputs share identical accumulation/rounding behavior. Missing compatible packed state raises rather than silently changing the quantizer. See [MACaQ](MACaQ), [NF12](NF12), and the [runtime source](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/mlx.py).
+Both executable modules preserve leading dimensions and return the input activation dtype. Neither caches expanded weights. NF12's lossless BF16 storage does not mean FP16 and BF16 outputs share identical accumulation/rounding behavior. Missing compatible packed state raises rather than silently changing the quantizer. See [MACaQ](MACaQ), [NF12](NF12), and the [runtime source](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/mlx.py).
 
 For the generic GPTQ/AWQ requantization fallback, `_mlx_quant_predicate` now carries per-module `dynamic` exclusions and bits/group overrides into MLX-LM. Group sizes `-1` and `16` map to 64 on that fallback only; exact packed transfer retains each source layer's native bits/group contract. This predicate is not a promise that arbitrary serialized dynamic payloads pass the earlier conversion validation.
 
-The low-level `MlxNF12Embedding` holder reads canonical packed NF12 tables directly and returns BF16 rows with shape `ids.shape + (embedding_dim,)`; invalid IDs return positive-zero rows. Embedding width must be divisible by 64 and vocabulary size by 16. This kernel is not automatic model-loader embedding support: the current transfer path does not emit NF12 embedding modules. The [NF12 kernel manifest](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel_nf12/kernels.py) records the available Metal variants and the remaining gaps (encoding, MoE, row-major embedding, BF16-twin operations, and FP32 subtraction).
+The low-level `MlxNF12Embedding` holder reads canonical packed NF12 tables directly and returns BF16 rows with shape `ids.shape + (embedding_dim,)`; invalid IDs return positive-zero rows. Embedding width must be divisible by 64 and vocabulary size by 16. This kernel is not automatic model-loader embedding support: the current transfer path does not emit NF12 embedding modules. The [NF12 kernel manifest](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel_nf12/kernels.py) records the available Metal variants and the remaining gaps (encoding, MoE, row-major embedding, BF16-twin operations, and FP32 subtraction).
 
 ### Executing MLX qlinear kernels
 

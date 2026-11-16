@@ -45,13 +45,13 @@ A backend is an execution choice. It does not replace the quantization algorithm
 
 Declared support, a successful import, and an actual-device numerical/performance qualification are different kinds of evidence. The tables below document source contracts.
 
-Guide source: [backend.py](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/backend.py), [importer.py](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/importer.py).
+Guide source: [backend.py](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/backend.py), [importer.py](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/importer.py).
 
 ### Overview
 
 GPT-QModel separates the **quantization method**, the **checkpoint format**, and the **inference backend**. A method describes how the weights were quantized; a format describes the tensors stored on disk; a backend selects the implementation that consumes those tensors. Choosing a different backend does not, by itself, turn an AWQ checkpoint into GPTQ or change its quantization quality.
 
-This reference describes the source at commit [`3738366f796d75ef0310dfa9c9b41b5a87e2d148`](https://github.com/ModelCloud/GPTQModel/tree/3738366f796d75ef0310dfa9c9b41b5a87e2d148). Hardware gates below are implementation requirements, not general claims about what an architecture could theoretically execute. In particular, Machete is **Hopper-only**, Swordfish checks specific Blackwell targets, and W4A NVFP4 has its own different capability floor.
+This reference describes the source at commit [`a91d129baa30c40e202c755573182769ec242a4b`](https://github.com/ModelCloud/GPTQModel/tree/a91d129baa30c40e202c755573182769ec242a4b). Hardware gates below are implementation requirements, not general claims about what an architecture could theoretically execute. In particular, Machete is **Hopper-only**, Swordfish checks specific Blackwell targets, and W4A NVFP4 has its own different capability floor.
 
 Use `BACKEND.AUTO` for normal local loading unless a particular kernel is required. AUTO selects the first compatible kernel in a declaration-derived ordering. It does **not** benchmark the model or guarantee the fastest backend for every batch size, prompt length, or device.
 
@@ -109,7 +109,7 @@ CPU fused INT4 validates the resolved group size against 32/64/128/256. A per-ch
 
 CPU `optimize()` overrides now accept and forward `backend`, `mode`, and `fullgraph`, fixing unexpected-keyword errors in model optimization. `_cpu_int4pack_mm` deliberately remains eager inside a compiled model to avoid an unsupported Inductor lowering of cast operands; it is a graph break, not a dense-weight fallback. Use non-fullgraph compilation for this mixed eager/compiled path. With `max_memory`, an indexed `device` no longer silently bypasses the budget by becoming a full-model map; an explicit map dictionary plus budgets is rejected.
 
-The portable low-precision bias path uses a compiler-lowerable FP32-output `mm` plus FP32 bias while tracing; eager rounding remains unchanged. `W4AFP8Linear.forward` deliberately runs eagerly inside a compiled model, avoiding unsupported Gluon namespace/pointer tracing. These are execution fixes, not new flags. [Dispatch source contract](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/kernel-dispatch-cpu.md).
+The portable low-precision bias path uses a compiler-lowerable FP32-output `mm` plus FP32 bias while tracing; eager rounding remains unchanged. `W4AFP8Linear.forward` deliberately runs eagerly inside a compiled model, avoiding unsupported Gluon namespace/pointer tracing. These are execution fixes, not new flags. [Dispatch source contract](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/kernel-dispatch-cpu.md).
 
 The shared extension loader now reports the **current** load failure rather than reusing an older JIT error after a later load attempt. On ROCm, `extension.load("all")` skips CUDA-only AWQ/QQQ/Marlin extensions; requesting one explicitly still fails. Building all RDNA4 family targets does not qualify AllSpark's unimplemented `gfx1250` WMMA path. Native NF12 does have a non-packed-dot fallback there; see [NF12](NF12).
 
@@ -169,7 +169,7 @@ In particular, native AWQ and QQQ declarations that mention ROCm are not proof o
 
 ### Hardware, dependency, and format requirements
 
-MACaQ is a calibrated MXFP4 W4A4/W4A16 method with its own native format. `MACAQ_TORCH` is portable; `MACAQ_TRITON` requires NVIDIA CUDA or qualified ROCm gfx1201 plus Triton. `MLX` additionally accepts native MACaQ and NF12 checkpoints on compatible Apple Silicon models through packed transfer, not a Torch MPS forward. See [MACaQ](MACaQ) and [MLX native inference](MLX-Apple-Silicon#native-macaq-and-nf12-inference).
+MACaQ is a calibrated MXFP4 W4A4/W4A16 method with native `mxfp4_macaq` and transform-free `mxfp4` formats (both retain `method="macaq"`). `MACAQ_TORCH` is portable; `MACAQ_TRITON` requires NVIDIA CUDA or qualified ROCm gfx1201 plus Triton. `MLX` additionally accepts native MACaQ and NF12 checkpoints on compatible Apple Silicon models through packed transfer, not a Torch MPS forward. Transform-free MACaQ W4A16 uses stock MLX `QuantizedLinear`; W4A4 or enabled transforms use the custom MACaQ runtime. See [MACaQ](MACaQ) and [MLX native inference](MLX-Apple-Silicon#native-macaq-and-nf12-inference).
 
 #### NVIDIA CUDA kernels
 
@@ -188,7 +188,7 @@ MACaQ is a calibrated MXFP4 W4A4/W4A16 method with its own native format. `MACAQ
 
 Extension importability is not proof that the selected device is supported. Marlin, Machete, and Swordfish retain device-sensitive checks; the selector preserves exact GPU ordinals so the currently active CUDA device cannot stand in for another GPU in a device map.
 
-AllSpark keeps the original packed checkpoint tensors registered after CUDA/HIP repacking, so `state_dict()` and `get_state_dict_for_save()` remain exportable after inference. Native packed buffers are non-persistent derived state and rebuild after checkpoint loads, device/dtype moves, or ordinary versioned source changes. Call `clear_weight_cache()` after unversioned inference-tensor edits. Bias joins the FP32 accumulator before the final FP16/BF16 cast on both device paths, and FP32 checkpoint bias remains FP32 through loading and module dtype moves. See the [checkpoint-layout contract](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/allspark-checkpoint-layout.md) and [bias epilogue](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/allspark-bias-epilogue.md).
+AllSpark keeps the original packed checkpoint tensors registered after CUDA/HIP repacking, so `state_dict()` and `get_state_dict_for_save()` remain exportable after inference. Native packed buffers are non-persistent derived state and rebuild after checkpoint loads, device/dtype moves, or ordinary versioned source changes. Call `clear_weight_cache()` after unversioned inference-tensor edits. Bias joins the FP32 accumulator before the final FP16/BF16 cast on both device paths, and FP32 checkpoint bias remains FP32 through loading and module dtype moves. See the [checkpoint-layout contract](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/allspark-checkpoint-layout.md) and [bias epilogue](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/allspark-bias-epilogue.md).
 
 Device-validation errors retain a kernel's specific `NotImplementedError` reason, for example an unsupported compute capability, missing kernel image, or CUDA-only implementation on HIP. A generic family mismatch is not duplicated; on ROCm it gains portable-backend guidance. Swordfish, Machete, and BitBLAS explicitly reject HIP with method-appropriate alternatives. Read the full rejection reason before changing checkpoint metadata or rebuilding extensions; this improves diagnostics, not hardware support.
 
@@ -206,7 +206,7 @@ Device-validation errors retain a kernel's specific `NotImplementedError` reason
 | ROCm | PyTorch uses the `cuda` device namespace for HIP; selection distinguishes `DEVICE.ROCM`, and ROCm >= 10.1 is the supported floor (older runtimes log an upgrade warning). `gptqmodel/utils/arch.py` classifies the device `gcnArchName` into `cdna4` (gfx950) and `rdna4` (gfx1200/gfx1201/gfx1250); only those registered families enable the fused GPTQ Triton GEMV/small-M GEMM, each with a per-architecture launch table (`GPTQ_TORCH_ROCM_GEMV`/`GPTQ_TORCH_ROCM_GEMM` opt-outs). CUDA-only native Marlin, Machete, Swordfish, AWQ GEMV/GEMV_FAST/LLM_AWQ, native QQQ, and VPTQ_CUDA do not become HIP kernels — native AWQ GEMV-family requests and QQQ raise `NotImplementedError` naming the portable alternative. Generic Torch, AWQ GEMM Triton, explicit AWQ GEMV Triton for compatible GEMV layouts, ParoQuant Triton (explicit selection only), GGUF_TRITON, GGUF_TORCH, VPTQ_TORCH, QQQ_TORCH, FP8 Torch, and EXL3_TORCH remain candidates where their own checks pass. BitsAndBytes also uses the HIP CUDA-facing device namespace, with eligible RDNA4 four-bit calls accelerated by Triton. |
 | Apple Silicon / MLX | MLX is a model conversion/execution path with checkpoint-holder classes, not an ordinary Torch MPS qlinear forward. Holders must be converted into method-specific MLX modules before inference. Loader-level AUTO may choose MLX separately from the generic zero-priority holder declarations. |
 
-ROCm **quantization-time** BLAS policy is separate from inference-backend selection. GPTQ, QQQ, VPTQ, MACaQ, EXL3, and calibrated FP8 GSQ run plans pin rocBLAS for Hessian/Gram reproducibility; AWQ, ParoQuant, and RTN without those processors retain guarded hipBLASLt. Same-backend runs may overlap; different-backend runs wait because the Torch BLAS preference is process-global. Disabling the guard with `GPTQMODEL_ROCM_QUANT_BLAS` can lose reproducibility and does not enable CUDA-only inference kernels. See the [full policy and timeout caveat](Kernel-Backends-Reference#rocm-quantization-blas-is-not-an-inference-backend) and [RDNA4 matrix](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/rocm-rdna4.md).
+ROCm **quantization-time** BLAS policy is separate from inference-backend selection. GPTQ, QQQ, VPTQ, MACaQ, EXL3, and calibrated FP8 GSQ run plans pin rocBLAS for Hessian/Gram reproducibility; AWQ, ParoQuant, and RTN without those processors retain guarded hipBLASLt. Same-backend runs may overlap; different-backend runs wait because the Torch BLAS preference is process-global. Disabling the guard with `GPTQMODEL_ROCM_QUANT_BLAS` can lose reproducibility and does not enable CUDA-only inference kernels. See the [full policy and timeout caveat](Kernel-Backends-Reference#rocm-quantization-blas-is-not-an-inference-backend) and [RDNA4 matrix](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/rocm-rdna4.md).
 
 #### Tenstorrent and native block-float checkpoints
 
@@ -227,7 +227,7 @@ The tuned GPTQ GEMV/GEMM/dequant, AWQ GEMV, and ParoQuant GEMM helpers have sepa
 * `GGUF_TRITON` now validates on ROCm with generic/autotuned launches and can win AUTO selection (priority 45 vs Torch 15). NVIDIA SM 8.9 fixed Q4_K/Q5_K/Q6_K launches remain capability/shape-gated; they never run on HIP.
 * BitsAndBytes NF4/FP4 uses fused Triton by default on eligible RDNA4 calls with **M >= 16** and FP16/BF16 compute. Ada keeps the vendor default; `GPTQMODEL_BNB_TRITON=1` enables forced A/B use without removing row/dtype gates. See [BitsAndBytes](BitsAndBytes).
 
-These are dispatch policies, not promises of equal speed or coverage. Source-pinned [hardware parity](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/hw-tuning-parity.md) and [RDNA4 measurements](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/rocm-rdna4.md) describe the tested configurations.
+These are dispatch policies, not promises of equal speed or coverage. Source-pinned [hardware parity](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/hw-tuning-parity.md) and [RDNA4 measurements](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/rocm-rdna4.md) describe the tested configurations.
 
 #### Triton versions
 
@@ -281,7 +281,7 @@ This is a loader-path decision, not a universal speed/memory switch on every qli
 
 The standalone `gptqmodel_ext/ttbfp` library provides CPU encode/decode and matmul support for **`bf8_b`, `bf4_b`, and `bf2_b`**, built with its own Makefile and Python binding package. Its `make cuda` target is optional; the public helper README separates CUDA compilation from runtime qualification. This is distinct from GPT-QModel’s package-managed `torch.utils.cpp_extension` JIT modules and from the TTNN/XLA accelerator backends. A helper dtype existing on CPU does not add that dtype to `TTBlockfloatConfig`, whose decoder `bits` are 4 or 8 at this source revision.
 
-Sources: [standalone ttbfp helper](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel_ext/ttbfp/README.md), [package extension registry](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/extension.py), [TTBlockfloatConfig](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/quantization/config.py).
+Sources: [standalone ttbfp helper](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel_ext/ttbfp/README.md), [package extension registry](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/extension.py), [TTBlockfloatConfig](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/config.py).
 
 ### How AUTO selection works
 
@@ -394,8 +394,8 @@ The following two tables together include **every enum member**. Values are exac
 | `PAROQUANT_TRITON` | `paroquant_triton` | `ParoQuantTritonLinear`: `PAROQUANT`: 0; `CUDA`, `ROCM` |
 | `FP8_TORCH` | `fp8_torch` | `TorchFP8Linear`: `FP8`: 15; `CPU`, `CUDA`, `ROCM`, `XPU`, `MPS` |
 | `NF12` | `nf12` | `NF12Linear`: `NF12` (`nf12`): 100; `CPU`, `CUDA`, `ROCM`, `XPU`, `NPU`, `MPS`. BF16 native CUDA/RDNA4 HIP or portable codec/matmul fallback. See [NF12](NF12) for geometry and dependencies. |
-| `MACAQ_TORCH` | `macaq_torch` | `MacaqLinear`: `MXFP4_MACAQ`: 100; all declared device families, portable current-call reconstruction. |
-| `MACAQ_TRITON` | `macaq_triton` | `MacaqTritonLinear`: `MXFP4_MACAQ`: 100; NVIDIA CUDA or ROCm gfx1201 with Triton; selected-device validation. |
+| `MACAQ_TORCH` | `macaq_torch` | `MacaqLinear`: `MXFP4_MACAQ`, `MXFP4`: 100; all declared device families, portable current-call reconstruction. |
+| `MACAQ_TRITON` | `macaq_triton` | `MacaqTritonLinear`: `MXFP4_MACAQ`, `MXFP4`: 100; NVIDIA CUDA or ROCm gfx1201 with Triton; selected-device validation. |
 | `VPTQ_TORCH` | `vptq_torch` | `VPTQLinear`: `VPTQ`: 100; `CPU`, `CUDA`, `ROCM`, `XPU`, `NPU`, `MPS` |
 | `VPTQ_CUDA` | `vptq_cuda` | `VPTQCudaLinear`: `VPTQ`: 100; `CUDA` |
 | `GGUF_TORCH` | `gguf_torch` | `GGUFTorchLinear`: `GGUF`: 15; `CPU`, `CUDA`, `ROCM`, `XPU`, `NPU`, `MPS` |
@@ -477,7 +477,7 @@ Runtime initialization can allocate workspace, prepack tiles, shuffle scales/zer
 
 ### Numeric epilogues and input gradients
 
-The shared linear helper preserves wider or incomparable stored bias for FP16/BF16 activations: it reduces and adds bias in FP32 with autocast disabled, then casts once to the activation dtype. A narrower bias can be promoted losslessly. FP4 and VPTQ may keep their cheaper path only when a value check proves the stored bias narrows exactly; otherwise they bypass native/fused execution for that call. VPTQ checkpoint bias is kept in FP32 even with FP16/BF16 codebooks. These checks do not authorize persistent dense weight caches. See [the bias-width contract](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/low-precision-bias-epilogue.md).
+The shared linear helper preserves wider or incomparable stored bias for FP16/BF16 activations: it reduces and adds bias in FP32 with autocast disabled, then casts once to the activation dtype. A narrower bias can be promoted losslessly. FP4 and VPTQ may keep their cheaper path only when a value check proves the stored bias narrows exactly; otherwise they bypass native/fused execution for that call. VPTQ checkpoint bias is kept in FP32 even with FP16/BF16 codebooks. These checks do not authorize persistent dense weight caches. See [the bias-width contract](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/low-precision-bias-epilogue.md).
 
 On ROCm, batched FP16/BF16 Torch linear calls with bias flatten to a 2D fused matmul/bias epilogue before restoring the leading shape. Bias is no longer added after an already-rounded matmul result, preserving cancellation and avoiding premature output overflow. Unbiased dispatch and packed checkpoint representation are unchanged.
 
@@ -499,7 +499,7 @@ On NVIDIA CUDA, portable GPTQ, Torch AWQ, Torch FP8, and Torch GGUF paths keep b
 
 Raw inference launches now yield to differentiable alternatives when autograd is active: `GGUF_TRITON` uses its Torch parent if the activation or bias requires gradients; BitsAndBytes four-bit Triton acceleration uses the vendor path if input gradients are required. This preserves those gradients without claiming backward support for the raw kernels or expanding their training declarations.
 
-These are backend-specific changes: final results still must fit the requested dtype, and temporary dense fallback weights are not retained between forwards. Native AWQ GEMV/GEMV_FAST still have an FP16 kernel-result limit; do not confuse their wrapper-side wide bias addition with the Triton GEMV epilogue. The [source arithmetic guide](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/cuda-quantized-bias-epilogue.md) contains per-path flows and recorded device measurements.
+These are backend-specific changes: final results still must fit the requested dtype, and temporary dense fallback weights are not retained between forwards. Native AWQ GEMV/GEMV_FAST still have an FP16 kernel-result limit; do not confuse their wrapper-side wide bias addition with the Triton GEMV epilogue. The [source arithmetic guide](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/cuda-quantized-bias-epilogue.md) contains per-path flows and recorded device measurements.
 
 Native and Triton AWQ GEMM do not enter internal inference mode when input/bias gradients are needed or an adapter is attached. Built-in `Lora.apply()` returns a new sum instead of updating the base output in place, preserving custom-autograd views and adapter gradients. This does not make every adapter-compatible backend trainable; the backend's own gradient contract still applies. See [EoRA runtime loading](EoRA#runtime-loading).
 
@@ -543,29 +543,29 @@ For kernel development, distinguish permitted packed quantized state from a dens
 
 ### Source files
 
-- [`gptqmodel/utils/arch.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/arch.py) and [`gptqmodel/nn_modules/qlinear/torch.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/nn_modules/qlinear/torch.py) — architecture families and fused GPTQ gates.
-- [`gptqmodel/nn_modules/qlinear/gemv_awq.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/nn_modules/qlinear/gemv_awq.py) and [`gptqmodel/quantization/awq/modules/triton/gemv.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/quantization/awq/modules/triton/gemv.py) — explicit portable GEMV layout reader.
-- [`gptqmodel/nn_modules/qlinear/bitsandbytes_triton.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/nn_modules/qlinear/bitsandbytes_triton.py) — fused four-bit inference and opt-in/default dispatch.
-- [`gptqmodel/nn_modules/qlinear/allspark.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/nn_modules/qlinear/allspark.py), [`allspark_awq.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/nn_modules/qlinear/allspark_awq.py) — AllSpark method contracts and repacking.
-- [`gptqmodel/utils/allspark.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/allspark.py), [`allspark_hip.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/allspark_hip.py) — device gates and extension dispatch.
-- [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/pyproject.toml)
-- [`gptqmodel/utils/backend.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/backend.py)
-- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/importer.py)
-- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/models/auto.py)
-- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/models/loader.py)
-- [`gptqmodel/nn_modules/converter.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/nn_modules/converter.py)
-- [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/nn_modules/qlinear/__init__.py)
-- [`gptqmodel/nn_modules/qlinear/_numerics.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/nn_modules/qlinear/_numerics.py) — operation-local FP32 reduction helpers.
-- [`gptqmodel/nn_modules/qlinear/_runtime_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
-- [`gptqmodel/utils/packing.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/packing.py)
-- [`gptqmodel/utils/marlin.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/marlin.py)
-- [`gptqmodel/utils/machete.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/machete.py)
-- [`gptqmodel/utils/swordfish.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/utils/swordfish.py)
-- [`gptqmodel/nn_modules/qlinear/torch_int8_awq.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/nn_modules/qlinear/torch_int8_awq.py)
-- [`gptqmodel/nn_modules/qlinear/w4a_floatx.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/nn_modules/qlinear/w4a_floatx.py)
-- [`gptqmodel/nn_modules/qlinear/w4a_nvfp4.py`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/gptqmodel/nn_modules/qlinear/w4a_nvfp4.py)
-- [`docs/torch_fused_int4_transformations.md`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/torch_fused_int4_transformations.md)
-- [`docs/rocm-quant-blas-backend.md`](https://github.com/ModelCloud/GPTQModel/blob/3738366f796d75ef0310dfa9c9b41b5a87e2d148/docs/rocm-quant-blas-backend.md)
+- [`gptqmodel/utils/arch.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/arch.py) and [`gptqmodel/nn_modules/qlinear/torch.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/torch.py) — architecture families and fused GPTQ gates.
+- [`gptqmodel/nn_modules/qlinear/gemv_awq.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/gemv_awq.py) and [`gptqmodel/quantization/awq/modules/triton/gemv.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/awq/modules/triton/gemv.py) — explicit portable GEMV layout reader.
+- [`gptqmodel/nn_modules/qlinear/bitsandbytes_triton.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/bitsandbytes_triton.py) — fused four-bit inference and opt-in/default dispatch.
+- [`gptqmodel/nn_modules/qlinear/allspark.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/allspark.py), [`allspark_awq.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/allspark_awq.py) — AllSpark method contracts and repacking.
+- [`gptqmodel/utils/allspark.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/allspark.py), [`allspark_hip.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/allspark_hip.py) — device gates and extension dispatch.
+- [`pyproject.toml`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/pyproject.toml)
+- [`gptqmodel/utils/backend.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/backend.py)
+- [`gptqmodel/utils/importer.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/importer.py)
+- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/models/auto.py)
+- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/models/loader.py)
+- [`gptqmodel/nn_modules/converter.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/converter.py)
+- [`gptqmodel/nn_modules/qlinear/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/__init__.py)
+- [`gptqmodel/nn_modules/qlinear/_numerics.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/_numerics.py) — operation-local FP32 reduction helpers.
+- [`gptqmodel/nn_modules/qlinear/_runtime_cache.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
+- [`gptqmodel/utils/packing.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/packing.py)
+- [`gptqmodel/utils/marlin.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/marlin.py)
+- [`gptqmodel/utils/machete.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/machete.py)
+- [`gptqmodel/utils/swordfish.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/swordfish.py)
+- [`gptqmodel/nn_modules/qlinear/torch_int8_awq.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/torch_int8_awq.py)
+- [`gptqmodel/nn_modules/qlinear/w4a_floatx.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/w4a_floatx.py)
+- [`gptqmodel/nn_modules/qlinear/w4a_nvfp4.py`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/w4a_nvfp4.py)
+- [`docs/torch_fused_int4_transformations.md`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/torch_fused_int4_transformations.md)
+- [`docs/rocm-quant-blas-backend.md`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/rocm-quant-blas-backend.md)
 
 ### See also
 
