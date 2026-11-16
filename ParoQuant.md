@@ -33,7 +33,7 @@ ParoQuant quantizes linear weights in a learned, pairwise-rotated coordinate sys
 
 The method is `METHOD.PARO` (`"paroquant"`); its checkpoint format is `FORMAT.PAROQUANT` (`"paroquant"`). It is not an ordinary AWQ checkpoint, even though its integer weights use AWQ packing: the rotations and channel scales are part of the model and must be loaded with the weights.
 
-Configuration and backend distinctions on this page are checked against [`a91d129b`](https://github.com/ModelCloud/GPTQModel/tree/a91d129baa30c40e202c755573182769ec242a4b/). The method originates in [ParoQuant research](https://openreview.net/forum?id=1USeVjsKau) and the [Z-Lab implementation](https://github.com/z-lab/paroquant). A declared backend is not a quality or speed qualification for every accelerator.
+Configuration and backend distinctions on this page are checked against [`722d9359a`](https://github.com/ModelCloud/GPTQModel/tree/722d9359afe8c120b9626b36985056c5115aa056/). The method originates in [ParoQuant research](https://openreview.net/forum?id=1USeVjsKau) and the [Z-Lab implementation](https://github.com/z-lab/paroquant). A declared backend is not a quality or speed qualification for every accelerator.
 
 ### 🗺️ Pick your reading depth
 
@@ -187,7 +187,7 @@ The stage runners minimize mean smooth-L1 reconstruction error. For residual ent
 \end{cases}
 ```
 
-The rotation stage updates angles/scales with a pseudo-quantizer; the fine-tuning stage holds the rotation parameters fixed and updates weights/quantizer parameters. STE supplies surrogate gradients through rounding/clipping, so this is not exact differentiation of an integer optimization problem. Grouped scopes compare replayed **layer** outputs instead of independent linear outputs. See the [module optimizer](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/paroquant/optimization.py) and [grouped runners](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/looper/paroquant_processor.py).
+The rotation stage updates angles/scales with a pseudo-quantizer; the fine-tuning stage holds the rotation parameters fixed and updates weights/quantizer parameters. STE supplies surrogate gradients through rounding/clipping, so this is not exact differentiation of an integer optimization problem. Grouped scopes compare replayed **layer** outputs instead of independent linear outputs. See the [module optimizer](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/gptqmodel/quantization/paroquant/optimization.py) and [grouped runners](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/gptqmodel/looper/paroquant_processor.py).
 
 ## 🧰 Advanced optimization choices
 
@@ -293,7 +293,7 @@ Stage runners use smooth-L1 reconstruction loss, cosine learning-rate decay towa
 
 The return contract is `ParoQuantOptimizationResult`: `pseudo_weight`, `pack_weight`, `q_scales`, `q_zeros`, `pairs`, `theta`, `channel_scales`, `train_loss`, `val_loss`, and `used_identity`. Missing activation rows can produce an identity-rotation quantized result, rather than an unquantized layer; processor-level fallback policy determines whether missing features are accepted.
 
-The low-level asymmetric `GroupLinearQuantizer` includes zero in each fitted range, rounds a legal zero point, and refits the scale against each side's available codes. This prevents constant or one-sided groups from collapsing under a clamped zero point. FP16/BF16 weights use FP32 range/grid arithmetic and FP32 quantizer parameters; pseudo-quantized outputs retain the weight dtype. Scales are bounded to `[1e-5, 1e5]` both during pseudo-quantization and in `pack_params()`, so exported scales match the effective learned grid. A tiny opposite-sign endpoint can still round to zero, and the scale bounds can still saturate extreme values. These numerical fixes do not expand the public backend's `sym=True` support. See [optimization details](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/paroquant-optimization.md).
+The low-level asymmetric `GroupLinearQuantizer` includes zero in each fitted range, rounds a legal zero point, and refits the scale against each side's available codes. This prevents constant or one-sided groups from collapsing under a clamped zero point. FP16/BF16 weights use FP32 range/grid arithmetic and FP32 quantizer parameters; pseudo-quantized outputs retain the weight dtype. Scales are bounded to `[1e-5, 1e5]` both during pseudo-quantization and in `pack_params()`, so exported scales match the effective learned grid. A tiny opposite-sign endpoint can still round to zero, and the scale bounds can still saturate extreme values. These numerical fixes do not expand the public backend's `sym=True` support. See [optimization details](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/docs/paroquant-optimization.md).
 
 The exact optimizer entry-point signature is:
 
@@ -352,6 +352,8 @@ Notice that this low-level function defaults `quantizer_impl` to `"fast"`, where
 
 For grouped scopes it preserves layer inputs, kwargs, and clean targets. Replay removes past-key-value caches, disables `use_cache`, rebuilds position/rotary metadata, and normalizes inference-born tensors so autograd can use them. Compute-block optimization uses layer clones. Eligible dense layer-scope optimization instead operates on the live layer, streams CPU-owned replay shards, snapshots best state on CPU, temporarily uses eager attention, and restores the original modules/dtype/attention configuration afterward. The live-layer eligibility check is restricted to the recognized dense projection names and excludes expert-like modules; other layer groups use the clone path.
 
+Deferred grouped replay resolves the module-tree branch that owns each layer and snapshots that branch's masks and position IDs with the layer state. Both grouped-dataset construction and replay-batch construction use this context, so vision/audio branches do not inherit the first text branch's positions or mask; absent entries remain `None`.
+
 Layer scope disables fused rotation in its optimizer wrappers. Grouped runners currently choose AMP from the CUDA device type rather than consulting `opt_amp`; do not assume all low-level controls affect all scopes identically.
 
 Module seeds are derived with BLAKE2b from the base seed, layer index, and a name key. Module scope uses the full module name; grouped scopes use the terminal archetype. This is stronger isolation than simply giving every layer the same seed.
@@ -395,7 +397,7 @@ Identity state has zero angles and unit channel scales. A loader that only knows
 | `BACKEND.PAROQUANT_TRITON` / `ParoQuantTritonLinear` | CUDA and ROCm device types; Linux/Windows; Triton `>=2.0.0`, or `>=3.4.0` with GIL disabled; inherits four-bit/symmetry/dtype/adapter declarations | Autotunes decode-fused, prefill-fused, and temporary-dequantize-plus-matmul plans. Low-level GEMM helpers accept groups `32, 64, 128` or full width; group `16` is inherited at class level but not supported by those helpers. The kernels use only portable Triton ops, which is what the ROCm declaration is based on; AUTO still never picks it (`SUPPORTS_FORMATS[FORMAT.PAROQUANT] = 0`), so select it explicitly. |
 | `BACKEND.MLX` / `MlxParoLinear` | MLX/Metal implementation for Apple Silicon | MLX quantized matmul after staged or fused Metal rotation; returns the activation dtype. See [MLX on Apple Silicon](MLX-Apple-Silicon) for loader requirements. |
 
-The Triton GEMM has separate measured Ada (RTX 4090 / SM 8.9) and RDNA4 launch tables, with decode/medium/prefill row bands. Unregistered families keep the existing fallback launch policy. This changes inference scheduling, not the saved rotation/weight layout or AUTO priority; select `BACKEND.PAROQUANT_TRITON` explicitly. See the source-pinned [hardware tuning contract](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/hw-tuning-parity.md).
+The Triton GEMM has separate measured Ada (RTX 4090 / SM 8.9) and RDNA4 launch tables, with decode/medium/prefill row bands. Unregistered families keep the existing fallback launch policy. This changes inference scheduling, not the saved rotation/weight layout or AUTO priority; select `BACKEND.PAROQUANT_TRITON` explicitly. See the source-pinned [hardware tuning contract](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/docs/hw-tuning-parity.md).
 
 `ParoLinear.forward` flattens leading activation dimensions, rotates inputs, evaluates the quantized projection, applies an optional adapter to the **original unrotated input**, and restores the output shape. Dense dequantization is temporary; it is not a persistent dense-weight cache.
 
@@ -410,6 +412,8 @@ The Triton dequantizer normalizes strided `qweight`, `scales`, and `qzeros` to c
 `ParoQuantTritonLinear.forward` now also packs the flattened activation **before rotation**, fixing strided decode views such as `hidden_states[:, -1:, :]` that otherwise failed the fused rotation's contiguity check. GPT-QModel no longer registers `quant_method="paroquant"` as generic HF GPTQ; use the native loader so rotations and learned side state are restored rather than entering an incompatible homogeneous GPTQ path.
 
 `utils/paroquant.py` offers reference Torch rotations and a vectorized CPU rotation. The native extension is built from `gptqmodel_ext/paroquant/rotation.cu` through the shared JIT loader. Its fused rotation eligibility is narrower than the Python API: group size `128`, `krot` `1` or `8`, and eligible CUDA tensors. Unsupported cases fall back to Torch. Building the native extension requires the relevant Torch extension toolchain; merely installing Triton does not build it.
+
+For BF16 inputs, the reference and vectorized Torch rotations now keep the channel-scale multiplication and all Givens stages in FP32, then round once to BF16 at the end. This avoids accumulating a BF16 rounding after every stage. FP16 keeps its existing per-stage arithmetic; this change does not widen native-kernel eligibility.
 
 ```python
 def apply_paroquant_rotation(
@@ -500,7 +504,7 @@ Its model/calibration defaults are checkout-specific. Supply your own accessible
 
 ## Source files
 
-Paths below are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/a91d129baa30c40e202c755573182769ec242a4b):
+Paths below are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/722d9359afe8c120b9626b36985056c5115aa056):
 
 - `gptqmodel/quantization/config.py` — configuration, method/format values, metadata.
 - `gptqmodel/quantization/paroquant/optimization.py` — optimization, STE, pairing, result contract.

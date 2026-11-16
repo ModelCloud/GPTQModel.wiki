@@ -55,7 +55,7 @@ QQQ's quality optimization uses activation statistics and a quadratic, Hessian-w
 
 For the surrounding model lifecycle, see [Quantization Lifecycle](Quantization-Lifecycle). For ordinary GPTQ checkpoints, see [GPTQ](GPTQ).
 
-Implementation contracts on this page are checked against public source revision [`a91d129ba`](https://github.com/ModelCloud/GPTQModel/tree/a91d129baa30c40e202c755573182769ec242a4b); other releases and the reference implementation may differ.
+Implementation contracts on this page are checked against public source revision [`722d9359a`](https://github.com/ModelCloud/GPTQModel/tree/722d9359afe8c120b9626b36985056c5115aa056); other releases and the reference implementation may differ.
 
 ## Usage and configuration
 
@@ -65,7 +65,7 @@ Install GPT-QModel and the example's `datasets` dependency, and obtain access to
 
 For **native NVIDIA CUDA** inference, plan for Linux, compute capability ≥ 8.0, FP16 inputs, and a working QQQ JIT extension/toolchain. **AMD ROCm** uses compatible `QQQ_TORCH` operations rather than the CUDA-PTX native kernel. The portable class also supports FP16/BF16 and does not impose the native SM80 floor, but retains QQQ's shape/format constraints. Apple silicon has a separate [MLX path](#apple-silicon-two-distinct-mlx_qqq-components).
 
-Keep `sym=True`, `desc_act=False`, and `rotation=None`. Verify tile and group compatibility before an expensive run; [the backend table](#kernelbackend-reference) lists those limits. The source of this distinction is [`QQQLinear` versus `QQQTorchLinear`](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/qqq.py), not the shared PyTorch `cuda` device spelling.
+Keep `sym=True`, `desc_act=False`, and `rotation=None`. Verify tile and group compatibility before an expensive run; [the backend table](#kernelbackend-reference) lists those limits. The source of this distinction is [`QQQLinear` versus `QQQTorchLinear`](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/gptqmodel/nn_modules/qlinear/qqq.py), not the shared PyTorch `cuda` device spelling.
 
 
 ### Quantize and save a model
@@ -205,7 +205,7 @@ For each flattened input row/token, the runtime computes an absolute maximum, di
 
 This is runtime activation quantization. There is no static activation-scale calibration artifact to supply separately. Also, it does not turn `FORMAT.QQQ` into a generic GPTQ checkpoint: the QQQ packed representation must still be interpreted correctly.
 
-`QQQLinear.dynamic_quant()` computes the maximum and division by 127 in FP32, so tiny nonzero scales are not narrowed to FP16 before activation quantization. A zero row uses scale `1.0` and produces zero INT8 codes. Eligible contiguous CUDA inputs use an operation-local Triton quantizer; other inputs use the FP32 Torch implementation. The native CUDA backend now accepts **FP16 only** and quantizes that input directly; it no longer advertises BF16 while first narrowing it to FP16. AUTO selects `QQQTorchLinear` for BF16, keeping range/quantization arithmetic in FP32. The MLX runtime retains its separate FP16 activation/output-rounding semantics.
+`QQQLinear.dynamic_quant()` computes the maximum and division by 127 in FP32, so tiny nonzero scales are not narrowed to FP16 before activation quantization. A zero row uses scale `1.0` and produces zero INT8 codes. Eligible contiguous CUDA inputs use an operation-local Triton quantizer; other inputs use the FP32 Torch implementation. The native CUDA backend now accepts **FP16 only** and quantizes that input directly; it no longer advertises BF16 while first narrowing it to FP16. AUTO selects `QQQTorchLinear` for BF16, keeping range/quantization arithmetic in FP32. The Triton row quantizer propagates an input NaN through the row's FP32 scale, so INT8 conversion cannot silently hide it as a finite activation. The MLX runtime keeps BF16 inputs in BF16 before its FP32-reading Metal quantizer, avoiding an initial FP16 overflow for finite values above 65504; other input dtypes still stage through FP16. MLX retains its separate FP16 output-rounding semantics.
 
 Direct callers of `gptqmodel/nn_modules/qlinear/qqq_triton.py::dynamic_quant()` may pass strided activation views: the helper makes a contiguous copy before row-wise quantization. The higher-level `QQQLinear.dynamic_quant()` dispatch still requires contiguous input for its Triton branch and otherwise uses Torch; the helper fix does not change that selection rule.
 
@@ -265,7 +265,7 @@ The remaining shared placement, offload, adapter, telemetry, and Hessian configu
 
 QQQ packed modules can be reconstructed inside a `torch.device("meta")` context during checkpoint restore. Their fixed packing/unpacking permutations are inverted as Python lists and materialized explicitly on CPU, even while checkpoint weight buffers remain meta. This avoids attempting `tolist()` or copying data from a meta permutation tensor; the runtime moves real permutation metadata to the packed weight's device when needed. The metadata is not a dense weight cache, and this fix does not widen the supported checkpoint/resume model or processor set.
 
-If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
+If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
 
 ## Rotation and QQQ
 
@@ -282,6 +282,8 @@ Rotation, activation ordering, and packed-layout permutations are three differen
 Consequently, do not advertise `QQQConfig(rotation="hadamard")` as a supported round-trip recipe, and do not confuse the packer's permutations with automatic outlier-removing rotation. If experimenting with externally rotated models, rotation-aware model/runtime reconstruction is your responsibility; saving QQQ weights alone does not establish that compatibility. See [Rotation, Smoothing, and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning).
 
 ## Implementation internals
+
+The native workspace uses one lock per 64 output columns for each parallel batch-64 problem. This covers narrow `N=64` and `N=192` projections without the underallocation from the old `N // 128 * 16` formula. Direct `mul()` callers must supply zeroed scratch of at least `ceil(N / 64) * max_par` INT32 entries; feature widths still obey the native 64-column alignment.
 
 ### Quantizer API and results
 
@@ -341,7 +343,7 @@ For a layer with input width `K` and output width `N`:
 | `s_channel` | `(1, N)` | `torch.float32` | Per-output-channel scale |
 | `s_group` | `(K // group_size, N)` when the effective group size differs from `K`; `(0,)` otherwise | `torch.float16` | Group-scale ratios in QQQ order |
 | `bias` | `(N,)` when present | Initialized as `torch.float16` | Linear bias |
-| `workspace` | `N // 128 * 16` elements | `torch.int32` | Non-persistent native-kernel scratch |
+| `workspace` | `ceil(N / 64) * max_par` elements (`max_par=16`) | `torch.int32` | Zero-initialized, non-persistent native-kernel lock scratch |
 | `reduce_buffer` | `(max_par * 64, N)`, `max_par=16` | `torch.int` | Non-persistent accumulation scratch |
 
 `post_init()` normalizes channel scales to FP32 and group scales to FP16. `pack()` applies the QQQ weight/nibble and scale permutations and packs bounded chunks rather than retaining an expanded inference weight matrix. Its signature is:
@@ -371,7 +373,7 @@ Grouped packing requires `s_extra`; whole-row packing does not. Both runtimes co
 
 Both classes declare input/output widths divisible by 64 and use the inherited QQQ pairwise tile validation: at least one of `(64, 256)`, `(128, 128)`, `(128, 64)`, `(64, 128)` must divide `(K, N)`. A width pair that is merely divisible by 64 may therefore still be rejected. Grouped packing must also fit contiguous 128-column groups.
 
-**Native NVIDIA CUDA:** `QQQLinear.validate_device()` requires compute capability **at least 8.0**. Native ROCm is rejected before probing the Marlin-derived CUDA-PTX extension. **Portable Torch:** `QQQTorchLinear` sets `MARLIN_DEVICE_RESTRICTIONS=False` and overrides `validate_once()`; it does not inherit the native SM80 floor or native ROCm rejection. It declares AMD ROCm explicitly and avoids the QQQ GPU extension, subject to Torch operation, dtype, and QQQ tile checks. AUTO can select this portable class when the native candidate fails validation. These declarations are not benchmark or actual-device qualification. See [the pinned source](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/nn_modules/qlinear/qqq.py).
+**Native NVIDIA CUDA:** `QQQLinear.validate_device()` requires compute capability **at least 8.0**. Native ROCm is rejected before probing the Marlin-derived CUDA-PTX extension. **Portable Torch:** `QQQTorchLinear` sets `MARLIN_DEVICE_RESTRICTIONS=False` and overrides `validate_once()`; it does not inherit the native SM80 floor or native ROCm rejection. It declares AMD ROCm explicitly and avoids the QQQ GPU extension, subject to Torch operation, dtype, and QQQ tile checks. AUTO can select this portable class when the native candidate fails validation. These declarations are not benchmark or actual-device qualification. See [the pinned source](https://github.com/ModelCloud/GPTQModel/blob/722d9359afe8c120b9626b36985056c5115aa056/gptqmodel/nn_modules/qlinear/qqq.py).
 
 The Torch forward path tries these routes in order:
 
@@ -450,7 +452,7 @@ They accept nonempty rank-2 MLX weights in FP16/BF16/FP32 and an FP32 inverse-He
 
 **Inference transfer** uses `QQQMlxQuantLinear` in `nn_modules/qlinear/mlx.py` and `MlxQQQLinear` in `nn_modules/qlinear/mlx_qqq.py`. The holder declares Darwin/MPS, 4-bit QQQ source weights, group sizes `-1`/`128`, FP16 source compatibility, no adapters/training, and 64-divisible dimensions, then checks the exact source buffer layout.
 
-Whole-row signed nibbles transfer to MLX affine **4-bit** storage without requantizing their values. Grouped QQQ transfers its rounded effective INT8 values into affine **8-bit** storage; that transfer preserves QQQ arithmetic but is not a 4-bit-memory claim for the MLX runtime. `MlxQQQLinear` dynamically quantizes activations per token, applies input/channel scales and FP16 rounding, adds bias, and restores the activation dtype; its finalize kernel handles FP16/BF16/FP32 outputs. Transfer fails rather than silently requantizing incompatible packed QQQ state.
+Whole-row signed nibbles transfer to MLX affine **4-bit** storage without requantizing their values. Grouped QQQ transfers its rounded effective INT8 values into affine **8-bit** storage; that transfer preserves QQQ arithmetic but is not a 4-bit-memory claim for the MLX runtime. `MlxQQQLinear` keeps BF16 activation operands wide before dynamic per-token quantization (other dtypes stage through FP16), applies input/channel scales and FP16 rounding, adds bias, and restores the activation dtype; its finalize kernel handles FP16/BF16/FP32 outputs. Transfer fails rather than silently requantizing incompatible packed QQQ state.
 
 See [MLX on Apple Silicon](MLX-Apple-Silicon) for installation, model conversion, and runtime entry points.
 
@@ -477,7 +479,7 @@ The in-memory module created by `quantize()` now uses the same dtype gate as rel
 
 ## Source files
 
-The behavior above follows the implementation at [a91d129ba](https://github.com/ModelCloud/GPTQModel/commit/a91d129baa30c40e202c755573182769ec242a4b). Relevant paths in the repository:
+The behavior above follows the implementation at [722d9359a](https://github.com/ModelCloud/GPTQModel/commit/722d9359afe8c120b9626b36985056c5115aa056). Relevant paths in the repository:
 
 | Path | Responsibility |
 | --- | --- |
