@@ -55,7 +55,7 @@ QQQ's quality optimization uses activation statistics and a quadratic, Hessian-w
 
 For the surrounding model lifecycle, see [Quantization Lifecycle](Quantization-Lifecycle). For ordinary GPTQ checkpoints, see [GPTQ](GPTQ).
 
-Implementation contracts on this page are checked against public source revision [`504769ea8`](https://github.com/ModelCloud/GPTQModel/tree/504769ea83877b5da7d723304d284f50e5a2c27c); other releases and the reference implementation may differ.
+Implementation contracts on this page are checked against public source revision [`2ed6a6e4f`](https://github.com/ModelCloud/GPTQModel/tree/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd); other releases and the reference implementation may differ.
 
 ## Usage and configuration
 
@@ -65,7 +65,7 @@ Install GPT-QModel and the example's `datasets` dependency, and obtain access to
 
 For **native NVIDIA CUDA** inference, plan for Linux, compute capability ≥ 8.0, FP16 inputs, and a working QQQ JIT extension/toolchain. **AMD ROCm** uses compatible `QQQ_TORCH` operations rather than the CUDA-PTX native kernel. The portable class also supports FP16/BF16 and does not impose the native SM80 floor, but retains QQQ's shape/format constraints. Apple silicon has a separate [MLX path](#apple-silicon-two-distinct-mlx_qqq-components).
 
-Keep `sym=True`, `desc_act=False`, and `rotation=None`. Verify tile and group compatibility before an expensive run; [the backend table](#kernelbackend-reference) lists those limits. The source of this distinction is [`QQQLinear` versus `QQQTorchLinear`](https://github.com/ModelCloud/GPTQModel/blob/504769ea83877b5da7d723304d284f50e5a2c27c/gptqmodel/nn_modules/qlinear/qqq.py), not the shared PyTorch `cuda` device spelling.
+Keep `sym=True`, `desc_act=False`, and `rotation=None`. Verify tile and group compatibility before an expensive run; [the backend table](#kernelbackend-reference) lists those limits. The source of this distinction is [`QQQLinear` versus `QQQTorchLinear`](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/nn_modules/qlinear/qqq.py), not the shared PyTorch `cuda` device spelling.
 
 
 ### Quantize and save a model
@@ -265,7 +265,7 @@ The remaining shared placement, offload, adapter, telemetry, and Hessian configu
 
 QQQ packed modules can be reconstructed inside a `torch.device("meta")` context during checkpoint restore. Their fixed packing/unpacking permutations are inverted as Python lists and materialized explicitly on CPU, even while checkpoint weight buffers remain meta. This avoids attempting `tolist()` or copying data from a meta permutation tensor; the runtime moves real permutation metadata to the packed weight's device when needed. The metadata is not a dense weight cache, and this fix does not widen the supported checkpoint/resume model or processor set.
 
-If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/504769ea83877b5da7d723304d284f50e5a2c27c/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
+If an older revision fails in `QQQLinear._get_perms()` while restoring packed modules, upgrade rather than editing packed checkpoint tensors. See the [restore contract](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/quantization-lifecycle-contracts.md#qqq-permutation-tables-during-checkpoint-restore) and [checkpoint troubleshooting](Troubleshooting-and-FAQ#checkpoint-resume-and-interruption-recovery).
 
 When packed `QQQLinear` modules are rehomed to `QQQTorchLinear`, the target's failed-shape cache is initialized lazily before clearing it. Class switching therefore no longer assumes the portable constructor already ran, and the packed buffers remain intact for the first portable forward.
 
@@ -319,7 +319,7 @@ These are method signatures, not a standalone script. `Quantizer` in the same fi
 
 The seventh result is the actual diagonal damping value (`damp_percent * mean(diag(H))`), although the processor names its local variable `damp_percent`. The dedicated fallback routine returns `0.0` in that slot. Normal-path numeric loss is the summed Hessian-scaled column error divided by the captured token count; fallback paths may return a descriptive string instead.
 
-A classified allocation failure during inverse-Hessian factorization on a CUDA-namespace device (including HIP-backed ROCm) automatically retries the failed step on CPU, then completes the remaining steps there. The solver rebinds the factor after each Cholesky/inverse step so it no longer retains the original dense Hessian through the block pass. It moves working weights and static-group scales/zeros to CPU and refits the active quantizer. This recognizes solver workspace/handle failures such as `CUSOLVER_STATUS_ALLOC_FAILED` and `HIPSOLVER_STATUS_ALLOC_FAILED`, not only explicit OOM messages. It is separate from sample-count fallback and needs no new flag; host workspace is still required. See the [QQQ solver](https://github.com/ModelCloud/GPTQModel/blob/504769ea83877b5da7d723304d284f50e5a2c27c/gptqmodel/quantization/qqq.py).
+A classified allocation failure during inverse-Hessian factorization on a CUDA-namespace device (including HIP-backed ROCm) automatically retries the failed step on CPU, then completes the remaining steps there. The solver rebinds the factor after each Cholesky/inverse step so it no longer retains the original dense Hessian through the block pass. It moves working weights and static-group scales/zeros to CPU and refits the active quantizer. This recognizes solver workspace/handle failures such as `CUSOLVER_STATUS_ALLOC_FAILED` and `HIPSOLVER_STATUS_ALLOC_FAILED`, not only explicit OOM messages. It is separate from sample-count fallback and needs no new flag; host workspace is still required. See the [QQQ solver](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/quantization/qqq.py).
 
 If **no calibration samples** reach a module, QQQ warns and forces data-independent RTN before treating zero Hessian columns as dead. This also applies with `fallback=None`, a disabled threshold, or a different configured strategy, preventing an unvisited expert from becoming all-zero solely because it was not routed. The guard releases its Hessian state and returns through `_fallback_quantize()`.
 
@@ -353,9 +353,9 @@ For a layer with input width `K` and output width `N`:
 | `s_channel` | `(1, N)` | `torch.float32` | Per-output-channel scale |
 | `s_group` | `(K // group_size, N)` when the effective group size differs from `K`; `(0,)` otherwise | `torch.float16` | Group-scale ratios in QQQ order |
 | `bias` | `(N,)` when present | Initialized as `torch.float16` | Linear bias |
-| `workspace` | `ceil(N / 64) * max_par` elements (`max_par=16`) | `torch.int32` | Zero-initialized, non-persistent native-kernel lock scratch |
+| `workspace` | `ceil(N / 64) * max_par` elements (`max_par=16`) | `torch.int32` | Retained non-persistent compatibility buffer; native forwards use fresh per-call locks of this size |
 
-Native accumulation scratch is allocated per call with `torch.empty`: `_reduce_scratch()` returns a contiguous `(max_par * 64, N)` INT32 tensor, with `max_par=16`, for both eager and `torch.compile` execution. The kernel writes each scratch slice before reading it, so zero-initialization is unnecessary. Each call owns its buffer and releases it to the Torch caching allocator after use; a process-wide device/stream cache no longer pins reduction storage after model deletion. Allocator-reserved memory may remain reusable. Per-module `workspace` lock scratch remains separate; reduction-buffer isolation is not a blanket guarantee of arbitrary concurrent calls on the same module. Neither scratch allocation is part of the saved packed-weight payload. See [kernel scratch lifetime](https://github.com/ModelCloud/GPTQModel/blob/504769ea83877b5da7d723304d284f50e5a2c27c/docs/kernel-scratch-lifecycle.md).
+Native accumulation scratch is allocated per call with `torch.empty`: `_reduce_scratch()` returns a contiguous `(max_par * 64, N)` INT32 tensor, with `max_par=16`, for both eager and `torch.compile` execution. The kernel writes each scratch slice before reading it, so zero-initialization is unnecessary. `_split_k_locks()` separately allocates a fresh zeroed INT32 lock array of `ceil(N / 64) * max_par` entries for every forward. The kernel no longer reads the registered `workspace` buffer, so overlapping calls cannot corrupt each other's shared split-K counters. Each call releases its scratch to the Torch caching allocator after use; allocator-reserved memory may remain reusable. Neither scratch allocation is part of the saved packed-weight payload. See [kernel scratch lifetime](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/kernel-scratch-lifecycle.md).
 
 `post_init()` normalizes channel scales to FP32 and group scales to FP16. `pack()` applies the QQQ weight/nibble and scale permutations and packs bounded chunks rather than retaining an expanded inference weight matrix. Its signature is:
 
@@ -386,7 +386,7 @@ Both classes declare input/output widths divisible by 64 and use the inherited Q
 
 The processor checks each selected module's tile geometry during preprocessing, before its quantization task is created. An unsupported shape raises `ValueError` naming the module, dimensions, and accepted tiles, with a suggestion to exclude it using a `-:` dynamic rule. For example, Mamba's `8192 -> 288` projection cannot use these tiles. The portable QQQ reader has the same shape restriction; QQQ does not silently leave that projection dense or wait until final packing to report the error. Capture-only and dynamically excluded modules are not packed.
 
-**Native NVIDIA CUDA:** `QQQLinear.validate_device()` requires compute capability **at least 8.0**. Native ROCm is rejected before probing the Marlin-derived CUDA-PTX extension. **Portable Torch:** `QQQTorchLinear` sets `MARLIN_DEVICE_RESTRICTIONS=False` and overrides `validate_once()`; it does not inherit the native SM80 floor or native ROCm rejection. It declares AMD ROCm explicitly and avoids the QQQ GPU extension, subject to Torch operation, dtype, and QQQ tile checks. AUTO can select this portable class when the native candidate fails validation. These declarations are not benchmark or actual-device qualification. See [the pinned source](https://github.com/ModelCloud/GPTQModel/blob/504769ea83877b5da7d723304d284f50e5a2c27c/gptqmodel/nn_modules/qlinear/qqq.py).
+**Native NVIDIA CUDA:** `QQQLinear.validate_device()` requires compute capability **at least 8.0**. Native ROCm is rejected before probing the Marlin-derived CUDA-PTX extension. **Portable Torch:** `QQQTorchLinear` sets `MARLIN_DEVICE_RESTRICTIONS=False` and overrides `validate_once()`; it does not inherit the native SM80 floor or native ROCm rejection. It declares AMD ROCm explicitly and avoids the QQQ GPU extension, subject to Torch operation, dtype, and QQQ tile checks. AUTO can select this portable class when the native candidate fails validation. These declarations are not benchmark or actual-device qualification. See [the pinned source](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/nn_modules/qlinear/qqq.py).
 
 The Torch forward path tries these routes in order:
 
@@ -495,7 +495,7 @@ The in-memory module created by `quantize()` now uses the same dtype gate as rel
 
 ## Source files
 
-The behavior above follows the implementation at [67c9dc757](https://github.com/ModelCloud/GPTQModel/commit/504769ea83877b5da7d723304d284f50e5a2c27c). Relevant paths in the repository:
+The behavior above follows the implementation at [67c9dc757](https://github.com/ModelCloud/GPTQModel/commit/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd). Relevant paths in the repository:
 
 | Path | Responsibility |
 | --- | --- |
