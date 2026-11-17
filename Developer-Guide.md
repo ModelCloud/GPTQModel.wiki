@@ -41,7 +41,7 @@ Extend GPT-QModel without guessing where a change belongs. This guide is for con
 | A new packed execution path | [Add a backend](#add-an-inference-backend) | [Kernel contracts](Kernel-Backends-Reference) · [Packing](Packing-Formats-and-Compatibility) |
 | A new architecture | [Add a definition](#add-a-model-definition) | [Module plans and tests](Module-Plan-Guide) |
 
-**Before editing:** read the [public AGENTS.md at the target revision](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/AGENTS.md) and the skills relevant to your subsystem. This page retains detailed historical references; the pinned source and its current rules govern implementation. Keep NVIDIA CUDA and AMD ROCm contracts explicit; declarations and mocked dispatch do not qualify numerical behavior on actual hardware.
+**Before editing:** read the [public AGENTS.md at the target revision](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/AGENTS.md) and the skills relevant to your subsystem. This page retains detailed historical references; the pinned source and its current rules govern implementation. Keep NVIDIA CUDA and AMD ROCm contracts explicit; declarations and mocked dispatch do not qualify numerical behavior on actual hardware.
 
 **Next:** choose one focused path above, preserve its invariants, and use [Running tests](#running-tests) plus the [review checklist](#pitfalls-and-review-checklist). End users can skip this page and start at [Quickstart](Installation-and-Quickstart).
 
@@ -49,7 +49,7 @@ Extend GPT-QModel without guessing where a change belongs. This guide is for con
 
 GPT-QModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
 
-This guide describes the source tree at revision [`e50c7825f`](https://github.com/ModelCloud/GPTQModel/tree/e50c7825f3ca5e4279f77568e23653265e2f5b45), whose `gptqmodel/version.py` declares `7.12.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
+This guide describes the source tree at revision [`162e34541`](https://github.com/ModelCloud/GPTQModel/tree/162e34541d5e4a87d75c1365a44b87dbc5f38a2c), whose `gptqmodel/version.py` declares `7.12.0`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
 
 Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors](Looper-Processors), [QuantizeConfig Reference](QuantizeConfig-Reference), and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). This page explains how to extend those systems and what must be validated before a change is ready.
 
@@ -103,7 +103,7 @@ Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors]
 | `gptqmodel/quantization/quantizer.py` | Scalar/group quantizer primitives, parameter finding, MSE search, `Quantizer`, `QQQQuantizer`. |
 | `gptqmodel/quantization/gptq.py`, `gptaq.py`, `foem.py`, `qqq.py` | Algorithm implementations and associated calibration/statistics work. |
 | `gptqmodel/quantization/awq/` | AWQ search, scaling, clipping, and supporting modules. |
-| `gptqmodel/quantization/paroquant/`, `rotation/` | ParoQuant optimization and rotation implementations. |
+| `gptqmodel/quantization/paro/`, `rotation/` | Paro optimization and rotation implementations. |
 | `gptqmodel/looper/` | Processors, layer/subset execution, capture, execution configuration, checkpoint adapters/store/continuation. |
 | `gptqmodel/nn_modules/qlinear/` | Quantized linear base hierarchy, concrete backend classes, runtime-cache helpers, quantized representation/forward paths. |
 | `gptqmodel/nn_modules/triton_utils/` | Triton dequantization and GEMM support. |
@@ -121,7 +121,7 @@ Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors]
 | `gptqmodel_ext/exllamav2/`, `exllamav3/` | ExLlama native implementations and bindings. |
 | `gptqmodel_ext/marlin/` | GPTQ/AWQ repacking, FP16/BF16 Marlin GEMM sources, generated kernel support. |
 | `gptqmodel_ext/machete/`, `cutlass_extensions/` | CUTLASS-based Machete implementation, code generation, shared native helpers. Machete's `Readme.md` documents its prepacking and code-generation model; it is not the public GPT-QModel loading API. |
-| `gptqmodel_ext/swordfish/`, `qqq/`, `vptq/`, `paroquant/` | Native operators for the corresponding kernel/method families. |
+| `gptqmodel_ext/swordfish/`, `qqq/`, `vptq/`, `paro/` | Native operators for the corresponding kernel/method families. |
 | `gptqmodel_ext/gptq_block/` | GPTQ block quantization operators. |
 | `gptqmodel_ext/hadamard/` | Hadamard-transform operators. |
 | `gptqmodel_ext/int4_qzero_group_scaled_cpu/` | CPU packed INT4 operations, AVX512 support, bindings, packing helpers, and provenance notice. |
@@ -221,7 +221,7 @@ Before calling poor output a quantization regression, establish a non-quantized 
 | `QQQ` | `"qqq"` |
 | `AWQ` | `"awq"` |
 | `EXL3` | `"exl3"` |
-| `PARO` | `"paroquant"` |
+| `PARO` | `"paro"` |
 | `VPTQ` | `"vptq"` |
 
 `FORMAT` has these separate serialized-layout identifiers:
@@ -243,13 +243,13 @@ Before calling poor output a quantization regression, establish a non-quantized 
 | `GEMV` | `"gemv"` |
 | `GEMV_FAST` | `"gemv_fast"` |
 | `LLM_AWQ` | `"llm-awq"` |
-| `PAROQUANT` | `"paroquant"` |
+| `PARO` | `"paro"` |
 
 Do not add a `METHOD` for every optimization switch. GPTAQ/FOEM are configured through the GPTQ config/processor path. RTN has a concrete config and weight-only lifecycle but is not an additional `METHOD` member. Conversely, a genuinely different on-disk representation needs explicit format handling; renaming metadata without changing pack/load semantics is not a conversion.
 
 ### 2. Add and normalize the config
 
-Use the existing concrete config pattern (`GPTQConfig`, `AWQConfig`, `QQQConfig`, `ParoQuantConfig`, etc.). `QuantizeConfig` is a backward-compatible factory whose metaclass selects a concrete class. Review all of these integration points in `config.py`:
+Use the existing concrete config pattern (`GPTQConfig`, `AWQConfig`, `QQQConfig`, `ParoConfig`, etc.). `QuantizeConfig` is a backward-compatible factory whose metaclass selects a concrete class. Review all of these integration points in `config.py`:
 
 | Integration point | Required work |
 | --- | --- |
@@ -295,9 +295,9 @@ Subclass `LoopProcessor` and declare a `ProcessorLifecycleConfig` for forward, c
 | `activation_capture` | `False` | Enable capture-only modules/hooks, including `:?` entries. |
 | `capture_layer_context` | `False` | Retain the original pre-process layer input/output context even when post-process replay supplies the authoritative next-layer cache. |
 
-The current GPTQ processor explicitly enables subset early stop and post-process replay. AWQ and ParoQuant also need activation capture. Weight-only processing does not need calibration forwarding. Copying one processor's flags without its lifecycle requirements can silently change the activations received by later layers.
+The current GPTQ processor explicitly enables subset early stop and post-process replay. AWQ and Paro also need activation capture. Weight-only processing does not need calibration forwarding. Copying one processor's flags without its lifecycle requirements can silently change the activations received by later layers.
 
-`CalibrationTypes` declares module-input coverage and `CheckpointSupport` declares the processor's primary/secondary role; unsupported chains fail before quantization starts. `QuantizationRunPlan` records the ordered chain, backends, and format for inspection through `model.quantization_run_plan.describe()`. A module's first matching ordered `dynamic` rule becomes an immutable `ResolvedModuleConfig` snapshot; `ModuleConstructorConfig` carries its effective packing/restore settings, including method-specific options. See the [lifecycle contracts](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/quantization-lifecycle-contracts.md) and [Looper Processors](Looper-Processors#forward-calibration-and-lifecycle-contracts).
+`CalibrationTypes` declares module-input coverage and `CheckpointSupport` declares the processor's primary/secondary role; unsupported chains fail before quantization starts. `QuantizationRunPlan` records the ordered chain, backends, and format for inspection through `model.quantization_run_plan.describe()`. A module's first matching ordered `dynamic` rule becomes an immutable `ResolvedModuleConfig` snapshot; `ModuleConstructorConfig` carries its effective packing/restore settings, including method-specific options. See the [lifecycle contracts](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/quantization-lifecycle-contracts.md) and [Looper Processors](Looper-Processors#forward-calibration-and-lifecycle-contracts).
 
 The main override points are:
 
@@ -330,11 +330,11 @@ def process(
 
 `submodule_finalize()` and `finalize()` are invoked in reverse processor order. Do not destroy state before a following processor such as EoRA consumes it. Handle concurrent devices, stream synchronization, shared input caches, and cleanup without assuming single-threaded execution.
 
-`DeviceThreadPool` task and warmup failures now propagate through `future.result()` rather than calling `os._exit(1)`, so caller `try/finally`, checkpoint cleanup, and interpreter teardown can run. A failed warmup remains a cached worker error. Shutdown drains already accepted work and rejects later submissions; multi-lock scopes acquire each distinct lock once. These are error/lifecycle contracts, not new runtime switches. See [worker error propagation](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/thread-pool-error-contract.md).
+`DeviceThreadPool` task and warmup failures now propagate through `future.result()` rather than calling `os._exit(1)`, so caller `try/finally`, checkpoint cleanup, and interpreter teardown can run. A failed warmup remains a cached worker error. Shutdown drains already accepted work and rejects later submissions; multi-lock scopes acquire each distinct lock once. These are error/lifecycle contracts, not new runtime switches. See [worker error propagation](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/thread-pool-error-contract.md).
 
 ### 5. Wire model orchestration and exports
 
-`BaseQModel.quantize()` in `models/base.py` chooses packing/export behavior and constructs the processor chain. It explicitly dispatches EXL3, QQQ, VPTQ, AWQ, and ParoQuant processors; GPTQ uses `GPTQProcessor`; weight-only paths use `WeightOnlyProcessor`. Optional native capture/EoRA stages alter the chain.
+`BaseQModel.quantize()` in `models/base.py` chooses packing/export behavior and constructs the processor chain. It explicitly dispatches EXL3, QQQ, VPTQ, AWQ, and Paro processors; GPTQ uses `GPTQProcessor`; weight-only paths use `WeightOnlyProcessor`. Optional native capture/EoRA stages alter the chain.
 
 Update both algorithm selection and exported-layout selection. Add an inference representation capable of reloading the result, implement the writer/loader metadata, and test a fresh-process reload. `FORMAT.MARLIN` is rejected for new quantization; GPTQ checkpoints can use the Marlin inference backend without exporting the deprecated layout. GPTQ BitBLAS is an inference repack path, not a direct quantization export.
 
@@ -542,7 +542,7 @@ Calibrate identical work on the target machine before interpreting a comparison:
 python scripts/bench_ab.py --self-check
 ```
 
-For custom workloads, import `ab` and `format_result` from `scripts.bench_ab` and supply the two callables. The default synchronizer targets PyTorch's current CUDA device; for another device pass both `warm_gpu_device` and a matching `sync` callable. For CPU timing on a GPU host, pass `sync=lambda: None` and `warm_gpu_seconds=0`. Record the exact workload, round medians/spread, self-control noise, and whether the result measures a kernel or a model forward. See the [benchmark methodology](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/benchmark-methodology.md) and [helper source](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/scripts/bench_ab.py) for the protocol and parameters.
+For custom workloads, import `ab` and `format_result` from `scripts.bench_ab` and supply the two callables. The default synchronizer targets PyTorch's current CUDA device; for another device pass both `warm_gpu_device` and a matching `sync` callable. For CPU timing on a GPU host, pass `sync=lambda: None` and `warm_gpu_seconds=0`. Record the exact workload, round medians/spread, self-control noise, and whether the result measures a kernel or a model forward. See the [benchmark methodology](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/benchmark-methodology.md) and [helper source](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/scripts/bench_ab.py) for the protocol and parameters.
 
 ## Formatting and lint
 
@@ -627,13 +627,13 @@ Before publishing, check Markdown links and anchors, SVG XML and text bounds, ex
 
 ## Source files
 
-- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/AGENTS.md)
+- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/AGENTS.md)
 - `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`
 - `.agents/skills/gptqmodel-tokenizer-normalization/SKILL.md`
 - `gptqmodel/__init__.py`, `gptqmodel/version.py`, `gptqmodel/extension.py`
 - `gptqmodel/models/auto.py`, `base.py`, `loader.py`, `writer.py`, `_const.py`
 - `gptqmodel/models/definitions/llama.py`, `gptqmodel/models/definitions/`
-- `gptqmodel/quantization/config.py`, `quantizer.py`, `gptq.py`, `qqq.py`, `awq/`, `paroquant/`
+- `gptqmodel/quantization/config.py`, `quantizer.py`, `gptq.py`, `qqq.py`, `awq/`, `paro/`
 - `gptqmodel/looper/loop_processor.py`, `gptq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `_runtime_cache.py`
 - `gptqmodel/utils/importer.py`, `backend.py`, `cpp.py`, `env.py`, `logger.py`, `hf.py`

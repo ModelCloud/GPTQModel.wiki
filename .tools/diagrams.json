@@ -617,7 +617,7 @@
   {
     "page": "ParoQuant",
     "title": "Learned coordinates and packed inference",
-    "subtitle": "ParoQuant stores transformed weights together with required rotation metadata.",
+    "subtitle": "Paro stores transformed weights together with required rotation metadata.",
     "lanes": [
       {
         "label": "Module-scope optimization",
@@ -653,7 +653,7 @@
           },
           {
             "title": "Evaluate packed weights",
-            "detail": "Project transformed inputs using a compatible ParoQuant backend"
+            "detail": "Project transformed inputs using a compatible Paro backend"
           },
           {
             "title": "Restore output shape",
@@ -664,10 +664,10 @@
     ],
     "note": "Independent optimization and execution concerns. Grouped scopes use layer replay objectives; zero epochs skip updates, not export. Packing is not a resume checkpoint.",
     "sources": [
-      "gptqmodel/quantization/paroquant/optimization.py",
-      "gptqmodel/looper/paroquant_processor.py",
-      "gptqmodel/nn_modules/qlinear/paroquant.py",
-      "gptqmodel/utils/paroquant.py"
+      "gptqmodel/quantization/paro/optimization.py",
+      "gptqmodel/looper/paro_processor.py",
+      "gptqmodel/nn_modules/qlinear/paro.py",
+      "gptqmodel/utils/paro.py"
     ]
   },
   {

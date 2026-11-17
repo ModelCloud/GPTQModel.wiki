@@ -18,7 +18,7 @@
 - [`AWQProcessor`](#awqprocessor)
 - [`QQQProcessor`](#qqqprocessor)
 - [`VPTQProcessor`](#vptqprocessor)
-- [`ParoQuantProcessor`](#paroquantprocessor)
+- [`ParoProcessor`](#paroprocessor)
 - [`EXL3Processor`](#exl3processor)
 - [`EoraProcessor`](#eoraprocessor)
 - [`NativeProcessor`](#nativeprocessor)
@@ -47,18 +47,18 @@ Understand who captures statistics, solves weights, replays activations, and ins
 
 **Prerequisite:** understand the public [Quantization Lifecycle](Quantization-Lifecycle). Calibration-based processors and the weight-only lifecycle are different paths. A reconstructed weight used for replay is not the final packed inference representation; a solve loss is not held-out model quality.
 
-For the integrated target, compare this detailed reference with [BaseQModel](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/models/base.py) and the [looper source](https://github.com/ModelCloud/GPTQModel/tree/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/looper). Method-specific objectives remain in each [method guide](Choosing-a-Method-and-Dtype).
+For the integrated target, compare this detailed reference with [BaseQModel](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/models/base.py) and the [looper source](https://github.com/ModelCloud/GPTQModel/tree/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/looper). Method-specific objectives remain in each [method guide](Choosing-a-Method-and-Dtype).
 
 **Next:** trace the selected processor, then use [Developer Guide](Developer-Guide) for contribution rules or [Troubleshooting](Troubleshooting-and-FAQ) for user-facing failures.
 
 ## 🆕 Target-revision additions and dispatch
 
-At the integrated target revision `e50c7825f`, [quantization_run_plan.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/models/quantization_run_plan.py) selects processor steps and resolves their classes. `BaseQModel._quantize_with_calibration()` instantiates that ordered plan and passes it to `ModuleLooper`; selection is not a plugin registry inside the looper. The historical inventory below predates these additions:
+At the integrated target revision `162e34541`, [quantization_run_plan.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/models/quantization_run_plan.py) selects processor steps and resolves their classes. `BaseQModel._quantize_with_calibration()` instantiates that ordered plan and passes it to `ModuleLooper`; selection is not a plugin registry inside the looper. The historical inventory below predates these additions:
 
 | Path | Processor and lifecycle | Practical implication |
 | --- | --- | --- |
-| `METHOD.MACAQ` | [`MacaqProcessor`](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/looper/macaq_processor.py), direct `LoopProcessor` subclass; calibration capture and replay required | Captures Hessians, solves MXFP4 plus transform state, reconstructs original-frame weights for replay, and packs with a resolved MACaQ Torch/Triton backend. See [MACaQ](MACaQ) for math and limits. |
-| `FP8Config(gsq_calibration=True, ...)` | [`FP8GSQProcessor`](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/looper/fp8_gsq_processor.py), subclass of `WeightOnlyProcessor` but explicitly **not** weight-only at runtime | Requires enabled GSQ, calibration, and row/block scales. Captures statistics, fits FP8 bytes, replays reconstructed weights, and exports the fitted payload without refitting. See [FP8 GSQ](FP8-and-NVFP4#gsq-refinement). |
+| `METHOD.MACAQ` | [`MacaqProcessor`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/looper/macaq_processor.py), direct `LoopProcessor` subclass; calibration capture and replay required | Captures Hessians, solves MXFP4 plus transform state, reconstructs original-frame weights for replay, and packs with a resolved MACaQ Torch/Triton backend. See [MACaQ](MACaQ) for math and limits. |
+| `FP8Config(gsq_calibration=True, ...)` | [`FP8GSQProcessor`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/looper/fp8_gsq_processor.py), subclass of `WeightOnlyProcessor` but explicitly **not** weight-only at runtime | Requires enabled GSQ, calibration, and row/block scales. Captures statistics, fits FP8 bytes, replays reconstructed weights, and exports the fitted payload without refitting. See [FP8 GSQ](FP8-and-NVFP4#gsq-refinement). |
 | Ordinary NF12 conversion | `WeightOnlyProcessor` direct packing; `weight_only_nf12` log label | No activation solve; preserve BF16 bits and method-specific escape state. See [NF12](NF12). |
 | `tt-blockfloat` checkpoint loading | No quantization looper producer; `TTBlockfloatConfig` describes an inference checkpoint | Do not call `quantize()` to make this format. The dedicated script and standalone helper are separate routes in [Tenstorrent](Tenstorrent). |
 
@@ -68,7 +68,7 @@ Ordinary FP8 conversion remains weight-only; the explicit calibrated GSQ mode ab
 
 Processors implement the algorithm-specific part of quantization: calibration hooks, statistics or activation capture, numerical conversion, reconstruction for sequential replay, packed-module installation, and adapter generation. The looper owns scheduling; the processor owns the work and state that scheduling invokes.
 
-This reference covers every direct `LoopProcessor` subclass in `gptqmodel/looper/` at source revision [`e50c7825f`](https://github.com/ModelCloud/GPTQModel/tree/e50c7825f3ca5e4279f77568e23653265e2f5b45), including the planning-only `ModulePreProcessor`. For the full call graph, stages, device pools, offload policy, and resume transactions, read [Quantization Lifecycle](Quantization-Lifecycle).
+This reference covers every direct `LoopProcessor` subclass in `gptqmodel/looper/` at source revision [`162e34541`](https://github.com/ModelCloud/GPTQModel/tree/162e34541d5e4a87d75c1365a44b87dbc5f38a2c), including the planning-only `ModulePreProcessor`. For the full call graph, stages, device pools, offload policy, and resume transactions, read [Quantization Lifecycle](Quantization-Lifecycle).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -113,7 +113,7 @@ Selection is implemented in `BaseQModel._quantize_with_calibration()`, not in a 
 | `METHOD.AWQ` | `AWQProcessor` | Optional source preprocessor and EoRA |
 | `METHOD.QQQ` | `QQQProcessor` | Optional source preprocessor and EoRA |
 | `METHOD.VPTQ` | `VPTQProcessor` | Optional source preprocessor and EoRA |
-| `METHOD.PARO` | `ParoQuantProcessor` | Optional source preprocessor and EoRA |
+| `METHOD.PARO` | `ParoProcessor` | Optional source preprocessor and EoRA |
 | `METHOD.EXL3` | `EXL3Processor` | `EXL3Config` inherits `PreProcessorConfig`, including `preprocessors`, `smoother`, and `smooth`; eligible AUTO_NF12 sources are restored at `quant_source`. Adapter/EoRA, GPTAQ, and FOEM remain rejected |
 | `qcfg.preprocessors` nonempty | No change to primary method | `ModulePreProcessor` before the primary processor |
 | `qcfg.gptaq is not None` | Numerical task chosen inside `GPTQProcessor` on the GPTQ branch | `NativeProcessor` inserted at the beginning |
@@ -124,7 +124,7 @@ Selection is implemented in `BaseQModel._quantize_with_calibration()`, not in a 
 
 Thus a representative extended GPTQ chain is `NativeProcessor -> ModulePreProcessor -> GPTQProcessor -> EoraProcessor`, when the corresponding supported settings apply. The native insertion is conditional: FOEM with nonpositive alpha does not trigger that capture insertion. An ordinary GPTQ run has just the primary processor unless additional features are configured.
 
-AWQ and ParoQuant construction passes the model wrapper and underlying model into their constructors; post-initialization receives the effective `CalibrationConfig.batch_size` explicitly. EoRA receives `CalibrationConfig.adapter_dataset` or, if absent, `dataset`, with the same preparation policy and sink exclusion disabled. The weight-only branch ignores calibration and rejects LoRA/EoRA, GPTAQ, and FOEM.
+AWQ and Paro construction passes the model wrapper and underlying model into their constructors; post-initialization receives the effective `CalibrationConfig.batch_size` explicitly. EoRA receives `CalibrationConfig.adapter_dataset` or, if absent, `dataset`, with the same preparation policy and sink exclusion disabled. The weight-only branch ignores calibration and rejects LoRA/EoRA, GPTAQ, and FOEM.
 
 ## `LoopProcessor` base contract
 
@@ -182,7 +182,7 @@ class ForwardConfig:
 | `required` | Needs activation forward/capture; false permits a quantization-only subset pass |
 | `replay_after_process` | Authoritative next-layer outputs come from a replay after processing, not the pre-solve subset forward |
 | `all_modules_in_single_pass` | Merges a layer's capture subsets; cached batches are still forwarded individually |
-| `subset_early_stop` | Allows capture to stop once the last required subset hook fires |
+| `subset_early_stop` | Allows capture to stop after every required subset member fires in the current batch; pending members and stop flags reset before the next batch |
 | `activation_capture` | Enables capture-only module/hook participation, including model-tree capture markers |
 | `capture_layer_context` | Preserves pristine layer inputs/kwargs/outputs for a processor that needs them despite later replay |
 
@@ -196,7 +196,7 @@ Effective constructor policies, assuming the default `required=True` where it is
 | `AWQProcessor` | Yes | Yes | No | Yes | Yes | No |
 | `QQQProcessor` | Yes | Yes | No | No | No | No |
 | `VPTQProcessor` | Yes | Yes | No | No | No | No |
-| `ParoQuantProcessor` | Yes | Yes | No | Yes | Yes | When normalized `opt_scope != "module"` |
+| `ParoProcessor` | Yes | Yes | No | Yes | Yes | When normalized `opt_scope != "module"` |
 | `EXL3Processor` | Yes | Yes | No | Yes | No | No |
 | `EoraProcessor` | Yes | Yes | No | No | No | No |
 | `NativeProcessor` | Yes | No | Yes | No | No | No |
@@ -229,7 +229,7 @@ def process(
 | `pre_process_fwd_hook(name)` | Return a module forward hook consuming input/output tensors for statistics |
 | `process(...)` | Solve, optimize, or transfer captured state; can run on a device worker thread |
 | `receive_layer_inputs(layer_inputs)` | Install authoritative outputs as inputs for the next stage/layer |
-| `receive_layer_forward_context(...)` | Optional pristine layer IO; ParoQuant uses it for grouped optimization |
+| `receive_layer_forward_context(...)` | Optional pristine layer IO; Paro uses it for grouped optimization |
 | `submodule_finalize(module, model, **kwargs)` | After consumers finish: install packed module, preserve adapter, or clean transient state |
 | `finalize(model, **kwargs)` | After all layers and worker drains: final model flags/results and shared resource cleanup |
 | `name()` | Label for logs and returned per-processor results; called during base initialization |
@@ -262,9 +262,9 @@ There is no base `tmp_dir` API allocating one scratch directory per processor. D
 
 `GPTQMODEL_LOG_QUANT_STATS` enables an additional plain-text stats line when its value is not `""`, `"0"`, `"false"`, or `"False"`. Memory collection combines available accelerator and CPU diagnostics; unavailable vendor telemetry is not itself a numerical quantization failure. At the documented revision, accelerator memory reporting uses the active device.
 
-`record_quant_log()` copies the first nonempty owning processor log in run-plan order to `model.quant_log`; both calibrated and weight-only loopers call the same helper with processor objects. `LoopProcessor.owns_quant_log=True` is the default, so there is no method-name allow-list. `EoraProcessor.owns_quant_log=False` excludes adapter-timing rows: they must not create duplicate/blank quantization rows or replace the primary quantizer's statistics. If no eligible log exists, the helper preserves an existing `model.quant_log`, initializing it to `[]` only when absent/`None`. Thus standalone EoRA generation retains a restored quantization log. The writer emits `quant_log.csv` only for a nonempty model log; the per-processor return mapping and diagnostic files remain separate. [Log assembly source](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/looper/loop_processor.py) · [EoRA ownership](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/looper/eora_processor.py).
+`record_quant_log()` copies the first nonempty owning processor log in run-plan order to `model.quant_log`; both calibrated and weight-only loopers call the same helper with processor objects. `LoopProcessor.owns_quant_log=True` is the default, so there is no method-name allow-list. `EoraProcessor.owns_quant_log=False` excludes adapter-timing rows: they must not create duplicate/blank quantization rows or replace the primary quantizer's statistics. If no eligible log exists, the helper preserves an existing `model.quant_log`, initializing it to `[]` only when absent/`None`. Thus standalone EoRA generation retains a restored quantization log. The writer emits `quant_log.csv` only for a nonempty model log; the per-processor return mapping and diagnostic files remain separate. [Log assembly source](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/looper/loop_processor.py) · [EoRA ownership](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/looper/eora_processor.py).
 
-Base `finalize()` closes diagnostic handles and deletes the input cache/results references. `quantize_config.keep_processor_logs=True` is the default and preserves the per-processor log files. Set `keep_processor_logs=False` to delete them during base finalization after a successful loop; missing/non-file paths or cleanup errors do not fail quantization. An interrupted/failed run keeps its partial log because successful finalization was not reached. This is a config field, not a `GPTQMODEL_KEEP_PROCESSOR_LOGS` environment switch. `NativeProcessor.finalize()` is a specialized cache cleanup and does not call the base implementation. `release_calibration_dataset()` separately removes the retained prepared dataset after initial capture.
+Base `finalize()` closes diagnostic handles, releases shared Hessian workspace, and deletes the input cache/results references. `quantize_config.keep_processor_logs=True` is the default and preserves the per-processor log files. Set `keep_processor_logs=False` to delete them during base finalization after a successful loop; missing/non-file paths or cleanup errors do not fail quantization. An interrupted/failed run keeps its partial log because successful finalization was not reached. This is a config field, not a `GPTQMODEL_KEEP_PROCESSOR_LOGS` environment switch. `NativeProcessor.finalize()` clears native capture caches and then calls the base implementation, releasing the last layer's inputs without waiting for cyclic garbage collection. `release_calibration_dataset()` separately removes the retained prepared dataset after initial capture.
 
 ## Processor input/output reference
 
@@ -274,7 +274,7 @@ Base `finalize()` closes diagnostic handles and deletes the input cache/results 
 | `AWQProcessor`: `awq` | Captured activations, model scaling groups, dense source and replay kwargs | Host activations; `q_scales`, `q_zeros`, `wq`; optional weight error | AWQ-format packed linear; scaled nonquantized neighboring weights remain in the model |
 | `QQQProcessor`: `qqq` | Activation batches/Hessian and dense source | Scales/zeros/group indices plus `q_scales_extra`; optional weight error | `QQQLinear` or `QQQTorchLinear` with QQQ packed weights/scales |
 | `VPTQProcessor`: `vptq` | Calibration-built Hessian, dense source | `vptq_result`; optional independent `wq` and error | `VPTQLinear` codebooks, packed indices, optional residual/outlier data, scale/bias/permutation |
-| `ParoQuantProcessor`: `paroquant` | Captured activations; grouped scopes also pristine layer IO/module | `pack_weight`, scales/zeros, `pairs`, `theta`, `channel_scales` | `ParoLinear` with packed scalar weights plus learned rotation/scaling metadata |
+| `ParoProcessor`: `paro` | Captured activations; grouped scopes also pristine layer IO/module | `pack_weight`, scales/zeros, `pairs`, `theta`, `channel_scales` | `ParoLinear` with packed scalar weights plus learned rotation/scaling metadata |
 | `EXL3Processor`: `exl3` | GPTQ capture Hessian, source weight, effective EXL3 config | EXL3 tensor dictionary and optional bias | `ExllamaV3Linear` with trellis/transform/codebook-related tensors |
 | `EoraProcessor`: `eora` | Activation statistics, preceding base `wq` and `w_wq_diff`, `Lora` config | Temporary adapter; corrected dense replay weight | CPU `Lora` factors in results / `model.lora_results`; no new packed base linear |
 | `NativeProcessor`: `native` | Unquantized module inputs | `native_inp` | No packed module; inputs consumed by later solver and then removed |
@@ -356,11 +356,12 @@ The runtime loader fills codebook embeddings, packed code indices, optional resi
 
 Finalization sets `METHOD.VPTQ`, `FORMAT.VPTQ`, and the model's quantized flag. Dataset replacement is unsupported. VPTQ is **not** in the quantization checkpoint adapter's supported-chain allowlist at this revision.
 
-## `ParoQuantProcessor`
+<a id="paroquantprocessor"></a>
+## `ParoProcessor`
 
-Source: `gptqmodel/looper/paroquant_processor.py`. See [ParoQuant](ParoQuant).
+Source: `gptqmodel/looper/paro_processor.py`. See [Paro](ParoQuant).
 
-ParoQuant is a standalone capture/optimize/export/pack workflow, not an AWQ subclass. It accepts the wrapper and underlying model, maintains `_ParoQuantLayerState`, and defers solving until all registered layer subsets finish capture. Its execution config enables activation capture/early-stop and requests pristine layer IO when the normalized optimization scope is not `"module"`.
+Paro is a standalone capture/optimize/export/pack workflow, not an AWQ subclass. It accepts the wrapper and underlying model, maintains `_ParoLayerState`, and defers solving until all registered layer subsets finish capture. Its execution config enables activation capture/early-stop and requests pristine layer IO when the normalized optimization scope is not `"module"`.
 
 Inputs depend on scope:
 
@@ -376,7 +377,7 @@ The processor receives layer context and pristine source modules through explici
 
 The pack payload contains `pack_weight`, `q_scales`, `q_zeros`, `pairs`, `theta`, and `channel_scales`; optional EoRA state is separate. `pack_weight` is the weight in the packing coordinate system, not necessarily the dense replay reconstruction. The finalizer synchronizes and clones that payload, restores `pack_weight` on CPU, creates the resolved Paro kernel, calls the common packer with no group-index tensor, verifies the replacement is a `ParoLinear`, copies rotation/scaling buffers, and invokes `post_init()`.
 
-The looper prewarms the rotation runtime and restricts ParoQuant quantization to a single device at this revision. It also drains ParoQuant finalizers synchronously to avoid retaining optimization state across layers. `finalize()` sets `METHOD.PARO`; the label is `paroquant`. Continuation extends the base state with `clean_group_layer_inputs`, allowing the supported checkpoint chain to preserve its persistent cross-layer context without pickling live optimizers/locks.
+The looper prewarms the rotation runtime and restricts Paro quantization to a single device at this revision. It also drains Paro finalizers synchronously to avoid retaining optimization state across layers. `finalize()` sets `METHOD.PARO`; the label is `paro`. Continuation extends the base state with `clean_group_layer_inputs`, allowing the supported checkpoint chain to preserve its persistent cross-layer context without pickling live optimizers/locks.
 
 ## `EXL3Processor`
 
@@ -390,7 +391,7 @@ There is also an internal MLX helper branch for CPU/MPS targets when `exl3_mlx_q
 
 The quantizer returns a reconstructed weight, proxy error, and packed tensor dictionary. Tensors and optional bias are streamed to CPU; reconstructed weights are assigned to the live source-layout module for replay. `submodule_finalize()` synchronizes, clones recognized payload fields (`trellis`, `suh`, `svh`, `su`, `sv`, `bias`, `mcg`, `mul1`) when present, and calls `create_exllamav3_module(...)` under the parent lock. Dense weight and optional bias registrations on the old module are removed.
 
-`finalize()` sets the model quantized, `METHOD.EXL3`, `FORMAT.EXL3`, and `qlinear_kernel = ExllamaV3Linear`. The public chain rejects LoRA/EoRA, GPTAQ, and FOEM. The layer stage's generic finalized-module disk-offload guard includes GPTQ/QQQ/AWQ/ParoQuant, not EXL3; checkpoint capture can serialize supported EXL3 packed artifacts independently.
+`finalize()` sets the model quantized, `METHOD.EXL3`, `FORMAT.EXL3`, and `qlinear_kernel = ExllamaV3Linear`. The public chain rejects LoRA/EoRA, GPTAQ, and FOEM. The layer stage's generic finalized-module disk-offload guard includes GPTQ/QQQ/AWQ/Paro, not EXL3; checkpoint capture can serialize supported EXL3 packed artifacts independently.
 
 `docs/exl3-mi350x-quant-lifecycle.md` records a historical MI350X/gfx950 quantizer study and explicitly is not the current implementation contract. Its kernel timings, worker counts, and occupancy observations are not required settings for this class.
 
@@ -422,9 +423,9 @@ Native capture preserves pristine per-module inputs for GPTAQ or positive-alpha 
 | `torch.device` | That device |
 | Unrecognized value | `DEVICE_1` fallback |
 
-Do not interpret `DEVICE_1` as a promise that a second physical GPU exists; it is the utility's resolved device constant. `process()` transfers the captured list to `module.state["native_inp"]` and removes its processor-cache entry. `submodule_finalize()` removes that shared-state key after consumers finish; `finalize()` deletes the native cache mapping. There is no packed-module output.
+Do not interpret `DEVICE_1` as a promise that a second physical GPU exists; it is the utility's resolved device constant. `process()` transfers the captured list to `module.state["native_inp"]` and removes its processor-cache entry. `submodule_finalize()` removes that shared-state key after consumers finish; `finalize()` empties the native cache mapping and runs base cleanup, including when native capture never ran. There is no packed-module output.
 
-For GPTAQ/FOEM capture with a matching `[B, S]` keep-mask and either `[B, S, H]` or flattened `[B*S, H]` inputs, `_split_batch_samples()` stores one masked `[N_kept, H]` entry per nonempty sample, tagged with its calibration `batch_index`. Sibling projections such as Q/K/V or gate/up reuse the same read-only tensor entries when they receive the same source storage/view and mask in that batch. Each capture thread has its own slot in a lock-protected sharing map. The sharing key includes storage pointer, offset, shape, stride, dtype, and device; equal values in unrelated tensors do not qualify. A batch-index or mask-identity change replaces that thread's slot; `process()` and `finalize()` clear all slots, releasing retained sources and masks even when those methods run on another thread. The cache retains its source and mask while active. Consumers must not mutate entries or the source between sibling hooks. Missing/incompatible masks retain the one-entry-per-batch path; this sharing changes neither per-module entry lists nor sample pairing. See the [native capture implementation](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/looper/native_processor.py) and [batch-split contract](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/native-calibration-batch-split.md#sibling-input-sharing).
+For GPTAQ/FOEM capture with a matching `[B, S]` keep-mask and either `[B, S, H]` or flattened `[B*S, H]` inputs, `_split_batch_samples()` stores one masked `[N_kept, H]` entry per nonempty sample, tagged with its calibration `batch_index`. Sibling projections such as Q/K/V or gate/up reuse the same read-only tensor entries when they receive the same source storage/view and mask in that batch. Each capture thread has its own slot in a lock-protected sharing map. The sharing key includes storage pointer, offset, shape, stride, dtype, and device; equal values in unrelated tensors do not qualify. A batch-index or mask-identity change replaces that thread's slot; `process()` and `finalize()` clear all slots, releasing retained sources and masks even when those methods run on another thread. The cache retains its source and mask while active. Consumers must not mutate entries or the source between sibling hooks. Missing/incompatible masks retain the one-entry-per-batch path; this sharing changes neither per-module entry lists nor sample pairing. See the [native capture implementation](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/looper/native_processor.py) and [batch-split contract](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/native-calibration-batch-split.md#sibling-input-sharing).
 
 `is_skipped()` currently returns false for eligible candidates. Calibration is required, and `set_calibration_dataset()` raises `NotImplementedError` because construction fixes capture setup.
 
@@ -499,13 +500,13 @@ On the calibration path it is a processor before the primary quantizer. On the w
 
 ## Continuation, finalizer errors, and extension boundaries
 
-`continuation_state_dict()` captures completed boundary state: the input cache, log, prepared counts, results, and available statistics. It deliberately excludes live tasks, locks, partial Hessians, and unfinished optimization accumulators. `load_continuation_state_dict()` restores completed state; normal replay creates future tasks. AWQ additionally saves `avg_losses`, `nsamples`, `nsamples_total`, and `quant_batch_size`; EoRA and ParoQuant extend the schema for their persistent data as well.
+`continuation_state_dict()` captures completed boundary state: the input cache, log, prepared counts, results, and available statistics. It deliberately excludes live tasks, locks, partial Hessians, and unfinished optimization accumulators. `load_continuation_state_dict()` restores completed state; normal replay creates future tasks. AWQ additionally saves `avg_losses`, `nsamples`, `nsamples_total`, and `quant_batch_size`; EoRA and Paro extend the schema for their persistent data as well.
 
-Having this method does not automatically make a new processor resumable. `QuantizationCheckpointAdapter.bind()` allows exact chains for GPTQ/AWQ/QQQ/ParoQuant (with optional EoRA), weight-only, and EXL3 alone. VPTQ and chains containing `ModulePreProcessor`, Native, or Dequantize are not on the allowlist. Model/source/config/device restrictions apply in addition; see [Quantization Lifecycle](Quantization-Lifecycle).
+Having this method does not automatically make a new processor resumable. `QuantizationCheckpointAdapter.bind()` allows exact chains for GPTQ/AWQ/QQQ/Paro (with optional EoRA), weight-only, and EXL3 alone. VPTQ and chains containing `ModulePreProcessor`, Native, or Dequantize are not on the allowlist. Model/source/config/device restrictions apply in addition; see [Quantization Lifecycle](Quantization-Lifecycle).
 
 Extensions observe orchestration, not arbitrary partially completed processor calls. `LoopExtensions.start()` permits one compatible resume cursor; `LoopBoundary.quiesce()` waits for all preceding finalizers before returning results or raising. A boundary is borrowed only during its callback and belongs to the orchestration thread. Serializing state from a worker or retaining a boundary for later use is invalid.
 
-`wait_for_submodule_finalizers=False` permits overlap only where the looper deems it safe. W4A modes, multiple quantization accelerators, and ParoQuant force synchronous per-layer draining. Overall completion still waits for device tasks, stream transfers, and watcher threads. A failure after `process()` but before packing/offload is a failed quantization, not a completed module just because its loss row was printed.
+`wait_for_submodule_finalizers=False` permits overlap only where the looper deems it safe. W4A modes, multiple quantization accelerators, and Paro force synchronous per-layer draining. Overall completion still waits for device tasks, stream transfers, and watcher threads. A failure after `process()` but before packing/offload is a failed quantization, not a completed module just because its loss row was printed.
 
 ## Developer guidance and pitfalls
 
@@ -541,7 +542,7 @@ When adding a processor, declare its `ProcessorLifecycleConfig` (forward policy,
 | `gptqmodel/looper/awq_processor.py` | AWQ activation capture, layer-scale search, clipping, packing |
 | `gptqmodel/looper/qqq_processor.py` | QQQ capture, solver and scale-aware packing |
 | `gptqmodel/looper/vptq_processor.py` | VPTQ Hessian capture, result transfer, codebook packing |
-| `gptqmodel/looper/paroquant_processor.py` | Deferred layer/group optimization, replay context, rotation payload |
+| `gptqmodel/looper/paro_processor.py` | Deferred layer/group optimization, replay context, rotation payload |
 | `gptqmodel/looper/eora_processor.py` | Activation contributions and low-rank adapters |
 | `gptqmodel/looper/exllamav3_processor.py` | EXL3 capture, solve, trellis payload and replacement |
 | `gptqmodel/looper/native_processor.py`, `dequantize_processor.py` | Pristine-input and existing-base reconstruction stages |
@@ -551,7 +552,7 @@ When adding a processor, declare its `ProcessorLifecycleConfig` (forward policy,
 | `gptqmodel/quantization/gptq.py`, `gptaq.py`, `foem.py`, `qqq.py`, `vptq.py`, `rtn.py` | Numerical task implementations called by processors |
 | `gptqmodel/quantization/config.py` | Method/lifecycle/config policies |
 | `gptqmodel/utils/model.py` | `create_quant_module` and `pack_module` |
-| `gptqmodel/nn_modules/qlinear/qqq.py`, `vptq_torch.py`, `paroquant.py` | Method-specific packed-module consumers |
+| `gptqmodel/nn_modules/qlinear/qqq.py`, `vptq_torch.py`, `paro.py` | Method-specific packed-module consumers |
 | `gptqmodel/nn_modules/exllamav3.py` | EXL3 packed module creation/storage |
 | `docs/looper-checkpoint-redesign.md`, `docs/multi_gpu_quantization.md`, `docs/exl3-mi350x-quant-lifecycle.md` | Checkpoint design, device-pool usage, historical EXL3 lifecycle measurements |
 
@@ -563,7 +564,7 @@ When adding a processor, declare its `ProcessorLifecycleConfig` (forward policy,
 - [AWQ](AWQ)
 - [QQQ](QQQ)
 - [VPTQ](VPTQ)
-- [ParoQuant](ParoQuant)
+- [Paro](ParoQuant)
 - [EXL3](EXL3)
 - [EoRA](EoRA)
 - [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU)

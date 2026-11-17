@@ -39,13 +39,13 @@ A Hugging Face repository is a distribution location; it does not tell you which
 
 For a standalone `.gguf` file, follow [GGUF artifact discovery](#gguf-artifacts-hosted-on-the-hub). GGUF encompasses multiple tensor qtypes; a file extension is not a dtype or a promise of Transformers compatibility.
 
-Guide source: [hf.py](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/utils/hf.py), [hf_load.py](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/utils/hf_load.py), [auto.py](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/models/auto.py).
+Guide source: [hf.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/utils/hf.py), [hf_load.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/utils/hf_load.py), [auto.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/models/auto.py).
 
 ### Overview
 
 GPT-QModel integrates with the Hugging Face ecosystem at several distinct levels: model/configuration/tokenizer loading, Transformers and Optimum quantized-layer selection and packing, checkpoint serialization, PEFT adapter interoperability, and local replacements for optional Hub kernels. These layers should not be confused: a checkpoint being hosted on the Hub does not imply that every Transformers backend can execute its packing format.
 
-This page describes [source revision 2ed6a6e4f](https://github.com/ModelCloud/GPTQModel/tree/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
+This page describes [source revision 162e34541](https://github.com/ModelCloud/GPTQModel/tree/162e34541d5e4a87d75c1365a44b87dbc5f38a2c), including compatibility code for Transformers 5.x. Dependency minimums in this tree are `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 (`requirements.txt`) and `optimum>=2.3.0` (the `hf` extra in `pyproject.toml`). Install the integration extra and PEFT separately when fine-tuning:
 
 ```bash
 pip install 'gptqmodel[hf]' peft
@@ -266,13 +266,13 @@ PEFT cannot add dense LoRA deltas directly into packed GPTQ/AWQ weights. The pro
 
 ![Hugging Face integration boundaries. Transformers loading and Hub publication use different entry points.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/huggingface-integration.svg)
 
-**Reading the diagram:** Independent concerns, not consecutive lanes. Forwarded Transformers push_to_hub is not GPT-QModel's quantized writer; Hub hosting does not guarantee runtime compatibility.
+**Reading the diagram:** Independent concerns, not consecutive lanes. Forwarded Transformers push_to_hub is not GPTQModel's quantized writer; Hub hosting does not guarantee runtime compatibility.
 
 <details>
 <summary>Text version of the workflow</summary>
 
 - **Transformers loading:** Import gptqmodel → Read checkpoint config → Choose method backend → AutoModel loading.
-- **Publish a local artifact:** GPT-QModel writer → Check artifact contents → Reload for verification → Upload with Hub client.
+- **Publish a local artifact:** GPTQModel writer → Check artifact contents → Reload for verification → Upload with Hub client.
 
 </details>
 
@@ -302,7 +302,9 @@ Native AWQ checkpoints use a second bridge: `_patch_transformers_awq_gptqmodel_l
 
 Both the Optimum GPTQ bridge and native AWQ bridge forward `quantization_config["backend"]` to kernel preparation. An explicit trainable backend such as `gptq_torch` or `torch_awq` is honored instead of silently becoming AUTO; an incompatible explicit choice raises during selection.
 
-Without that import/bridge, Transformers' built-in GPTQ/AWQ linear replacement does not rebuild fused 3-D experts from `experts.<n>.*.qweight`: a load can report missing/unexpected tensors, leave experts randomly initialized, and still return a model. GPT-QModel emits a save-time warning for that checkpoint layout; do not treat a completed load as proof of expert coverage. Use `GPTQModel.load()` if the bridge is inactive. See [HF interoperability](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/hf-interop.md#awq-the-second-loader-transformers-owns) and the [bridge implementation](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/__init__.py).
+Backend lookup first uses the quantizer's own non-`None` `backend`, then `quantization_config.backend`. The latter is essential for Transformers' `AwqQuantizer`, which does not have a direct backend attribute. Thus a backend stored only in an `AwqConfig` is honored too; an impossible request such as Marlin on CPU raises rather than silently falling back.
+
+Without that import/bridge, Transformers' built-in GPTQ/AWQ linear replacement does not rebuild fused 3-D experts from `experts.<n>.*.qweight`: a load can report missing/unexpected tensors, leave experts randomly initialized, and still return a model. GPT-QModel emits a save-time warning for that checkpoint layout; do not treat a completed load as proof of expert coverage. Use `GPTQModel.load()` if the bridge is inactive. See [HF interoperability](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/hf-interop.md#awq-the-second-loader-transformers-owns) and the [bridge implementation](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/__init__.py).
 
 GPTQ exports with dynamic `-:` exclusions also record the exact quantized module set in `modules_in_block_to_quantize`, so plain Optimum loading does not allocate uninitialized quantized replacements for excluded dense modules. Quantized loading uses definition-specific key conversion when declared, otherwise the live model's Transformers conversion map; this remaps legacy VL `model.layers.*`/`visual.*` keys to current runtime trees and leaves already-current names unchanged.
 
@@ -327,9 +329,11 @@ def _patch_optimum_gptqmodel_load_bridge():
 | Packed GGUF guard | Registers config/quantizer handlers for `gptqmodel_gguf` with `setdefault`. | Rejects packed safetensors with an actionable load instruction instead of invoking Transformers' standalone `.gguf` quantizer. |
 | Native GPTQ bridge | Wraps Optimum `convert_model` and `post_init_model`. | Rebuilds the checkpoint's actual quantized module manifest, including expanded experts, before tensor assignment. |
 
-The previous registration of ParoQuant as a generic GPTQ quantizer was removed: it could enter an incompatible homogeneous loader. Use `GPTQModel.load()` with a compatible [ParoQuant](ParoQuant) backend; the rotations and auxiliary state are not ordinary GPTQ weights.
+The previous registration of Paro as a generic GPTQ quantizer was removed: it could enter an incompatible homogeneous loader. Use `GPTQModel.load()` with a compatible [Paro](ParoQuant) backend; the rotations and auxiliary state are not ordinary GPTQ weights.
 
-After importing `gptqmodel`, Transformers explicitly refuses GPT-QModel checkpoint markers `bitsandbytes`, `exl3`, `macaq`, `paroquant`, `qqq`, `nf12`, `tt-blockfloat`, and packed `gptqmodel_gguf`. Load these through `GPTQModel.load()`; the EXL3 refusal specifically names the ExLlamaV3 backend, whose hardware restrictions still apply. Refusal messages and save-time warnings no longer suggest vLLM for layouts its bridge cannot read. The plain `bitsandbytes` guard handles Transformers' special dispatch before a misleading config-type error or dense load; genuine HF `bitsandbytes_4bit`/`bitsandbytes_8bit` configurations retain their original dispatch. Native block-float checkpoints carrying the shipped `auto_map` loader retain their dedicated loading path. See the [format-specific remedies](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/_quant_methods.py).
+After importing `gptqmodel`, Transformers explicitly refuses GPT-QModel checkpoint markers `bitsandbytes`, `exl3`, `macaq`, `paro` (including legacy `paroquant`), `qqq`, `nf12`, `tt-blockfloat`, and packed `gptqmodel_gguf`. Load these through `GPTQModel.load()`; the EXL3 refusal specifically names the ExLlamaV3 backend, whose hardware restrictions still apply. Refusal messages and save-time warnings no longer suggest vLLM for layouts its bridge cannot read.
+
+The `bitsandbytes` guard distinguishes GPT-QModel's layout from genuine HF configurations sharing the same method name. A dictionary is refused only when neither `load_in_4bit` nor `load_in_8bit` is truthy; a config object with that method is refused only when it is not a real Transformers `BitsAndBytesConfig`. Genuine HF objects, flagged dictionaries, and `bitsandbytes_4bit`/`bitsandbytes_8bit` dispatch therefore remain available after importing GPT-QModel. Adding flags to a GPT-QModel checkpoint does not convert its tensors into HF's layout. Native block-float checkpoints carrying the shipped `auto_map` loader retain their dedicated loading path. See the [layout discriminator](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/__init__.py) and [format-specific remedies](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/_quant_methods.py).
 
 Another optional import-time patch broadens OpenVINO's GPTQ layer-type recognition by replacing its `supported_quant_types` membership container. This compatibility change alone is not a guarantee that every GPT-QModel kernel or checkpoint can be exported to OpenVINO.
 
@@ -341,7 +345,7 @@ Another optional import-time patch broadens OpenVINO's GPTQ layer-type recogniti
 | HF compatibility | `gptqmodel/utils/hf.py` | Config dtype migration, native-vs-remote-code decisions, remote model compatibility, tokenizer loading, generation config sanitation, meta-device shells |
 | Hub facade | `gptqmodel/utils/hub.py` | Shared download, discovery, and repository helpers |
 | Alternative model host | `gptqmodel/utils/modelscope.py`, `models/loader.py`, `__init__.py` | Explicitly enabled ModelScope download and HF Hub patching |
-| Transformers GPTQ quantizer | `gptqmodel/__init__.py` | Compatibility around `GptqHfQuantizer` and registration of ParoQuant |
+| Transformers GPTQ quantizer | `gptqmodel/__init__.py` | Compatibility around `GptqHfQuantizer` and registration of Paro |
 | Native load bridge | `gptqmodel/utils/hf_load.py` | Manifest-driven per-module replacement and post-load initialization for Transformers/Optimum integrators |
 | Stable packing API | `gptqmodel/utils/packing.py`, `utils/importer.py`, `nn_modules/qlinear/__init__.py` | External kernel selection, feasibility, packing, repacking, and initialization |
 | Local Hub kernels | `gptqmodel/hf_kernels/` | Causal convolution and Mamba-compatible Torch ports |
@@ -393,7 +397,7 @@ def ensure_qwen_drive_registered(model_id_or_path: Optional[str] = None) -> bool
     ...
 ```
 
-The native-support probe loads `AutoConfig` with `trust_remote_code=False` and checks `AutoModelForCausalLM._model_mapping[type(config)]`. When native support exists, GPT-QModel reduces a caller's `trust_remote_code=True` to `False` and warns once per model/type/class tuple, unless the checkpoint declares a recognized remote-only layout. A differently spelled `auto_map` class name alone does not establish a different layout: native Transformers loaders can convert checkpoint key names. The current exception is `model_type="bailing_hybrid"` with a truthy `q_lora_rank` and `auto_map.AutoModelForCausalLM`; it preserves explicit trust for Ling-2.6-flash's remote MLA projections. Without that marker, natively supported checkpoints load through the native class. If native support cannot be established, the request remains enabled; `False` is never automatically elevated to `True`. See the [trust resolver](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/utils/hf.py).
+The native-support probe loads `AutoConfig` with `trust_remote_code=False` and checks `AutoModelForCausalLM._model_mapping[type(config)]`. When native support exists, GPT-QModel reduces a caller's `trust_remote_code=True` to `False` and warns once per model/type/class tuple, unless the checkpoint declares a recognized remote-only layout. A differently spelled `auto_map` class name alone does not establish a different layout: native Transformers loaders can convert checkpoint key names. The current exception is `model_type="bailing_hybrid"` with a truthy `q_lora_rank` and `auto_map.AutoModelForCausalLM`; it preserves explicit trust for Ling-2.6-flash's remote MLA projections. Without that marker, natively supported checkpoints load through the native class. If native support cannot be established, the request remains enabled; `False` is never automatically elevated to `True`. See the [trust resolver](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/utils/hf.py).
 
 Qwen-Drive is deliberately not bundled. A local config with `model_type="qwen_drive"` triggers import of the official `qwen_drive` package before `AutoConfig`; missing support produces an installation hint pointing to `https://github.com/QwenLM/Qwen-Drive-1.0`. Unrelated model loads do not eagerly import that optional stack.
 
@@ -438,7 +442,7 @@ These are implementation compatibility shims, not new public configuration knobs
 | Phi-4 multimodal | Handles specific scalar/positional-buffer meta-init cases, infers missing language/vision/speech input mode, supplies an inner generation-input hook for PEFT, and narrows AutoAWQ availability checks to `awq.modules.linear`. |
 | Deci | Bridges mismatched remote config/model classes during AutoModel registration. |
 
-For Transformers 5.22, `Cache.get_max_length(layer_idx=0)` is restored whenever that legacy method is missing, even when the cache-level `get_max_cache_shape` was also removed. It queries the selected layer's `get_max_length()` first, then its `get_max_cache_shape()`, and falls back to cache-level `get_max_cache_shape(layer_idx)` only when available. Missing queries, out-of-range layers, and negative/unbounded limits return `None`. This supports legacy remote decoders without assuming an obsolete cache-level API or recursing through older compatibility aliases. See the [cache compatibility flow](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/transformers-5-compat.md#j7-legacy-cache-length-shim-follows-the-layer-api-transformers-522).
+For Transformers 5.22, `Cache.get_max_length(layer_idx=0)` is restored whenever that legacy method is missing, even when the cache-level `get_max_cache_shape` was also removed. It queries the selected layer's `get_max_length()` first, then its `get_max_cache_shape()`, and falls back to cache-level `get_max_cache_shape(layer_idx)` only when available. Missing queries, out-of-range layers, and negative/unbounded limits return `None`. This supports legacy remote decoders without assuming an obsolete cache-level API or recursing through older compatibility aliases. See the [cache compatibility flow](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/transformers-5-compat.md#j7-legacy-cache-length-shim-follows-the-layer-api-transformers-522).
 
 `normalize_hf_config_compat` always normalizes RoPE. Remote-code shims and legacy config aliases are used when remote code is trusted or a causal-LM remote `auto_map` exists. `prepare_remote_code_compat(config)` invokes that normalization with remote-code compatibility enabled. `prepare_remote_model_init_compat` pre-imports and patches the actual remote class before construction.
 
@@ -452,7 +456,7 @@ These shims do not make arbitrary remote code safe. Only enable it for code you 
 
 Generic generation-config sanitation preserves the checkpoint's declared `do_sample`: an absent value stays unset, and explicit `True` or consistent `False` values survive loading and saving. The compatibility exception is an explicit `False` combined with contradictory sampling fields; load-time sanitation and the post-save file sanitizer repair that combination to `True`. See [generation defaults](Loading-and-Inference#checkpoint-generation-defaults) for the checked fields. Specialized `GenerationConfig` subclasses are preserved by `autofix_hf_model_config`; rebuilding those as generic configs would lose model-specific fields.
 
-When re-saving a loaded quantized checkpoint through a save-time shell, the writer deep-copies the live model's `generation_config` onto that shell before serializing `generation_config.json`. Sampling settings and generation-only EOS lists therefore survive instead of reverting to `config.json` defaults, while the live object is preserved. Ordinary saves and EXL3 use the live model directly. See the [generation-config round-trip contract](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/generation-config-round-trip.md).
+When re-saving a loaded quantized checkpoint through a save-time shell, the writer deep-copies the live model's `generation_config` onto that shell before serializing `generation_config.json`. Sampling settings and generation-only EOS lists therefore survive instead of reverting to `config.json` defaults, while the live object is preserved. Ordinary saves and EXL3 use the live model directly. See the [generation-config round-trip contract](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/generation-config-round-trip.md).
 
 ### GGUF artifacts hosted on the Hub
 
@@ -502,7 +506,7 @@ The compatibility path installs GPT-QModel's internal GGUF runtime and, if missi
 | `gguf_dequant_device` | `None`; keep the NumPy reference path by default. Accepts Torch `cpu` / `cuda[:INDEX]` execution targets, including Torch's ROCm spelling. Invalid targets are rejected; unavailable accelerators raise when resolved. |
 | `gguf_dequant_chunk_bytes` | `268435456`; positive integer byte budget for a sign-only NumPy-facing conversion chunk, with at least one row. |
 
-Pass these through `runtime=RuntimeConfig(...)` or legacy `kernel=KernelConfig(...)`/a field mapping. Typed GGUF backend configurations tune execution and do not expose the load-policy fields. Before dense GGUF import, the loader installs the call's resolved policy for the process-wide Transformers hook under the existing model-load lock. The four former `GPTQMODEL_INTERNAL_GGUF_*` switches are retired: they warn once per present name and have no effect. These controls concern checkpoint loading, not native MLX GGUF packing or inference-kernel selection. See [GGUF load-policy examples](GGUF#runtime-controls-and-edge-cases), the [source contract](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/gguf-load-policy.md), and [MLX (Apple Silicon)](MLX-Apple-Silicon).
+Pass these through `runtime=RuntimeConfig(...)` or legacy `kernel=KernelConfig(...)`/a field mapping. Typed GGUF backend configurations tune execution and do not expose the load-policy fields. Before dense GGUF import, the loader installs the call's resolved policy for the process-wide Transformers hook under the existing model-load lock. The four former `GPTQMODEL_INTERNAL_GGUF_*` switches are retired: they warn once per present name and have no effect. These controls concern checkpoint loading, not native MLX GGUF packing or inference-kernel selection. See [GGUF load-policy examples](GGUF#runtime-controls-and-edge-cases), the [source contract](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/gguf-load-policy.md), and [MLX (Apple Silicon)](MLX-Apple-Silicon).
 
 ### Hub download and ModelScope integration
 
@@ -736,7 +740,7 @@ The bundled `test_minimax_m2_hf.py` is a manual streaming checkpoint smoke scrip
 ### Pitfalls and edge cases
 
 * Import GPT-QModel before relying on its process-local Transformers monkeypatches. Availability checks are defensive and may skip patches for missing/incompatible imports.
-* Do not equate method (`gptq`, `awq`, `paroquant`), checkpoint format, and execution backend. These are separate contracts.
+* Do not equate method (`gptq`, `awq`, `paro`), checkpoint format, and execution backend. These are separate contracts.
 * A single concrete device map is not the same as `device_map="auto"`; the compatibility patch only backfills the former.
 * Prefer modern `dtype=` and avoid conflicting legacy `torch_dtype=` arguments.
 * Tokenicer wrappers and native HF tokenizers have different return contracts.
@@ -772,7 +776,7 @@ The bundled `test_minimax_m2_hf.py` is a manual streaming checkpoint smoke scrip
 * [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 * [Kernel Backends Reference](Kernel-Backends-Reference)
 * [EoRA](EoRA)
-* [ParoQuant](ParoQuant)
+* [Paro](ParoQuant)
 * [GGUF](GGUF)
 * [MLX (Apple Silicon)](MLX-Apple-Silicon)
 * [Multimodal and MoE Models](Multimodal-and-MoE-Models)

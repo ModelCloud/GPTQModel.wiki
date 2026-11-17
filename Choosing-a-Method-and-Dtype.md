@@ -49,7 +49,7 @@ Each linked method page has a practical example first, followed by mathematical 
 | **MACaQ / MXFP4** | Calibrated E2M1 weights and optional MXFP4 activations | Requires calibration; default transforms use `mxfp4_macaq`. Disabling both selects `mxfp4`; transform-free W4A16 supports stock MLX. | [MACaQ](MACaQ) |
 | **EXL3** | Trellis-coded weights with per-module integer widths and target average allocation | Calibration and solver resources; target average bits is not exact file bits/weight; native and portable runtimes differ | [EXL3](EXL3) |
 | **VPTQ** | Vector-codebook compression with optional residual codebooks | Calibration and codebook optimization; codebook/index/state overhead matters, especially for small matrices | [VPTQ](VPTQ) |
-| **ParoQuant** | Learned pairwise rotations/scaling with low-bit weights | Calibration/optimization; four-bit symmetric contract and required side tensors | [ParoQuant](ParoQuant) |
+| **Paro** | Learned pairwise rotations/scaling with low-bit weights | Calibration/optimization; four-bit symmetric contract and required side tensors | [Paro](ParoQuant) |
 | **FP8** | Floating-point weight packing, calibration-free by default, with optional calibrated GSQ refinement | E4M3/E5M2 and scaling granularity must match the runtime; `gsq_calibration=True` requires enabled GSQ and calibration; FP8 weights alone do not mean FP8 activations | [FP8](FP8-and-NVFP4#weight-only-quantization) and [GSQ mode](FP8-and-NVFP4#gsq-refinement) |
 | **NVFP4 / W4A streams** | Evaluate explicitly supported low-precision activation execution | At this pin, GPTQ W4A-NVFP4 stores GPTQ INT4 weights, not NVFP4 weights; native source FP4 loading is another path; NVIDIA-specific gates | [FP8 and NVFP4](FP8-and-NVFP4) |
 | **NF12** | Exact recovery of BF16 weight bits, or compressed calibration-source storage | No activation calibration; 12-bit main payload plus variable escapes/metadata; converting a non-BF16 source first can be lossy | [NF12](NF12) |
@@ -72,13 +72,13 @@ These are **where to check**, not blanket compatibility claims.
 | **Tenstorrent cards** | [Vendor runtime and model route](Tenstorrent); distinguish XLA, TTNN, and native block-float execution | A standalone `ttbfp` CPU example proves card execution, or any Torch kernel accepts XLA |
 | **vLLM / SGLang / other engines** | Exact engine version, model support, serialized format, and [Serving](Serving) | A checkpoint GPT-QModel loads is automatically accepted by another engine |
 
-In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/.agents/skills/gptqmodel-device-families/SKILL.md).
+In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/.agents/skills/gptqmodel-device-families/SKILL.md).
 
 ### Calibration-aware choices
 
 | What you have | A useful next step | What still needs checking |
 | --- | --- | --- |
-| Representative text and time to optimize | Compare calibrated GPTQ/GPTAQ, AWQ, QQQ, MACaQ, EXL3, VPTQ, or ParoQuant on a bounded pilot | Their optimization costs, replay needs, model restrictions, and deployment contracts differ |
+| Representative text and time to optimize | Compare calibrated GPTQ/GPTAQ, AWQ, QQQ, MACaQ, EXL3, VPTQ, or Paro on a bounded pilot | Their optimization costs, replay needs, model restrictions, and deployment contracts differ |
 | No representative activation corpus | Start with RTN, FP8, bitsandbytes, normal GGUF packing, or BF16 NF12 storage as appropriate | Calibration-free does not mean lossless, except BF16 NF12's codec contract |
 | Long-context, multilingual, code, multimodal, or MoE workloads | Match calibration length/content, modalities, masks, and routed-expert coverage to intended use | A few short generic strings cannot validate these behaviors |
 | Only a tiny test fixture | Use it as an **API demo**, then replace it before making a quality decision | Passing the call sequence is not an accuracy recipe |
@@ -133,7 +133,7 @@ L=\|X(W-\widehat W)^\top\|_F^2
 =\operatorname{tr}\big((W-\widehat W)X^\top X(W-\widehat W)^\top\big).
 $$
 
-The Gram matrix $X^\top X$ tells an optimizer which input directions matter on that corpus. RTN instead rounds to a selected grid without this activation-weighted solve. Calibration methods do **not** all optimize this exact objective in the same way: [GPTQ](GPTQ) uses second-order error compensation, [AWQ](AWQ) searches scaling/clipping, [MACaQ](MACaQ) combines transforms and MXFP4 refinement, and [ParoQuant](ParoQuant) optimizes rotations/scales. The individual pages define their normalization, surrogate loss, constraints, and finite-precision caveats.
+The Gram matrix $X^\top X$ tells an optimizer which input directions matter on that corpus. RTN instead rounds to a selected grid without this activation-weighted solve. Calibration methods do **not** all optimize this exact objective in the same way: [GPTQ](GPTQ) uses second-order error compensation, [AWQ](AWQ) searches scaling/clipping, [MACaQ](MACaQ) combines transforms and MXFP4 refinement, and [Paro](ParoQuant) optimizes rotations/scales. The individual pages define their normalization, surrogate loss, constraints, and finite-precision caveats.
 
 A lower layer-reconstruction loss on calibration inputs does not guarantee better held-out generation. Likewise, NF12 is a representation/codec contract rather than an algorithm needing an invented calibration objective.
 
@@ -157,6 +157,6 @@ A lower layer-reconstruction loss on calibration inputs does not guarantee bette
 
 ### Public source and next steps
 
-This guide is scoped to [source `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/e50c7825f3ca5e4279f77568e23653265e2f5b45), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/version.py) is 7.11.0. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/utils/backend.py).
+This guide is scoped to [source `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/162e34541d5e4a87d75c1365a44b87dbc5f38a2c), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/version.py) is 7.11.0. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/utils/backend.py).
 
 **Next:** understand [Dtypes and Formats](Dtypes-and-Formats), run the [Quickstart](Installation-and-Quickstart), or open the chosen method's full guide above.

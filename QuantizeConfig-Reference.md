@@ -39,13 +39,13 @@ Choose the **algorithm/config class** first, then its bit width and grouping, th
 
 GGUF selects from multiple tensor qtypes rather than one dtype; NF12 preserves BF16 values losslessly with data-dependent effective storage. Use [Dtypes and Formats](Dtypes-and-Formats) when comparing those goals with integer or floating quantization.
 
-Guide source: [config.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/config.py), [__init__.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/__init__.py).
+Guide source: [config.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/quantization/config.py), [__init__.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/quantization/__init__.py).
 
 ### Overview
 
 `QuantizeConfig` is the compatibility **factory** for method-specific dataclasses, not a single configuration object holding every algorithm's options. New code can construct `GPTQConfig`, `AWQConfig`, `RTNConfig`, `GGUFConfig`, `FP8Config`, `BitsAndBytesConfig`, `QQQConfig`, `VPTQConfig`, `EXL3Config`, `ParoConfig`, `MacaqConfig`, `NF12Config`, or `TTBlockfloatConfig` directly.
 
-This reference describes the source API at revision [`e50c7825f`](https://github.com/ModelCloud/GPTQModel/tree/e50c7825f3ca5e4279f77568e23653265e2f5b45). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
+This reference describes the source API at revision [`162e34541`](https://github.com/ModelCloud/GPTQModel/tree/162e34541d5e4a87d75c1365a44b87dbc5f38a2c). Defaults below distinguish the declared dataclass default from the value produced by normalization. Config acceptance does not guarantee kernel feasibility: device, bit width, group size, packing dtype, shape alignment, and optional dependencies are checked again when a layer/kernel is selected.
 
 Most public classes are exported from `gptqmodel.quantization`. Import `TTBlockfloatConfig`, MoE routing classes, and enums such as `VramStrategy`/`GcMode` directly from `gptqmodel.quantization.config` where needed. Runtime `Lora` is defined in `gptqmodel.adapter.adapter`.
 
@@ -76,9 +76,9 @@ rtn = RTNConfig(bits=4, group_size=128)
 
 Select **one** config for your workflow. RTN defaults to `METHOD.GPTQ` / `FORMAT.GPTQ` metadata here; there is no `METHOD.RTN` enum. The shared storage family does not make its optimization algorithm identical to GPTQ. See [GPTQ](GPTQ) for the objective and math, [RTN usage](GPTQ#quantize-without-calibration-using-rtn) for the weight-only path, and [GPTQConfig](#gptqconfig) below for field-level controls.
 
-GPTAQ’s asymmetric calibration correction is separate from choosing asymmetric zero points with `sym=False`. Its cross-term correction uses `alpha`; that coefficient is not GPTQ damping. [GPTAQ implementation](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/gptaq.py).
+GPTAQ’s asymmetric calibration correction is separate from choosing asymmetric zero points with `sym=False`. Its cross-term correction uses `alpha`; that coefficient is not GPTQ damping. [GPTAQ implementation](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/quantization/gptaq.py).
 
-For GPTQ, start with the model’s real calibration workload, then tune group size, damping, activation ordering, or optional controls one at a time. Tiny strings in any snippet are **API demos, not accuracy recipes**. GSQ changes quantization controls and EoRA supplies a correction adapter; neither is a replacement storage format. [Public config definitions](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/config.py).
+For GPTQ, start with the model’s real calibration workload, then tune group size, damping, activation ordering, or optional controls one at a time. Tiny strings in any snippet are **API demos, not accuracy recipes**. GSQ changes quantization controls and EoRA supplies a correction adapter; neither is a replacement storage format. [Public config definitions](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/quantization/config.py).
 
 ### Usage examples
 
@@ -130,7 +130,7 @@ qcfg = GPTQConfig(
 
 Rules use full module paths, not just leaf names. PCRE `.match()` is start-anchored; use `$` to require a full match and escape literal dots. `+:` marks a positive rule; no prefix is also positive. `-:` returns False (skip that module). Use `{}` as the payload of a negative rule: ordinary config normalization iterates payload dictionaries, so a raw boolean payload is not generally safe even though some internal helpers recognize False. `-:` exclusions precede positive rules both on construction and after root-level mutations such as assignment, `update`, `setdefault`, or `|=`; ordering within each group remains stable. Appending an exclusion therefore takes effect immediately and agrees with save/reload. The **first matching rule wins**, and dictionaries from different matching rules are not merged.
 
-At construction, unknown keys inside a `dynamic` rule raise `TypeError` with a close-match suggestion where available: use `{"bits": 8}`, not `{"bit": 8}`. The accepted key set includes fields from all known quantization config classes plus the legacy `fmt` alias and opaque `nested` payload; accepting a key does not promise that the selected method consumes it. Invalid regular expressions raise `ValueError` during construction rather than waiting for a module lookup. See the [configuration validator](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/config.py).
+At construction, unknown keys inside a `dynamic` rule raise `TypeError` with a close-match suggestion where available: use `{"bits": 8}`, not `{"bit": 8}`. The accepted key set includes fields from all known quantization config classes plus the legacy `fmt` alias and opaque `nested` payload; accepting a key does not promise that the selected method consumes it. Invalid regular expressions raise `ValueError` during construction rather than waiting for a module lookup. See the [configuration validator](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/quantization/config.py).
 
 Protocol selectors use search semantics. Compiling a negative selector such as `down_proj` emits a dynamic pattern with a leading `.*`, preserving its match anywhere in the module path; `*` excludes every module. Handwritten `dynamic` regexes still use the start-anchored semantics above.
 
@@ -180,7 +180,7 @@ The staged `gsq_training` path interprets `dynamic` differently from ordinary pr
 | Reference area | Jump to |
 | --- | --- |
 | Shared lifecycle / collection | [Base fields](#basequantizeconfig-every-field), [telemetry](#telemetryconfig), [activation streams](#activation-stream-sub-configs), [preprocessing](#preprocessorconfig-and-preprocessing-descriptors) |
-| Calibrated / weight-only algorithms | [GPTQ](#gptqconfig), [RTN](#rtnconfig-and-legacy-weightonlyconfig), [AWQ](#awqconfig), [QQQ](#qqqconfig), [VPTQ](#vptqconfig), [ParoQuant](#paroconfig) |
+| Calibrated / weight-only algorithms | [GPTQ](#gptqconfig), [RTN](#rtnconfig-and-legacy-weightonlyconfig), [AWQ](#awqconfig), [QQQ](#qqqconfig), [VPTQ](#vptqconfig), [Paro](#paroconfig) |
 | Other representations | [FP8](#fp8config), [bitsandbytes](#bitsandbytesconfig), [MACaQ](#macaqconfig), [NF12](#nf12config), [EXL3](#exl3config), [GGUF](#ggufconfig-and-structured-bits), [TT block float](#ttblockfloatconfig) |
 | Model-specific controls | [Fallback/smoothing](#fallback-and-smoothing), [norms/embeddings](#normconfig-and-embedding-targeting), [MoE routing](#moe-routing), [adapters](#adapterconfig--lora) |
 | Interchange / diagnosis | [Enums](#enum-reference), [checkpoint serialization](#serialization-and-checkpoint-loading), [pitfalls](#pitfalls-and-edge-cases) |
@@ -199,9 +199,9 @@ The staged `gsq_training` path interprets `dynamic` differently from ordinary pr
 
 `QuantizeConfigMeta.__call__(cls, *args, **kwargs)` normalizes compatibility keywords: `quant_method -> method`, `checkpoint_format`/`version`/`fmt -> format`, `wbits -> bits`, and boolean `zero_point -> not sym`; canonical names take precedence. `is_marlin_format: false` is accepted and dropped; a truthy value raises because the legacy layout was removed. Direct `QuantizeConfig(...)` resolves a concrete class and validates the keyword set before preparing method-specific kwargs. Unknown keys raise `TypeError` with a close-match hint where available (for example, `damp_percnt` suggests `damp_percent`). Known fields belonging to another method warn and are ignored; use the matching concrete class to set them. Checkpoint JSON import remains lenient toward unknown keys. Class selection uses keyword payloads; do not rely on positional arguments to select an algorithm.
 
-Dataclass validation now checks every top-level quantization-config field annotated `bool`: use actual `True`/`False`, not `"False"`, `"True"`, or `0`/`1`. This includes method-specific fields such as `static_groups`, `mock_quantization`, `act_group_aware`, direct `BitsAndBytesConfig.compress_statistics`, and MACaQ/ParoQuant switches; bad types reaching this hook raise `TypeError` instead of silently changing the algorithm. `Optional[bool]` also accepts `None` for the field's documented default/inheritance policy. Base normalization still treats third-party `sym=None` as `True`; MACaQ validates caller input before forcing symmetry. Some compatibility paths normalize before this hook: the BitsAndBytes factory and checkpoint loader still bool-coerce `compress_statistics`, so use actual booleans there too.
+Dataclass validation now checks every top-level quantization-config field annotated `bool`: use actual `True`/`False`, not `"False"`, `"True"`, or `0`/`1`. This includes method-specific fields such as `static_groups`, `mock_quantization`, `act_group_aware`, direct `BitsAndBytesConfig.compress_statistics`, and MACaQ/Paro switches; bad types reaching this hook raise `TypeError` instead of silently changing the algorithm. `Optional[bool]` also accepts `None` for the field's documented default/inheritance policy. Base normalization still treats third-party `sym=None` as `True`; MACaQ validates caller input before forcing symmetry. Some compatibility paths normalize before this hook: the BitsAndBytes factory and checkpoint loader still bool-coerce `compress_statistics`, so use actual booleans there too.
 
-Resolution order is significant: explicit `method="macaq"` selects `MacaqConfig` first, including for its transform-free `format="mxfp4"`. Otherwise GGUF hints (`method="gguf"`, `format="gguf"`, registered GGUF bits, a public GGUF subtype, or the legacy weight-only method) take priority; legacy weight-only FP8/BitsAndBytes/RTN follow; then FP8, BitsAndBytes, EXL3, ParoQuant, VPTQ, the `mxfp4_macaq` format hint, NF12, TT block-float, QQQ, AWQ, and finally GPTQ. A bare `format="mxfp4"` still selects GGUF. AWQ layout hints GEMM/GEMV/GEMV_FAST/LLM_AWQ select AWQ. MARLIN retains the explicit method family. Concrete-class preparation can repair incompatible method/format hints; an unknown value is not a promise of automatic recovery. Config loading without an explicit format preserves the natural GGUF/FP8/BitsAndBytes subtype defaults instead of forcing `FORMAT.GPTQ` onto these methods.
+Resolution order is significant: explicit `method="macaq"` selects `MacaqConfig` first, including for its transform-free `format="mxfp4"`. Otherwise GGUF hints (`method="gguf"`, `format="gguf"`, registered GGUF bits, a public GGUF subtype, or the legacy weight-only method) take priority; legacy weight-only FP8/BitsAndBytes/RTN follow; then FP8, BitsAndBytes, EXL3, Paro, VPTQ, the `mxfp4_macaq` format hint, NF12, TT block-float, QQQ, AWQ, and finally GPTQ. A bare `format="mxfp4"` still selects GGUF. AWQ layout hints GEMM/GEMV/GEMV_FAST/LLM_AWQ select AWQ. MARLIN retains the explicit method family. Concrete-class preparation can repair incompatible method/format hints; an unknown value is not a promise of automatic recovery. Config loading without an explicit format preserves the natural GGUF/FP8/BitsAndBytes subtype defaults instead of forcing `FORMAT.GPTQ` onto these methods.
 
 `isinstance(any_base_config, QuantizeConfig)` and `issubclass(ConcreteConfig, QuantizeConfig)` intentionally recognize `BaseQuantizeConfig` descendants through the metaclass. `QuantizeConfig` adds **no dataclass fields** to the base.
 
@@ -234,7 +234,7 @@ All concrete classes inherit these fields unless overridden below. Default facto
 | `offload_to_disk_path` | `str` | `None` | Offload directory. When enabled with an empty path, a managed temporary directory with prefix gptqmodel_ is created. |
 | `keep_processor_logs` | `bool` | `True` | Keep per-processor `logs/<processor>_log_*.log` files. Set False to remove them in base processor finalization after successful quantization; failures retain partial logs. |
 | `_offload_temp_dir` | `Optional[_SharedTemporaryDirectory]` | `None` | Internal shared temporary-directory owner, excluded from initialization, repr, and equality. Copies share cleanup ownership; not a public tuning parameter. |
-| `rotation` | `Optional[str]` | `None` | Optional hadamard or random orthogonal weight rotation. Requires materialized tensors and disables disk offload. The quantization entry point requires an explicit, non-inherited definition opt-in: only `model_type="llama"` or `"qwen2"` is supported; other types fail before rotation mutates weights. Backend must be GPTQ_TORCH, GPTQ_TRITON, GPTQ_W4AFP8 or GPTQ_W4A_NVFP4. Not supported for QQQ; distinct from ParoQuant's internal rotations. See [rotation support](Rotation-Smoothing-and-Norm-Tuning#configuration-and-supported-runtime-paths). |
+| `rotation` | `Optional[str]` | `None` | Optional hadamard or random orthogonal weight rotation. Requires materialized tensors and disables disk offload. The quantization entry point requires an explicit, non-inherited definition opt-in: only `model_type="llama"` or `"qwen2"` is supported; other types fail before rotation mutates weights. Backend must be GPTQ_TORCH, GPTQ_TRITON, GPTQ_W4AFP8 or GPTQ_W4A_NVFP4. Not supported for QQQ; distinct from Paro's internal rotations. See [rotation support](Rotation-Smoothing-and-Norm-Tuning#configuration-and-supported-runtime-paths). |
 | `fallback` | `Optional[Fallback]` | `Fallback()` | Low-calibration-coverage fallback, normalized from Fallback/dict/scalar/None. None disables the configured threshold/NaN-retry policy, not GPTQ's zero-sample RTN safety guard; the default is a fresh Fallback(). |
 | `compute_device_filter` | `Optional[callable]` | `None` | Optional callback fn(devices: List) -> List filtering devices for compute-heavy forwarding/quantization stages. It is not serialized. |
 | `calibration_data_device` | `Optional[Union[str, torch.device]]` | `None` | Storage placement for captured calibration data. A specific string/torch.device is canonicalized; balanced (case-insensitive) distributes captures across accelerators. |
@@ -281,13 +281,13 @@ model = GPTQModel.load(
 
 Legacy `BaseQuantizeConfig.kernel` and `GPTQModel.load(..., kernel=...)` still accept `KernelConfig`, a dictionary of its fields, or `None`. Use them with enum/string selectors. A typed backend plus an independently supplied legacy policy raises `ValueError`; `runtime=` and legacy `kernel=` are also mutually exclusive. `runtime` does not accept dictionaries. An explicit loader `kernel=` wins over the config's legacy `kernel` when using a legacy selector.
 
-Typed execution options omit their backend prefix: `TorchConfig(stream_tile=256)` adapts to `KernelConfig.torch_stream_tile`; `MarlinConfig(fp32=False)` adapts to `marlin_fp32`. `RuntimeConfig` retains shared names: `cpu_workers`, `cuda_workers`, `max_packers`, `pool_intraop_threads`, `gptq_fused_block_update`, `npu_cholesky_block_size`, the `floatx_cpu_*` controls, `cpu_bf16x3_matmul`, `disable_bitblas`, `gsq_disable_*_relaxation`, `rocm_quant_blas`, `rocm_llc`, ParoQuant STE/rotation-launch controls, and EXL3 scratch/capture controls. Their defaults match the corresponding legacy fields below and in the [complete dataclasses](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/utils/backend_config.py). `RuntimeConfig` does not expose every legacy field; consult the dataclass for the complete shared control surface.
+Typed execution options omit their backend prefix: `TorchConfig(stream_tile=256)` adapts to `KernelConfig.torch_stream_tile`; `MarlinConfig(fp32=False)` adapts to `marlin_fp32`. `RuntimeConfig` retains shared names: `cpu_workers`, `cuda_workers`, `max_packers`, `pool_intraop_threads`, `gptq_fused_block_update`, `npu_cholesky_block_size`, the `floatx_cpu_*` controls, `cpu_bf16x3_matmul`, `disable_bitblas`, `gsq_disable_*_relaxation`, `rocm_quant_blas`, `rocm_llc`, Paro STE/rotation-launch controls, and EXL3 scratch/capture controls. Their defaults match the corresponding legacy fields below and in the [complete dataclasses](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/utils/backend_config.py). `RuntimeConfig` does not expose every legacy field; consult the dataclass for the complete shared control surface.
 
 Each `BaseQuantLinear` stores a fresh policy snapshot. Later loads or mutations of the caller's legacy object do not change existing modules; native execution receives the module's settings explicitly. `resolve_kernel_config` honors an explicit policy, then an owner's resolved execution policy, caller-supplied `kernel`, `runtime`, and finally the process fallback. Generated typed policies are kept separately from `QuantizeConfig.kernel`, so the same config can be reused across loads without a false legacy-policy conflict. Explicit loader `kernel=`/`runtime=` replace their corresponding config fields; conflicts are validated across arguments and fields. Shared quantizer/host utilities retain a process-wide fallback guarded by an `RLock`, so concurrent quantizations with different shared settings are not isolated. Both loopers reset an unset run policy to fresh defaults; `configure_kernel(None)` also resets the fallback without modifying constructed modules. Load entry points install the new shared policy before pool setup; changes to `RuntimeConfig.cpu_workers`, `cuda_workers`, or `pool_intraop_threads` drain and replace the existing singleton pool rather than retaining the first load's settings. BF16x3 host/EXL3 helpers read `cpu_bf16x3_matmul` on each use, caching only hardware capability. These shared helpers remain distinct from per-module policy snapshots. Neither `kernel` nor `runtime` is saved in checkpoint metadata; supply host settings again on reload.
 
 Former kernel/thread environment switches replaced by this API have no effect. At package import and load boundaries, each present retired variable in the migration registry warns once and names its API replacement, for example `GPTQMODEL_CPU_WORKERS` → `RuntimeConfig.cpu_workers`. Separately, `GPTQMODEL_RESUME=1` raises at `quantize()` entry; use `checkpoint=CheckpointConfig(path=...)`. Build/cache paths and diagnostic readers remain separate; see [Troubleshooting](Troubleshooting-and-FAQ#environment-variable-reference).
 
-The resolution boundary also owns a snapshot: `resolve_backend_config()` copies a caller-supplied legacy `KernelConfig`. After resolution, editing that original request cannot change `QuantizeConfig._resolved_kernel` or modules constructed from it. This is separate from mutating a request before a new resolution, and does not remove the shared-process fallback limitations above. See the [resolution contract](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/kernel-config.md).
+The resolution boundary also owns a snapshot: `resolve_backend_config()` copies a caller-supplied legacy `KernelConfig`. After resolution, editing that original request cannot change `QuantizeConfig._resolved_kernel` or modules constructed from it. This is separate from mutating a request before a new resolution, and does not remove the shared-process fallback limitations above. See the [resolution contract](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/kernel-config.md).
 
 Selected defaults (all names below are `KernelConfig` fields):
 
@@ -316,7 +316,7 @@ Selected defaults (all names below are `KernelConfig` fields):
 | `floatx_cpu_native_fp8`, `floatx_cpu_simd_level` | `False`, `2` | Native CPU FP8 candidate and SIMD preference (0 scalar, 1 AVX2/F16C, 2 AVX512), with actual ISA checks. |
 | `swordfish_deterministic`, `swordfish_dense_m` | `False`, `0` | Deterministic reduction and dense-tier crossover; zero keeps measured per-SM heuristics. |
 
-See [GGUF tuning](GGUF#runtime-controls-and-edge-cases) and [ParoQuant](ParoQuant) for their additional field defaults, and the [complete kernel policy reference](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/kernel-config.md) plus [source dataclass](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/utils/kernel.py) for EXL3 capture/telemetry and all other fields. Booleans require actual `bool` values, not `0`/`1` or environment-style strings. Wrong types and out-of-range values raise instead of silently falling back. Optional launch choices accept `None` or their listed integer choices.
+See [GGUF tuning](GGUF#runtime-controls-and-edge-cases) and [Paro](ParoQuant) for their additional field defaults, and the [complete kernel policy reference](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/kernel-config.md) plus [source dataclass](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/utils/kernel.py) for EXL3 capture/telemetry and all other fields. Booleans require actual `bool` values, not `0`/`1` or environment-style strings. Wrong types and out-of-range values raise instead of silently falling back. Optional launch choices accept `None` or their listed integer choices.
 
 #### Base normalization sequence and limits
 
@@ -347,7 +347,7 @@ The policy targets materialized, aligned `[N, K]` matrices (`N % 16 == 0`, `K % 
 | `AWQConfig` | AWQ | GEMM | 4 | 128 | False | Yes |
 | `QQQConfig` | QQQ | QQQ | 4 | 128 | False | Yes |
 | `VPTQConfig` | VPTQ | VPTQ | derived, default 2 | -1 | False | Yes |
-| `ParoConfig` | PARO | PAROQUANT | 4 | 128 | True (base default) | Yes |
+| `ParoConfig` | PARO | PARO | 4 | 128 | True (base default) | Yes |
 | `EXL3Config` | EXL3 | EXL3 | 3.0 | forced -1 | forced False | Yes |
 | `FP8Config` | FP8 | float8_e4m3fn | 8 | forced -1 | forced False | No |
 | `NF12Config` | NF12 (`nf12`) | NF12 (`nf12`) | 12 | forced -1 | forced False | No |
@@ -414,7 +414,7 @@ config = GPTQConfig(activation={
 
 ### PreProcessorConfig and preprocessing descriptors
 
-`PreProcessorConfig` extends the base and is inherited by GPTQ, AWQ, RTN, QQQ, VPTQ, ParoQuant, FP8, NF12, BitsAndBytes, GGUF and EXL3. EXL3 normalizes preprocessing in its own post-init rather than calling the full base hook.
+`PreProcessorConfig` extends the base and is inherited by GPTQ, AWQ, RTN, QQQ, VPTQ, Paro, FP8, NF12, BitsAndBytes, GGUF and EXL3. EXL3 normalizes preprocessing in its own post-init rather than calling the full base hook.
 
 | Field | Declared type | Declared default | Meaning and normalization |
 | --- | --- | --- | --- |
@@ -497,7 +497,7 @@ Ordinary GPTQ defaults to `desc_act=False, act_group_aware=True`. Explicit `desc
 
 Legacy GPTAQ booleans normalize as False → None and True → `GPTAQConfig`, preserving valid `meta.gptaq_alpha` and `meta.gptaq_memory_device` from 5.4.x checkpoints. Boolean FOEM follows the same on/off contract. Object/dictionary forms remain the preferred API.
 
-GPTAQ/FOEM native capture is forward-only and keeps source modules dense: no AUTO_NF12 wrapper is installed without a later source-restoration task. FOEM's `beta` correction also applies to the first column of each subsequent quantization block, fixing the previous block-boundary omission. See [capture and block-boundary fixes](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/fp8-save-offload.md).
+GPTAQ/FOEM native capture is forward-only and keeps source modules dense: no AUTO_NF12 wrapper is installed without a later source-restoration task. FOEM's `beta` correction also applies to the first column of each subsequent quantization block, fixing the previous block-boundary omission. See [capture and block-boundary fixes](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/fp8-save-offload.md).
 
 #### HessianConfig
 
@@ -536,7 +536,7 @@ Optional Gumbel-Softmax refinement of an existing scalar grid, accepted on `GPTQ
 | `temperature_start` | `float` | `1.0` | Initial Gumbel-Softmax temperature; finite positive. |
 | `temperature_end` | `float` | `0.1` | Final temperature; finite positive. |
 | `max_candidate_bytes` | `int` | `64 * 1024**2` | Candidate-bank byte budget per output-row chunk; integer >= 1. Not a total-memory cap. |
-| `learn_scales` | `bool` | `False` | Tune stored scales where the method permits; rejected by QQQ, FP8, and ParoQuant. |
+| `learn_scales` | `bool` | `False` | Tune stored scales where the method permits; rejected by QQQ, FP8, and Paro. |
 | `modules` | `Optional[Tuple[str, ...]]` | `None` | Nonempty sequence of PCRE regexes restricting refinement to matching module full names; each must compile. |
 
 #### GSQTrainingConfig
@@ -646,8 +646,8 @@ Outlier residual codebooks are unsupported. `npercent` has no upper-bound check 
 | Field | Declared type | Declared default | Meaning and normalization |
 | --- | --- | --- | --- |
 | `method` | `METHOD` | `METHOD.PARO` | Algorithm family, normalized to METHOD. Concrete classes validate their allowed family; the factory may repair incompatible family hints. |
-| `format` | `FORMAT` | `FORMAT.PAROQUANT` | Authoritative serialized layout. Usually a FORMAT value; GGUF, FP8, and BitsAndBytes instead expose a subtype string and resolve their family separately. |
-| `krot` | `int` | `8` | Number of ParoQuant Givens-rotation stages; int-coerced and required positive. Passed to quantized-layer construction and saved at top level. |
+| `format` | `FORMAT` | `FORMAT.PARO` | Authoritative serialized layout. Usually a FORMAT value; GGUF, FP8, and BitsAndBytes instead expose a subtype string and resolve their family separately. |
+| `krot` | `int` | `8` | Number of Paro Givens-rotation stages; int-coerced and required positive. Passed to quantized-layer construction and saved at top level. |
 | `opt_rotation_epochs` | `int` | `10` | Rotation optimization epochs; int-coerced, nonnegative. |
 | `opt_finetune_epochs` | `int` | `10` | Weight/quantizer fine-tuning epochs; int-coerced, nonnegative. |
 | `opt_train_samples` | `int` | `2048` | Optimization training-sample budget; int-coerced, positive. |
@@ -676,11 +676,11 @@ Outlier residual codebooks are unsupported. `npercent` has no upper-bound check 
 | `opt_stage_impl` | `str` | `'fast'` | Lowercased stage implementation: fast or reference. |
 | `opt_pair_impl` | `str` | `'fast'` | Lowercased channel-pair implementation: fast or reference. |
 | `opt_quantizer_impl` | `str` | `'reference'` | Lowercased quantizer implementation: fast or reference. |
-| `opt_channel_scale_clamp_min` | `float` | `PAROQUANT_OPT_SCALE_CLAMP_MIN_DEFAULT` | Positive float channel-scale lower bound, strictly less than the upper bound. Constant default resolves to 0.01. |
-| `opt_channel_scale_clamp_max` | `float` | `PAROQUANT_OPT_SCALE_CLAMP_MAX_DEFAULT` | Positive float channel-scale upper bound, strictly greater than the lower bound. Constant default resolves to 100.0. |
+| `opt_channel_scale_clamp_min` | `float` | `PARO_OPT_SCALE_CLAMP_MIN_DEFAULT` | Positive float channel-scale lower bound, strictly less than the upper bound. Constant default resolves to 0.01. |
+| `opt_channel_scale_clamp_max` | `float` | `PARO_OPT_SCALE_CLAMP_MAX_DEFAULT` | Positive float channel-scale upper bound, strictly greater than the lower bound. Constant default resolves to 100.0. |
 | `gsq` | `Optional[GSQConfig]` | `None` | Optional GSQConfig/dict; requires `bits` 4, `opt_scope` `module`, and `opt_train_on_noisy_inputs` `False`. |
 
-ParoQuant's algorithm token is `METHOD.PARO = "paroquant"`, not `"paro"`. `format` is repaired to PAROQUANT. Integer/float fields are explicitly coerced before their bounds are checked; bool-annotated fields are validated by the base hook before ParoQuant's later normalization, so even `opt_gradient_checkpointing="false"` raises `TypeError`. Use `False` instead. Channel-scale clamp defaults are `1e-2` and `1e2`. Optimizer controls are stored under meta; `krot` is top-level and passed to layer constructors.
+Paro's algorithm token is `METHOD.PARO = "paro"`; its checkpoint format is `FORMAT.PARO = "paro"`. Legacy `"paroquant"` method/format metadata still loads and normalizes to Paro, but newly saved configs publish `"paro"`. `format` is repaired to PARO. Integer/float fields are explicitly coerced before their bounds are checked; bool-annotated fields are validated by the base hook before Paro's later normalization, so even `opt_gradient_checkpointing="false"` raises `TypeError`. Use `False` instead. Channel-scale clamp defaults are `1e-2` and `1e2`. Optimizer controls are stored under meta; `krot` is top-level and passed to layer constructors. See [Paro migration](ParoQuant#overview) for renamed backends and settings.
 
 ### FP8Config
 
@@ -762,7 +762,7 @@ Import directly from `gptqmodel.quantization.config`, or use `QuantizeConfig(met
 
 The block-float loader supplies `pack_dtype=torch.uint8` and preserves mixed-width `bits_per_layer` metadata. The generic base packing default remains `torch.int32`; it is not the block-float payload's dtype. See [Tenstorrent](Tenstorrent) for the codes/exponents layout and portable execution limits.
 
-The standalone [ttbfp helper](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel_ext/ttbfp/README.md) has CPU support for `bf8_b`, `bf4_b`, and `bf2_b` through its own Makefile/Python binding. That is a separate support surface from this model config (4/8-bit decoder weights), package JIT extensions, and TTNN/XLA execution. A helper dtype is not an additional accepted `bits` value here.
+The standalone [ttbfp helper](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel_ext/ttbfp/README.md) has CPU support for `bf8_b`, `bf4_b`, and `bf2_b` through its own Makefile/Python binding. That is a separate support surface from this model config (4/8-bit decoder weights), package JIT extensions, and TTNN/XLA execution. A helper dtype is not an additional accepted `bits` value here.
 
 ### EXL3Config
 
@@ -864,7 +864,7 @@ Bit-width validation happens when constructing/loading configs and normalizing p
 | --- | --- |
 | GPTQ / RTN | 2, 3, 4, 5, 6, 7, 8 |
 | AWQ | 2, 3, 4, 8 |
-| QQQ / ParoQuant | 4 |
+| QQQ / Paro | 4 |
 | FP8 | 8 |
 | NF12 | 12 |
 | BitsAndBytes | 4, 8 |
@@ -1096,7 +1096,7 @@ adapter = Lora(rank=16, path="./eora")
 | `METHOD.QQQ` | `qqq` |
 | `METHOD.AWQ` | `awq` |
 | `METHOD.EXL3` | `exl3` |
-| `METHOD.PARO` | `paroquant` |
+| `METHOD.PARO` | `paro` |
 | `METHOD.VPTQ` | `vptq` |
 
 #### FORMAT
@@ -1122,7 +1122,7 @@ adapter = Lora(rank=16, path="./eora")
 | `FORMAT.GEMV` | `gemv` |
 | `FORMAT.GEMV_FAST` | `gemv_fast` |
 | `FORMAT.LLM_AWQ` | `llm-awq` |
-| `FORMAT.PAROQUANT` | `paroquant` |
+| `FORMAT.PARO` | `paro` |
 
 #### WeightOnlyMethod
 
@@ -1219,12 +1219,12 @@ print(json.dumps(payload, indent=2))
 | Item | Serialized behavior |
 | --- | --- |
 | Method/format | Both method + quant_method and format + checkpoint_format are emitted. Canonical code fields are method and format. |
-| Common top-level | bits, dynamic, group_size, desc_act, lm_head, activation, pack_dtype name, rotation; None/empty dictionaries are omitted. sym is added by GPTQ/RTN/QQQ, while AWQ/ParoQuant use zero_point. |
+| Common top-level | bits, dynamic, group_size, desc_act, lm_head, activation, pack_dtype name, rotation; None/empty dictionaries are omitted. sym is added by GPTQ/RTN/QQQ, while AWQ/Paro use zero_point. |
 | Metadata | Starts from a shallow copy of meta; adds fallback, offload, telemetry, pack_impl, GC/finalization/forward-parallel, true_sequential and placement strategy settings; MoE when enabled. Hooks add method-specific data. |
 | GPTQ | meta contains scalar mse.norm, mock_quantization, act_group_aware, hessian, preprocessors, independent GPTAQ/FOEM settings, damping, static_groups and true_sequential. The model writer adds quantizer provenance. `gsq` and `gsq_training` are emitted at top level when set. |
 | AWQ | Adds zero_point, version, format and meta.scale_search_chunked_activations; `gsq` and `gsq_training` are emitted at top level when set. |
 | RTN | Adds sym and meta.weight_only with smoothing descriptor. |
-| ParoQuant | Adds zero_point and krot at top level; all opt_* fields go under meta. |
+| Paro | Adds zero_point and krot at top level; all opt_* fields go under meta. |
 | VPTQ | Adds codebook, vector, grouping, k-means, norm, permutation, block and damping settings at top level. |
 | FP8 | Adds subtype and scale method/block size/semantics, `gsq_calibration`, and `gsq` when set. |
 | BitsAndBytes | Adds subtype, block_size and compress_statistics. |
@@ -1279,7 +1279,7 @@ This is a checkpoint/inference descriptor, **not a lossless dump of every constr
 * [Packing Formats and Compatibility](Packing-Formats-and-Compatibility)
 * [Quantization Lifecycle](Quantization-Lifecycle)
 * [GPTQ](GPTQ), [AWQ](AWQ), [GGUF](GGUF), [FP8 and NVFP4](FP8-and-NVFP4), [BitsAndBytes](BitsAndBytes)
-* [EXL3](EXL3), [QQQ](QQQ), [VPTQ](VPTQ), [ParoQuant](ParoQuant), [EoRA](EoRA)
+* [EXL3](EXL3), [QQQ](QQQ), [VPTQ](VPTQ), [Paro](ParoQuant), [EoRA](EoRA)
 * [Rotation, Smoothing and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning)
 * [Memory Offload and Multi-GPU](Memory-Offload-and-Multi-GPU)
 * [Kernel Backends Reference](Kernel-Backends-Reference)

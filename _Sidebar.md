@@ -27,7 +27,7 @@
 - [MACaQ / MXFP4](MACaQ)
 - [EXL3](EXL3)
 - [VPTQ](VPTQ)
-- [ParoQuant](ParoQuant)
+- [Paro](ParoQuant)
 - [FP8 and NVFP4](FP8-and-NVFP4)
 - [NF12: lossless BF16 storage](NF12)
 - [GGUF families](GGUF)
