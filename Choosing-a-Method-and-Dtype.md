@@ -72,7 +72,7 @@ These are **where to check**, not blanket compatibility claims.
 | **Tenstorrent cards** | [Vendor runtime and model route](Tenstorrent); distinguish XLA, TTNN, and native block-float execution | A standalone `ttbfp` CPU example proves card execution, or any Torch kernel accepts XLA |
 | **vLLM / SGLang / other engines** | Exact engine version, model support, serialized format, and [Serving](Serving) | A checkpoint GPT-QModel loads is automatically accepted by another engine |
 
-In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/.agents/skills/gptqmodel-device-families/SKILL.md).
+In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/.agents/skills/gptqmodel-device-families/SKILL.md).
 
 ### Calibration-aware choices
 
@@ -95,7 +95,7 @@ Keep evaluation data disjoint from calibration. Inspect filtering and effective 
 import json
 from pathlib import Path
 
-from gptqmodel import GPTQModel
+from gptqmodel import CalibrationConfig, GPTQModel
 from gptqmodel.models._const import DEVICE
 from gptqmodel.quantization import GPTQConfig
 
@@ -108,7 +108,7 @@ if not all(isinstance(text, str) and text.strip() for text in calibration):
 config = GPTQConfig(bits=4, group_size=128, device=DEVICE.CUDA)
 # For AMD, use DEVICE.ROCM and a matching HIP build; check backend gates.
 model = GPTQModel.load("/path/to/dense-model", quantize_config=config)
-model.quantize(calibration, batch_size=1)
+model.quantize(CalibrationConfig(dataset=calibration, batch_size=1))
 model.save("/path/to/gptq-checkpoint")
 ```
 
@@ -157,6 +157,6 @@ A lower layer-reconstruction loss on calibration inputs does not guarantee bette
 
 ### Public source and next steps
 
-This guide is scoped to [source `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/a91d129baa30c40e202c755573182769ec242a4b), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/version.py) is 7.11.0. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/a91d129baa30c40e202c755573182769ec242a4b/gptqmodel/utils/backend.py).
+This guide is scoped to [source `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/e50c7825f3ca5e4279f77568e23653265e2f5b45), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/version.py) is 7.11.0. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/utils/backend.py).
 
 **Next:** understand [Dtypes and Formats](Dtypes-and-Formats), run the [Quickstart](Installation-and-Quickstart), or open the chosen method's full guide above.

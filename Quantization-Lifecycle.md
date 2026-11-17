@@ -13,6 +13,7 @@
 - [🔬 Go deeper: orchestration and ownership](#-go-deeper-orchestration-and-ownership)
 - [Concepts and ownership](#concepts-and-ownership)
 - [Public entry point](#public-entry-point)
+- [CalibrationConfig: data and policy](#calibrationconfig-data-and-policy)
 - [End-to-end call graph](#end-to-end-call-graph)
 - [1. Entry validation and preparation](#1-entry-validation-and-preparation)
 - [2. Calibration data ingestion](#2-calibration-data-ingestion)
@@ -47,7 +48,7 @@ There are two distinct execution paths:
 | Calibration-based | `quantize_config.uses_weight_only_lifecycle()` returns `False` | `ModuleLooper` | Input capture, subset statistics, and post-process replay as required by the processors |
 | Weight-only | That method returns `True` | `WeightOnlyLooper` with `WeightOnlyProcessor` | None; conversion uses the source weights directly |
 
-This page follows the implementation at source revision [`2ed6a6e4f`](https://github.com/ModelCloud/GPTQModel/tree/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
+This page follows the implementation at source revision [`e50c7825f`](https://github.com/ModelCloud/GPTQModel/tree/e50c7825f3ca5e4279f77568e23653265e2f5b45). Internal hooks, checkpoint schemas, and supported combinations are revision-sensitive. The processor reference is [Looper Processors](Looper-Processors); configuration fields are described more broadly in [QuantizeConfig Reference](QuantizeConfig-Reference).
 
 ## 🧭 Choose the path before you load
 
@@ -67,7 +68,7 @@ Before running: use a registered dense model, a compatible backend/device, and a
 ### Minimal calibration-based use
 
 ```python
-from gptqmodel import GPTQModel, QuantizeConfig
+from gptqmodel import CalibrationConfig, GPTQModel, QuantizeConfig
 
 config = QuantizeConfig(
     bits=4,
@@ -83,7 +84,7 @@ calibration = [
     "A representative calibration passage with enough tokens to pass length filtering.",
     "Another representative passage covering the language and tasks used by the model.",
 ]
-quantization_log = model.quantize(calibration, batch_size=1, calibration_sort="desc")
+quantization_log = model.quantize(CalibrationConfig(dataset=calibration, batch_size=1, sort="desc"))
 model.save("./quantized-model")
 ```
 
@@ -115,7 +116,7 @@ For RTN, load the fresh source with `rtn` and call `model.quantize(calibration=N
 Next: [evaluate the saved checkpoint](Evaluation), [understand memory pressure](Memory-Offload-and-Multi-GPU), or [inspect resume restrictions](#9-checkpoints-and-continuationresume).
 
 
-Public source for this guide: [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/models/base.py) · [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/quantization/config.py) · [gptqmodel/looper/module_looper.py](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/looper/module_looper.py) · [gptqmodel/looper/weight_only_looper.py](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/looper/weight_only_looper.py). Examples and declarations target [revision `2ed6a6e4f`](https://github.com/ModelCloud/GPTQModel/tree/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd); source citations below use the same implementation revision.
+Public source for this guide: [gptqmodel/models/base.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/models/base.py) · [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/config.py) · [gptqmodel/looper/module_looper.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/looper/module_looper.py) · [gptqmodel/looper/weight_only_looper.py](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/looper/weight_only_looper.py). Examples and declarations target [revision `e50c7825f`](https://github.com/ModelCloud/GPTQModel/tree/e50c7825f3ca5e4279f77568e23653265e2f5b45); source citations below use the same implementation revision.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -165,43 +166,83 @@ The callable signature in `gptqmodel/models/base.py` is reproduced below, with s
 ```python
 def quantize(
     self,
-    calibration: Optional[Union[List[Dict[str, Union[List[int], torch.LongTensor]]], List[str], List[int]]] = None,
-    calibration_concat_size: Optional[int] = None,
-    calibration_sort: Optional[str] = "desc",
-    batch_size: int = 1,
+    calibration: Optional[CalibrationConfig] = None,
+    *,
     tokenizer: Optional[PreTrainedTokenizerBase] = None,
-    backend: Optional[BACKEND] = BACKEND.AUTO,
+    backend: Optional[Backend] = BACKEND.AUTO,
     adapter: Adapter = None,
-    adapter_calibration_dataset: Union[List[Dict[str, Union[List[int], torch.LongTensor]]], List[str], List[int]] = None,
-    calibration_data_min_length: int = 10,
-    calibration_concat_separator: Optional[str] = None,
     embed_quant_config: Optional[Union[QuantizeEmbedConfig, QuantizeEmbed]] = None,
     embed_quant_mode: Optional[QuantizeEmbed] = None,
     checkpoint: Optional["CheckpointConfig"] = None,
     fuse: Optional[bool] = None,
-    calibration_exclude_attention_sinks: bool = False,
 ) -> Dict[str, List[Dict[str, str]]]:
+    ...
 ```
 
 | Argument | Default | Lifecycle effect |
 | --- | --- | --- |
-| `calibration` | `None` | Required on the calibration path; ignored with an informational message on the weight-only path |
-| `calibration_concat_size` | `None` | Passed to dataset preparation as `calibration_dataset_concat_size` |
-| `calibration_sort` | `"desc"` | Descending length order; helper also recognizes `"asc"`, `"shuffle"`, and `None` (preserve order); other values raise |
-| `batch_size` | `1` | Dataset batching and processor replay/search input; model definitions can force it to `1` |
+| `calibration` | `None` | An unbound `CalibrationConfig`; its `dataset` is required for calibrated methods. `None` creates the default config for a weight-only run |
 | `tokenizer` | `None` | A supplied `PreTrainedTokenizerBase` replaces the wrapper tokenizer through `Tokenicer.load`; other types are rejected |
 | `backend` | `BACKEND.AUTO` | Normalized together with method, format, activation mode, and device before validating/selecting the packing kernel |
 | `adapter` | `None` | Replaces `quantize_config.adapter` when supplied; a `Lora` requests EoRA processing |
-| `adapter_calibration_dataset` | `None` | Optional separate EoRA calibration dataset; otherwise EoRA uses `calibration` |
-| `calibration_data_min_length` | `10` | Forwarded to dataset preparation on the ordinary path (see the forwarding note below); filters short examples |
-| `calibration_concat_separator` | `None` | Forwarded to preparation; the helper treats `None` as an empty separator when concatenating |
 | `embed_quant_config` | `None` | Normalized embedding conversion request; can also accept a `QuantizeEmbed` value |
 | `embed_quant_mode` | `None` | Compatibility alternative; cannot be supplied together with `embed_quant_config` |
 | `checkpoint` | `None` | Must be a `CheckpointConfig`; activates additional support validation, store lease, signal handling, and boundary persistence |
-| `calibration_exclude_attention_sinks` | `False` | Exclude every attended BOS token from shared calibration statistics while retaining its forward execution. Requires a bool; VPTQ, ParoQuant and staged GPTQ GSQ reject the opt-in, and weight-only runs warn that it has no effect. See [BOS exclusion and migration](GPTQ#exclude-bos-attention-sinks-during-calibration). |
 | `fuse` | `None` | Inherit the wrapper's fusion opt-in. `True` requests qualified post-quantization QKV/gate-up fusion; `False` disables it. A requested definition contract is validated before calibration. Not a `QuantizeConfig` field; see [Projection Fusion](Projection-Fusion). |
 
 The return value is the looper's mapping from processor labels to log-row lists. The annotation describes string-valued rows, but actual rows can contain additional numeric/structured diagnostic values. Treat the return as quantization diagnostics, not as the packed model; the model is mutated in place.
+
+## CalibrationConfig: data and policy
+
+`CalibrationConfig` is the public frozen dataclass in `gptqmodel/quantization/config.py`, exported from both `gptqmodel` and `gptqmodel.quantization`. Use it for `quantize()`, `requantize()`, and `GPTQModel.adapter.generate()`. The looper processors consume this same class.
+
+```python
+from gptqmodel import CalibrationConfig
+
+calibration = CalibrationConfig(
+    dataset=calibration_texts,
+    concat_size=2048,
+    sort="desc",
+    batch_size=1,
+    min_length=10,
+    concat_separator=None,
+    exclude_attention_sinks=False,
+)
+model.quantize(calibration)
+```
+
+| Field | Default | Contract |
+| --- | --- | --- |
+| `dataset` | `None` | Collection/iterable of supported samples; required for calibrated methods. A bare `str`, `bytes`, or another `CalibrationConfig` raises `TypeError` |
+| `concat_size` | `None` | Optional positive integer window length. `None` disables packing; `0` is rejected |
+| `sort` | `"desc"` | `"asc"`, `"desc"`, `"shuffle"`, or `None` to retain input order |
+| `batch_size` | `1` | Positive integer. Model definitions can force the effective batch size to one; staged GPTQ GSQ prepares single-document rows |
+| `min_length` | `10` | Nonnegative integer; ordinary text preparation removes rows with this many or fewer non-padding tokens |
+| `concat_separator` | `None` | Optional string inserted between concatenated text samples; `None` is treated as an empty separator |
+| `exclude_attention_sinks` | `False` | Strict bool; excludes every attended BOS from supported statistics while preserving forward execution. See [method restrictions](GPTQ#exclude-bos-attention-sinks-during-calibration) |
+| `adapter_dataset` | `None` | Optional EoRA samples with the same preparation policy; `None` reuses `dataset`. A bare string/bytes/config is rejected; separate adapter samples require a `Lora` adapter |
+
+Integer fields reject booleans and floats. Construction validates the policy; the model still validates dataset contents and method-specific restrictions. `prepare_dataset` is an internal non-constructor field set by `bind()`, which returns a validated copy. Pass an unbound config to `quantize()`; a pre-bound object raises `ValueError`. To change the frozen policy, construct another config or use `dataclasses.replace()`.
+
+`tokenizer=` remains a keyword-only model argument: it replaces the tokenizer used for calibration, generation, and saving. EoRA binds a copy of the same policy to its selected samples with sink exclusion disabled. Norm tuning rejects sink exclusion and separate adapter samples; staged GPTQ GSQ also rejects both fields. Weight-only methods can call `model.quantize()` with no config; a supplied dataset is ignored.
+
+### Migrate older calibration calls
+
+Bare datasets, removed calibration keywords, and old positional arguments after `calibration` now raise `TypeError`; there is no compatibility alias. All remaining `quantize()` / `requantize()` options are keyword-only. The defaults preserve the former `quantize()` preparation policy, except that disabling concatenation must use `None` rather than `0`.
+
+| Former argument | Current location |
+| --- | --- |
+| Dataset passed directly to `quantize(data)` / `requantize(data, ...)` | `CalibrationConfig(dataset=data)` as `calibration` |
+| `calibration_concat_size` | `CalibrationConfig.concat_size` |
+| `calibration_sort` | `CalibrationConfig.sort` |
+| `batch_size` | `CalibrationConfig.batch_size` |
+| `calibration_data_min_length` | `CalibrationConfig.min_length` |
+| `calibration_concat_separator` | `CalibrationConfig.concat_separator` |
+| `calibration_exclude_attention_sinks` | `CalibrationConfig.exclude_attention_sinks` |
+| `adapter_calibration_dataset` | `CalibrationConfig.adapter_dataset` |
+| Adapter generation: `calibration_dataset`, `calibration_dataset_concat_size`, `calibration_dataset_sort` | `calibration=CalibrationConfig(dataset=..., concat_size=..., sort=...)` |
+
+Adapter generation now defaults to `sort="desc"` through `CalibrationConfig`; use `sort=None` to preserve its former unsorted default. The lower-level dataset helper retains its `calibration_dataset_*` / `calibration_data_min_length` parameter names; those are not accepted public model-call keywords. See the [source migration guide](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/calibration-config.md).
 
 Both loopers publish the first nonempty log in run-plan order whose processor owns the quantization log (`owns_quant_log=True`) on `model.quant_log`, without a quantizer-name allow-list. Auxiliary EoRA rows describe adapter fitting and opt out, so they neither duplicate module rows in `quant_log.csv` nor replace quantization statistics. If no owning processor recorded rows, an existing model log is preserved (or initialized empty when absent), including during standalone adapter generation. `model.save()` can therefore emit `quant_log.csv` for methods beyond GPTQ/QQQ/AWQ, provided their primary processors recorded per-module rows. This model-level CSV is separate from the returned per-processor diagnostics and retained diagnostic files; see [processor log ownership](Looper-Processors#logs-and-temporary-files).
 
@@ -298,20 +339,22 @@ LoopProcessor.__init__(calibration=...)
 `BaseQModel.prepare_dataset` accepts lists of token dictionaries, strings, lists of token-ID lists, supported Hugging Face dataset/iterable-dataset types, and finite generators. The shared helper also accepts a single mapping or a columnar mapping, including a batched tokenizer `BatchEncoding`: `input_ids`, `text`, and `messages` columns are unpacked into examples rather than interpreted as mapping keys. Recognized columns must have matching row counts. Select a split such as `dataset["train"]` before passing a Hugging Face `DatasetDict`; a split mapping is rejected. Model-specific preparation can impose additional restrictions. Prefer explicit dictionaries when supplying already-tokenized data:
 
 ```python
+from gptqmodel import CalibrationConfig
+
 calibration = [
     {"input_ids": token_ids, "attention_mask": [1] * len(token_ids)}
     for token_ids in tokenized_examples
 ]
-model.quantize(calibration)
+model.quantize(CalibrationConfig(dataset=calibration))
 ```
 
-The shared helper also converts DataFrame-like tables to column mappings before iteration, so a pandas frame calibrates on its row contents rather than the literal column label `"text"`. NumPy-formatted Hugging Face slices with ragged one-dimensional object-array token columns and mappings containing pandas Series are split positionally into rows, including Series with a non-default index. Object-array IDs/masks are unwrapped before tensor validation; this does not allow non-integer token IDs. Numeric one-dimensional token vectors still mean one token row. Recognized column lengths must agree. Qwen3-VL's dedicated adapter rejects top-level mappings and DataFrames; pass an iterable of individual samples there. See [input normalization](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/vlm-calibration-input-normalization.md).
+The shared helper also converts DataFrame-like tables to column mappings before iteration, so a pandas frame calibrates on its row contents rather than the literal column label `"text"`. NumPy-formatted Hugging Face slices with ragged one-dimensional object-array token columns and mappings containing pandas Series are split positionally into rows, including Series with a non-default index. Object-array IDs/masks are unwrapped before tensor validation; this does not allow non-integer token IDs. Numeric one-dimensional token vectors still mean one token row. Recognized column lengths must agree. Qwen3-VL's dedicated adapter rejects top-level mappings and DataFrames; pass an iterable of individual samples there. See [input normalization](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/vlm-calibration-input-normalization.md).
 
 `tokenized_examples` must contain representative, valid integer token-ID sequences. Boolean, floating-point, complex, scalar, zero-row, and rank-greater-than-two `input_ids` are rejected. Zero-token rows (for example, `""` encoded by a tokenizer without BOS, `[]`, or `[[]]`) are dropped as too short rather than aborting an otherwise usable dataset. Empty Python containers normalize to integer storage for this check; explicitly floating-point tensors remain invalid even when empty. The helper validates row lengths and attention-mask compatibility, supplies masks where needed, handles text/message tokenization through the configured tokenizer, and trims rows against the resolved model positional limit. A bare string is rejected as a dataset. Empty datasets are rejected.
 
 Masks normalize to per-token keep flags before counting or filtering. Supported forms include ordinary 1D/2D keep masks and 3D/4D causal grids, including additive grids: the query axis is collapsed with `any`, retaining a key token that at least one query can attend to. Mask shape must match the IDs after normalization. Chat-template text and concatenation separators are tokenized with `add_special_tokens=False` to avoid adding a second BOS; ordinary raw-text samples keep the tokenizer's normal special-token behavior.
 
-When a row contains non-`None` `input_ids`, the supplied IDs and optional `attention_mask` take precedence over both `text` and `messages`. This also applies to columnar mappings such as `dataset[:]`, preserving the caller's truncation, special-token, and chat-template choices from `Dataset.map(tokenizer, ...)`. The source columns are not re-tokenized, and an informational log counts rows where they were ignored. If IDs are absent or `None`, the existing messages-first, then text processing remains in effect. See the [shared calibration helper](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/utils/calibration.py).
+When a row contains non-`None` `input_ids`, the supplied IDs and optional `attention_mask` take precedence over both `text` and `messages`. This also applies to columnar mappings such as `dataset[:]`, preserving the caller's truncation, special-token, and chat-template choices from `Dataset.map(tokenizer, ...)`. The source columns are not re-tokenized, and an informational log counts rows where they were ignored. If IDs are absent or `None`, the existing messages-first, then text processing remains in effect. See the [shared calibration helper](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/utils/calibration.py).
 
 Processing order matters:
 
@@ -322,23 +365,23 @@ Processing order matters:
 5. Sort ascending/descending by length, shuffle, or preserve order. The accepted sort values are `"asc"`, `"desc"`, `"shuffle"`, and `None`; other values raise.
 6. Batch/collate according to `batch_size` and the model's batch-quantization support.
 
-**Minimum-length forwarding:** the processor-construction paths bind `quantize()`'s `calibration_data_min_length` into `prepare_dataset_func` with `functools.partial`, so the public argument reaches the preparation helper on the ordinary path. Model `prepare_dataset` overrides accept it through `**kwargs`, but whether a multimodal adapter applies the same length filter is adapter-specific — check the adapter's own preparation contract rather than assuming uniform filtering.
+**Minimum-length forwarding:** `quantize()` binds the model's preparer through `CalibrationConfig.bind()`. Each `LoopProcessor` forwards `calibration.min_length` as the helper keyword `calibration_data_min_length`; the former `functools.partial` path is removed. Model `prepare_dataset` overrides accept it through `**kwargs`, but whether a multimodal adapter applies the same length filter is adapter-specific — check the adapter's own preparation contract rather than assuming uniform filtering.
 
-Trimming and dropped-padding counts are logged. Padding alone must not consume the position budget or survive as a zero-statistics calibration sample. See [calibration row trimming](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/calibration-row-trimming.md) and [multimodal preparation](Multimodal-and-MoE-Models#calibration-must-preserve-the-modality-path) for the separate conversation adapter contract.
+Trimming and dropped-padding counts are logged. Padding alone must not consume the position budget or survive as a zero-statistics calibration sample. See [calibration row trimming](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/calibration-row-trimming.md) and [multimodal preparation](Multimodal-and-MoE-Models#calibration-must-preserve-the-modality-path) for the separate conversation adapter contract.
 
-Columnar token inputs also accept general nested `Sequence` values, including Hugging Face `datasets.Column`, rather than requiring a Python list or tuple. Size warnings count rows in the primary column, not the mapping's number of keys. An all-zero floating/additive or extended attention mask means no padding; an ordinary 2-D integer 0/1 all-zero mask still means all padding. Concatenation strips pad positions before packing windows even when the row did not need length trimming. A final incomplete window uses `pad_token_id`, then `eos_token_id`, then `0`, with zero attention for its padded tail. [Calibration preparation source](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/utils/calibration.py).
+Columnar token inputs also accept general nested `Sequence` values, including Hugging Face `datasets.Column`, rather than requiring a Python list or tuple. Size warnings count rows in the primary column, not the mapping's number of keys. An all-zero floating/additive or extended attention mask means no padding; an ordinary 2-D integer 0/1 all-zero mask still means all padding. Concatenation strips pad positions before packing windows even when the row did not need length trimming. A final incomplete window uses `pad_token_id`, then `eos_token_id`, then `0`, with zero attention for its padded tail. [Calibration preparation source](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/utils/calibration.py).
 
 `LoopProcessor` computes `num_batches` and `total_calibration_tokens` from prepared batches; token counting uses attention masks when available. Batch indices are stored in thread-local state during forward replay so capture order can remain deterministic even with multiple forward workers. Each processor has a cache; processors that return `False` from `verify_calibration_dataset(index)` can reuse the preceding processor's cache. Raw prepared datasets are released once initial input capture is complete.
 
 `LoopProcessor` accepts calibration without `len()`. The shared helper materializes finite iterables, and an unsized result from a model-specific preparation override is also materialized so it can be replayed for each layer. This is not bounded-memory streaming: bound a streaming dataset or generator before passing it. Empty prepared inputs still raise; size warnings for unsized inputs run after preparation.
 
-Before constructing native and EoRA processors, `quantize()` materializes one-shot iterators once for both `calibration` and `adapter_calibration_dataset`. A generator is therefore not exhausted by the first preparation pass. Re-iterable inputs, including Hugging Face `IterableDataset`, remain re-iterable at this boundary; preparation may still materialize them as described above.
+Before constructing native and EoRA processors, `quantize()` materializes one-shot iterators once for both `CalibrationConfig.dataset` and `CalibrationConfig.adapter_dataset`. A generator is therefore not exhausted by the first preparation pass. Re-iterable inputs, including Hugging Face `IterableDataset`, remain re-iterable at this boundary; preparation may still materialize them as described above.
 
 The separate `iter_calibration_windows(tokenizer, text, seqlen=256, nsamples=32, ...)` helper samples the full tokenized corpus. For multiple windows it spaces starts across `0..total_tokens-seqlen`, including both the prefix and tail; one window stays anchored at zero. Short corpora can still overlap or repeat windows, with warnings. This is different from the `utils/data.py` evaluation loader, which explicitly rejects streaming `IterableDataset` inputs; see [Evaluation](Evaluation#data-preparation-helpers-utilsdatapy).
 
-The empty-dataset guard also runs **after** `prepare_dataset_func` returns: if preparation filtered out every row — for example, all `input_ids` at or below `calibration_data_min_length` — construction raises `ValueError` naming that setting as the likely cause. Lower `calibration_data_min_length` or provide longer calibration samples.
+The empty-dataset guard also runs **after** `prepare_dataset_func` returns: if preparation filtered out every row — for example, all `input_ids` at or below `CalibrationConfig.min_length` — construction raises `ValueError` naming the helper setting `calibration_data_min_length` as the likely cause. Lower `CalibrationConfig.min_length` or provide longer calibration samples.
 
-`calibration=None` is not equivalent to passing an explicitly empty dataset. The base processor initializes missing calibration as `[]` with zero batches, while several concrete `verify_calibration_dataset()` implementations test only for `None`. Do not rely on those checks to reject all missing/empty inputs before capture: provide usable calibration for activation-based methods and check actual captured coverage.
+At the public entry point, `calibration=None` becomes `CalibrationConfig()`. Calibrated methods require a non-`None` `dataset` and reject missing samples before ordinary processing. An explicitly empty or fully filtered dataset also fails preparation. Provide usable calibration and check actual per-module captured coverage, especially for routed experts.
 
 ## 3. `ModuleLooper` setup and initial input capture
 
@@ -350,9 +393,9 @@ The constructor installs the shared `ForwardExecutor`, device pools and module-d
 
 For an ordinary single-stack tree, the stage installs a forward pre-hook on the first decoder layer. For each calibration batch, the ordinary model forward reaches that hook, which saves the layer's positional input list, attention mask, position IDs, extra keyword arguments, and model-specific capture data. It raises the intentional stop-forward sentinel so the remainder of the model need not execute merely to obtain the first decoder input.
 
-Mask and position capture binds the decoder's actual `forward` signature, covering positional arguments as well as keywords. This preserves GPT-2's positional causal mask under eager attention and padding mask under SDPA during later layer replay. The same argument binding applies to multi-branch and looped first-layer capture. See [positional replay mask capture](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/positional-replay-mask-capture.md).
+Mask and position capture binds the decoder's actual `forward` signature, covering positional arguments as well as keywords. This preserves GPT-2's positional causal mask under eager attention and padding mask under SDPA during later layer replay. The same argument binding applies to multi-branch and looped first-layer capture. See [positional replay mask capture](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/positional-replay-mask-capture.md).
 
-Concurrent multi-branch trees install a hook on each branch's first layer, retaining branch-owned caches in `InputCache.branch_first_layer_inputs`. Capture stops once all branch hooks have fired; it must execute enough of the model to reach every branch rather than stopping at the first decoder. Every branch must be reached for every calibration batch; an unreachable branch raises `ValueError` naming the branch and batch. During replay, `_branch_replay_cache()` selects the owning branch for **every** layer, including checkpoint catch-up replay: masks, positions, and extra kwargs always come from that branch. Only its first layer restarts from captured hidden inputs; later layers consume the preceding quantized layer's output. This prevents later vision layers from inheriting a text branch's attention mask or losing their own `cu_seqlens`. See [parallel module trees](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/parallel-module-trees.md).
+Concurrent multi-branch trees install a hook on each branch's first layer, retaining branch-owned caches in `InputCache.branch_first_layer_inputs`. Capture stops once all branch hooks have fired; it must execute enough of the model to reach every branch rather than stopping at the first decoder. Every branch must be reached for every calibration batch; an unreachable branch raises `ValueError` naming the branch and batch. During replay, `_branch_replay_cache()` selects the owning branch for **every** layer, including checkpoint catch-up replay: masks, positions, and extra kwargs always come from that branch. Only its first layer restarts from captured hidden inputs; later layers consume the preceding quantized layer's output. This prevents later vision layers from inheriting a text branch's attention mask or losing their own `cu_seqlens`. See [parallel module trees](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/parallel-module-trees.md).
 
 Hybrid Transformers models replay each decoder with its own layer-type kwargs, not the first layer's mask/RoPE everywhere. Capture uses Transformers' registered mask-builder table for full, sliding-window, and chunked attention and retains per-type rotary tuples where needed. Layer execution selects the current layer type for both calibration and post-process replay, preserving padding and local-window semantics.
 
@@ -447,11 +490,11 @@ For one cached batch, `run_single(...)`:
 
 Not every subset forward needs to retain outputs. A statistics-capture pass may early-stop once its last necessary hook fires; authoritative next-layer outputs can instead come from the full replay after `process()`. Processors needing pristine layer IO, notably grouped ParoQuant optimization, request that context explicitly.
 
-For cross-layer KV reuse (for example Hymba), `shared_kv_cache_dict` is keyed by `(layer_index, batch_idx)`. Each consuming batch reads only its own predecessor-layer K/V, in both serial and data-parallel execution. Post-quantization replay overwrites the FP capture's entry so the K/V agrees with the quantized hidden states passed onward. After a layer finishes, all predecessor-layer batch slots are evicted, bounding the cache to adjacent layers rather than growing with model depth. A missing predecessor entry is not replaced with another batch's data; the model's own validation can fail the run. This is calibration scratch, not an inference KV cache or checkpoint payload. See [shared KV cache](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/looper-shared-kv-cache.md).
+For cross-layer KV reuse (for example Hymba), `shared_kv_cache_dict` is keyed by `(layer_index, batch_idx)`. Each consuming batch reads only its own predecessor-layer K/V, in both serial and data-parallel execution. Post-quantization replay overwrites the FP capture's entry so the K/V agrees with the quantized hidden states passed onward. After a layer finishes, all predecessor-layer batch slots are evicted, bounding the cache to adjacent layers rather than growing with model depth. A missing predecessor entry is not replaced with another batch's data; the model's own validation can fail the run. This is calibration scratch, not an inference KV cache or checkpoint payload. See [shared KV cache](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/looper-shared-kv-cache.md).
 
 Early-stopped batches retain empty positional output slots instead of shifting later batches onto the wrong masks, positions, or replay kwargs; the empty slot is not forwarded as a real batch. Quantization worker entry points establish inference mode on the worker thread itself and drain submitted futures before propagating a failure.
 
-After authoritative replay, obsolete activation references and prior-layer shared KV entries are released instead of surviving through later layers. MoE Hessian capture preserves the original batch keep-mask and drops padded token rows before expert statistics, including routing-bypass padding; this is separate from which experts are selected. AWQ shares unmasked sibling captures safely under inference mode and defaults every module to bounded token-row aggregation, so variable sequence lengths do not require a MoE-specific override. [Memory lifetime](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/quantization-memory.md) · [padding and capture sharing](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/moe-padding-and-awq-dedup.md).
+After authoritative replay, obsolete activation references and prior-layer shared KV entries are released instead of surviving through later layers. MoE Hessian capture preserves the original batch keep-mask and drops padded token rows before expert statistics, including routing-bypass padding; this is separate from which experts are selected. AWQ shares unmasked sibling captures safely under inference mode and defaults every module to bounded token-row aggregation, so variable sequence lengths do not require a MoE-specific override. [Memory lifetime](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/quantization-memory.md) · [padding and capture sharing](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/moe-padding-and-awq-dedup.md).
 
 Forward data parallelism and quantization-module distribution are different mechanisms. Replicating a layer for forwarding can increase VRAM and startup cost; more visible GPUs do not guarantee a faster run.
 
@@ -577,7 +620,7 @@ Checkpointing captures **quantization execution**, not an arbitrary Python proce
 
 Qwen2 continuation covers sources with tied or untied word embeddings. The remaining restrictions above still apply; support for `qwen2` does not admit other Qwen model types automatically. An unsupported model type raises an error naming the supported set and the requested type.
 
-Dynamic per-module settings are resolved once when the module is scheduled; the winning rule, packing fields, kernel, and method-specific options are recorded with the completed packed module. This includes FP8 scales/format and BitsAndBytes block/compression settings. Resume restores those per-module values instead of applying global defaults again; runtime coverage exclusions remain dense and are restored as exclusions. Keep the original rule order and calibration inputs unchanged across attempts. See the [resolved module / checkpoint contracts](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/docs/quantization-lifecycle-contracts.md#per-module-settings-api).
+Dynamic per-module settings are resolved once when the module is scheduled; the winning rule, packing fields, kernel, and method-specific options are recorded with the completed packed module. This includes FP8 scales/format and BitsAndBytes block/compression settings. Resume restores those per-module values instead of applying global defaults again; runtime coverage exclusions remain dense and are restored as exclusions. Keep the original rule order and calibration inputs unchanged across attempts. See the [resolved module / checkpoint contracts](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/quantization-lifecycle-contracts.md#per-module-settings-api).
 
 `QuantizationCheckpointAdapter.bind()` separately permits these **exact processor chains**:
 
@@ -615,7 +658,7 @@ The class also keeps an internal, non-init `_resolved_path` field so an automati
 | `strict_device_check` | Boolean, default `True`; `False` removes only physical UUID/serial from identity comparison, not topology/capability/pool requirements |
 
 ```python
-from gptqmodel import CheckpointConfig, CheckpointStopped, GPTQModel, QuantizeConfig
+from gptqmodel import CalibrationConfig, CheckpointConfig, CheckpointStopped, GPTQModel, QuantizeConfig
 
 # Use a supported llama, qwen2, or qwen3_moe source without the excluded features.
 config = QuantizeConfig(
@@ -634,7 +677,7 @@ checkpoint = CheckpointConfig(
     keep_last=2,
 )
 try:
-    model.quantize(calibration_dataset, checkpoint=checkpoint)
+    model.quantize(CalibrationConfig(dataset=calibration_dataset), checkpoint=checkpoint)
 except CheckpointStopped:
     # A cooperative SIGINT/SIGTERM stop committed a safe boundary.
     pass
@@ -671,13 +714,13 @@ At a due boundary, including the final planned step or a requested stop:
 
 An interrupted write is not recovered by scanning for the newest-looking file. Only generations named in `CURRENT` are candidates. The store tries the newest complete published generation and can fall back to retained complete generations when a newer one is corrupt. Identity mismatch fails closed; it is not treated as ordinary corruption to be silently bypassed. A post-publication cleanup failure logs a warning rather than turning a durable commit into a failed transaction.
 
-Packed-module checkpoint bundles record the actual `bias_dtype` when a bias tensor exists. Restore recreates FP16/BF16/FP32 bias storage before schema comparison instead of assuming the kernel's FP16 placeholder. Older bundles without that field retain the constructor default; invalid recorded bias dtypes raise `CheckpointError`. [Packed-module restore source](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/looper/checkpoint_modules.py).
+Packed-module checkpoint bundles record the actual `bias_dtype` when a bias tensor exists. Restore recreates FP16/BF16/FP32 bias storage before schema comparison instead of assuming the kernel's FP16 placeholder. Older bundles without that field retain the constructor default; invalid recorded bias dtypes raise `CheckpointError`. [Packed-module restore source](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/looper/checkpoint_modules.py).
 
 ### Identity and topology
 
 The adapter hashes actual source configuration/shards and initial processor caches, not merely model IDs or calibration filenames. Its identity includes algorithm configuration (including runtime/method-specific fields), processor chain, packed kernel, runtime Torch/Transformers versions, execution plan, and device topology. Offload-path/temporary-directory/telemetry fields are excluded from quantization identity so attempt-private storage can change without changing the numerical configuration.
 
-Source hashing follows standard Hugging Face cache snapshot symlinks into that cache repository's sibling `blobs` store, so cached local sources can create and resume checkpoints without copying the shards first. Paths must remain valid relative checkpoint paths, and resolved targets must stay inside the source tree or that recognized blob store; arbitrary external targets, including escapes through intermediate symlinks, raise `CheckpointError`. The hash still covers the actual file contents. See [source identity](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/looper/gptq_checkpoint.py) and [path checks](https://github.com/ModelCloud/GPTQModel/blob/2ed6a6e4fa6c971b27a7e83170738b0d1934a3dd/gptqmodel/utils/checkpoint_paths.py).
+Source hashing follows standard Hugging Face cache snapshot symlinks into that cache repository's sibling `blobs` store, so cached local sources can create and resume checkpoints without copying the shards first. Paths must remain valid relative checkpoint paths, and resolved targets must stay inside the source tree or that recognized blob store; arbitrary external targets, including escapes through intermediate symlinks, raise `CheckpointError`. The hash still covers the actual file contents. See [source identity](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/looper/gptq_checkpoint.py) and [path checks](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/utils/checkpoint_paths.py).
 
 Strict topology compares visible GPU ordering, UUIDs, serials when available, names, capabilities, selected pools, and device counts. If any execution pool uses CUDA, topology capture inspects **every visible CUDA device**, not only devices selected for work, and requires each device's PyTorch properties to expose a UUID. This also matters on ROCm, which uses the CUDA API: successful ordinary quantization does not guarantee that the runtime exposes checkpoint-compatible UUIDs. `strict_device_check=False` removes physical UUID/serial fields from identity comparison only **after topology capture**; it does not bypass UUID availability, implement device remapping, or promise bit-exact results on different hardware.
 

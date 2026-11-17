@@ -42,7 +42,7 @@ Quantization can make an LLM smaller and cheaper to run by changing how its numb
 
 Quantization represents numerical values with a smaller set of possible values than the original floating-point representation. For an LLM, the most common starting point is to replace FP16/BF16 linear-layer weights with low-bit integer codes plus the metadata needed to reconstruct their approximate values. The model still performs the same language-modeling task; the numerical representation and the implementation of some operations change.
 
-This page separates general quantization concepts from GPT-QModel's configuration and runtime contracts. The implementation descriptions and defaults below are checked against public source [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1) (package version `7.11.0` at that revision). Older checkpoints, older releases, and external inference engines can have different defaults or supported combinations.
+This page separates general quantization concepts from GPT-QModel's configuration and runtime contracts. The implementation descriptions and defaults below are checked against public source [`e50c7825f`](https://github.com/ModelCloud/GPTQModel/tree/e50c7825f3ca5e4279f77568e23653265e2f5b45) (package version `7.12.0` at that revision). Older checkpoints, older releases, and external inference engines can have different defaults or supported combinations.
 
 Start with [Installation and Quickstart](Installation-and-Quickstart) for a complete runnable workflow, or [QuantizeConfig Reference](QuantizeConfig-Reference) for the complete configuration surface.
 
@@ -66,7 +66,7 @@ Ignoring metadata, `N` weights at `b` bits require `N * b / 8` bytes. Reducing a
 
 ```python
 from pathlib import Path
-from gptqmodel import GPTQModel
+from gptqmodel import CalibrationConfig, GPTQModel
 from gptqmodel.quantization import GPTQConfig
 
 calibration = [
@@ -75,7 +75,7 @@ calibration = [
 ]
 qcfg = GPTQConfig(bits=4, group_size=128, sym=True)
 model = GPTQModel.load("./source-model", quantize_config=qcfg)
-model.quantize(calibration, batch_size=1)
+model.quantize(CalibrationConfig(dataset=calibration, batch_size=1))
 model.save("./model-gptq-4bit")
 ```
 
@@ -167,7 +167,7 @@ For ordinary GPTQ, `bits=4` chooses the weight width and the model-loading `dtyp
 | FP8 | An 8-bit floating-point encoding with sign/exponent/mantissa conventions; not uniformly spaced like an affine integer grid. | `FP8Config` supports format names such as `float8_e4m3fn` and `float8_e5m2`, plus scaled weight storage. The experimental `w4afp8` activation policy is separate. |
 | NVFP4 | E2M1 4-bit floating-point values with block scaling; more than the 4-bit payload is needed to describe a scaled tensor. | The W4A activation policy uses an E4M3 scale per 16 values plus an FP32 global scale. The GGUF NVFP4 weight layout is a separate serialization contract. |
 | MXFP4 | E2M1 4-bit floating-point values with microscaling, using an E8M0 shared scale for a 32-value block. | Used by [MACaQ](MACaQ) and available as a GGUF quantization type, with different method/layout contracts. It is not GPTQ INT4 or the `w4a_nvfp4` activation stream. |
-| Tenstorrent block floats | Vendor-specific shared-exponent groups with packed mantissa/sign codes. | The standalone CPU `ttbfp` helper supports `bf8_b`, `bf4_b`, and `bf2_b`; see the [CPU guide](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/tt-blockfloat-cpu.md). Its `make -C gptqmodel_ext/ttbfp` build is separate from package JIT extensions. |
+| Tenstorrent block floats | Vendor-specific shared-exponent groups with packed mantissa/sign codes. | The standalone CPU `ttbfp` helper supports `bf8_b`, `bf4_b`, and `bf2_b`; see the [CPU guide](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/tt-blockfloat-cpu.md). Its `make -C gptqmodel_ext/ttbfp` build is separate from package JIT extensions. |
 | NF12 | Lossless encoding of BF16 weights with a compact payload plus escape records and metadata. | Restores BF16 values exactly; total storage depends on escapes, so this is not a guaranteed fixed 12-bit lossy format. See [NF12](NF12). |
 
 FP8's E4M3 and E5M2 names describe exponent and mantissa bit allocations. More exponent bits and more mantissa bits trade dynamic range against local precision. The suffix and scale convention also matter. `FP8Config` recognizes `float8_e4m3fn`, `float8_e5m2`, `float8_e4m3fnuz`, `float8_e5m2fnuz`, and `float8_e8m0fnu`; recognizing a format name does not prove that every backend has native arithmetic for it.
@@ -410,9 +410,9 @@ The Torch decoder reconstructs the equivalent of `scales[g_idx] * (codes - zeros
 
 ## Source files
 
-The [GPTQ paper](https://arxiv.org/abs/2210.17323) motivates second-order weight reconstruction; the [AWQ paper](https://arxiv.org/abs/2306.00978) motivates activation-aware scaling. GPT-QModel's exact API remains defined by its public source. New representation distinctions above follow [`config.py`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/config.py), [`NF12 encoding`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/quantization/nf12.py), and the [`ttbfp` README](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel_ext/ttbfp/README.md).
+The [GPTQ paper](https://arxiv.org/abs/2210.17323) motivates second-order weight reconstruction; the [AWQ paper](https://arxiv.org/abs/2306.00978) motivates activation-aware scaling. GPT-QModel's exact API remains defined by its public source. New representation distinctions above follow [`config.py`](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/config.py), [`NF12 encoding`](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/nf12.py), and the [`ttbfp` README](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel_ext/ttbfp/README.md).
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/e50c7825f3ca5e4279f77568e23653265e2f5b45):
 
 - `README.md` — platform matrix, method/format/backend overview, and precision examples.
 - `docs/quantization-guide.md` — weight/activation distinction and end-to-end recipe map.

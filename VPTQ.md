@@ -89,7 +89,7 @@ This uses a supported model from the repository's VPTQ example. Access to the mo
 ```python
 import torch
 from datasets import load_dataset
-from gptqmodel import GPTQModel
+from gptqmodel import CalibrationConfig, GPTQModel
 from gptqmodel.quantization import VPTQConfig
 from gptqmodel.utils.backend import BACKEND
 
@@ -111,7 +111,7 @@ qcfg = VPTQConfig(
     device="cuda:0",  # NVIDIA CUDA quantization example.
 )
 model = GPTQModel.load(model_id, qcfg, dtype=torch.float16)
-model.quantize(calibration, batch_size=1, backend=BACKEND.VPTQ_TORCH)
+model.quantize(CalibrationConfig(dataset=calibration, batch_size=1), backend=BACKEND.VPTQ_TORCH)
 model.save(output_path)
 
 # Release the quantization model before loading a deployment copy.
@@ -225,9 +225,9 @@ For real activation matrix `X` of shape `T × n`, weights `W` and reconstructed 
 {\max\!\left(\left|\operatorname{tr}(WHW^T)\right|,\epsilon\right)},
 ```
 
-where `T` counts captured activation/token rows, `n` is the input width, `m` is the output width, and a small positive `ε` protects a zero denominator. Hessian preprocessing, normalization, and damping are described in the internals below. This loss is not perplexity, and disabling residuals does not disable Hessian compensation. See the [weighted k-means, sequential pass, and loss implementation](https://github.com/ModelCloud/GPTQModel/blob/504769ea83877b5da7d723304d284f50e5a2c27c/gptqmodel/quantization/vptq.py).
+where `T` counts captured activation/token rows, `n` is the input width, `m` is the output width, and a small positive `ε` protects a zero denominator. Hessian preprocessing, normalization, and damping are described in the internals below. This loss is not perplexity, and disabling residuals does not disable Hessian compensation. See the [weighted k-means, sequential pass, and loss implementation](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/vptq.py).
 
-Weighted k-means uses a local deterministic segment reduction for centroid sums and counts: stable bucket sorting followed by `torch.segment_reduce(..., "sum", lengths=...)` in FP64, rounded once to the source dtype. Each bucket reduces independently without floating-point atomics or a floating CUDA `cumsum`, which is itself nondeterministic. It does not toggle PyTorch's process-wide deterministic-algorithm setting, so a concurrent quantization worker's policy is preserved. With fixed inputs and seeds, repeated codebooks are bitwise reproducible on the same device; CUDA and ROCm codebooks need not match because their device `randperm` streams can differ. No new `VPTQConfig` option is required. See the [quantizer](https://github.com/ModelCloud/GPTQModel/blob/504769ea83877b5da7d723304d284f50e5a2c27c/gptqmodel/quantization/vptq.py).
+Weighted k-means uses a local deterministic segment reduction for centroid sums and counts: stable bucket sorting followed by `torch.segment_reduce(..., "sum", lengths=...)` in FP64, rounded once to the source dtype. Each bucket reduces independently without floating-point atomics or a floating CUDA `cumsum`, which is itself nondeterministic. It does not toggle PyTorch's process-wide deterministic-algorithm setting, so a concurrent quantization worker's policy is preserved. With fixed inputs and seeds, repeated codebooks are bitwise reproducible on the same device; CUDA and ROCm codebooks need not match because their device `randperm` streams can differ. No new `VPTQConfig` option is required. See the [quantizer](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/gptqmodel/quantization/vptq.py).
 
 ### Method, format, and runtime identifiers
 
@@ -344,7 +344,7 @@ The actual group/outlier sizes are resolved separately for each layer's input wi
 
 ### Quantizer APIs
 
-`materialize_hessian(target_device=None)` is cumulative and repeatable: it merges pending per-device sums with the sample-weighted finalized `H2` rather than discarding prior capture or normalizing twice. Repeated calls with no new samples preserve statistics; a different target device receives a moved result without relocating the cached matrix. This also applies to QQQ's corresponding Hessian API. See [calibration materialization](https://github.com/ModelCloud/GPTQModel/blob/504769ea83877b5da7d723304d284f50e5a2c27c/docs/calibration-hessian-materialization.md).
+`materialize_hessian(target_device=None)` is cumulative and repeatable: it merges pending per-device sums with the sample-weighted finalized `H2` rather than discarding prior capture or normalizing twice. Repeated calls with no new samples preserve statistics; a different target device receives a moved result without relocating the cached matrix. This also applies to QQQ's corresponding Hessian API. See [calibration materialization](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/calibration-hessian-materialization.md).
 
 The source exposes these `VPTQ` method signatures:
 
@@ -395,7 +395,7 @@ Quantization needs FP64 Hessian accumulation and Cholesky support on its executi
 | Reconstruction | Restore original input order, undo normalization, and round consistently with stored codebook/model dtype |
 | Reporting | Return reconstructed replay weights, codebooks/indices/metadata, normalized Hessian-weighted loss, and stats |
 
-With `enable_norm=True, norm_dim=0`, the sequential error-feedback pass uses the transformed Hessian `D H D`, where `D` contains the per-input-channel normalization scales in the same order as any input permutation. This makes compensation minimize reconstruction error in the original weight space rather than biasing it toward channels with larger normalization factors. Both the first and residual passes use that Hessian; reported loss still uses the original Hessian after reconstruction. Per-output-row normalization (`norm_dim=1`) is a different geometry. See [normalization/error-feedback contracts](https://github.com/ModelCloud/GPTQModel/blob/504769ea83877b5da7d723304d284f50e5a2c27c/docs/checkpoint-and-runtime-contracts.md#6-vptq-per-channel-normalization).
+With `enable_norm=True, norm_dim=0`, the sequential error-feedback pass uses the transformed Hessian `D H D`, where `D` contains the per-input-channel normalization scales in the same order as any input permutation. This makes compensation minimize reconstruction error in the original weight space rather than biasing it toward channels with larger normalization factors. Both the first and residual passes use that Hessian; reported loss still uses the original Hessian after reconstruction. Per-output-row normalization (`norm_dim=1`) is a different geometry. See [normalization/error-feedback contracts](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/checkpoint-and-runtime-contracts.md#6-vptq-per-channel-normalization).
 
 `_weighted_kmeans()` seeds a device-local generator, initializes from a random permutation of training vectors, assigns nearest centroids in chunks, and updates centroids with weighted means. Empty clusters retain their previous centroids. The stopping condition compares inertia change to `kmeans_tol * max(abs(previous_inertia), epsilon)`.
 
@@ -589,7 +589,7 @@ Torch inference unpacks indices, gathers main/residual/outlier centroids, remove
 
 ### CUDA dispatch
 
-`BACKEND.AUTO` prefers `VPTQ_CUDA` on a compatible NVIDIA device: its VPTQ format priority is **110**, above portable Torch's **100**. Validation probes the native runtime before selection, so an unavailable JIT extension falls back to `VPTQ_TORCH` during loading instead of failing on the first forward. Device maps that require CPU execution retain the portable implementation. Explicit `BACKEND.VPTQ_TORCH` remains available for reference comparisons; both backends read the same checkpoint. See [runtime selection](https://github.com/ModelCloud/GPTQModel/blob/504769ea83877b5da7d723304d284f50e5a2c27c/docs/vptq.md#inference-and-checkpoint-compatibility).
+`BACKEND.AUTO` prefers `VPTQ_CUDA` on a compatible NVIDIA device: its VPTQ format priority is **110**, above portable Torch's **100**. Validation probes the native runtime before selection, so an unavailable JIT extension falls back to `VPTQ_TORCH` during loading instead of failing on the first forward. Device maps that require CPU execution retain the portable implementation. Explicit `BACKEND.VPTQ_TORCH` remains available for reference comparisons; both backends read the same checkpoint. See [runtime selection](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/vptq.md#inference-and-checkpoint-compatibility).
 
 `VPTQCudaLinear.validate_once()` rejects ROCm with an actionable `NotImplementedError` pointing at `VPTQ_TORCH`: the extension is built from CUDA sources and CUDA-only intrinsics that hipcc cannot compile, and because ROCm exposes the CUDA device namespace, `torch.cuda.is_available()` alone cannot be the gate. AUTO on AMD GPUs therefore selects the portable `VPTQ_TORCH`.
 
@@ -607,7 +607,7 @@ The dispatch counts **flattened activation rows**, so `[batch, sequence, hidden]
 
 The four-row threshold is `_VPTQ_CUDA_FUSED_MAX_ROWS = 4`; it applies across vector lengths and outlier configurations in the Python dispatcher, not just the vector-length-4 optimized native case. A dtype mismatch selects the reconstruction route instead of the fused route. Optional bias and adapter application are preserved.
 
-Both Torch and CUDA wrappers narrow stored FP32 bias to FP16/BF16 only when all current values survive exactly. Otherwise the bias is added to an FP32 reduction before a single output cast, with autocast disabled; the CUDA wrapper bypasses its fused small-row route for that call. Exactly representable bias can still use the fused kernel, whose accumulation adds bias before output rounding. The value check is not cached, so in-place bias edits are respected. Compilation or CUDA graph capture conservatively chooses the wide route instead of performing the synchronizing exactness check. These precision rules do not change codebook storage or activation/output dtype. See [low-precision bias epilogues](https://github.com/ModelCloud/GPTQModel/blob/504769ea83877b5da7d723304d284f50e5a2c27c/docs/low-precision-bias-epilogue.md).
+Both Torch and CUDA wrappers narrow stored FP32 bias to FP16/BF16 only when all current values survive exactly. Otherwise the bias is added to an FP32 reduction before a single output cast, with autocast disabled; the CUDA wrapper bypasses its fused small-row route for that call. Exactly representable bias can still use the fused kernel, whose accumulation adds bias before output rounding. The value check is not cached, so in-place bias edits are respected. Compilation or CUDA graph capture conservatively chooses the wide route instead of performing the synchronizing exactness check. These precision rules do not change codebook storage or activation/output dtype. See [low-precision bias epilogues](https://github.com/ModelCloud/GPTQModel/blob/e50c7825f3ca5e4279f77568e23653265e2f5b45/docs/low-precision-bias-epilogue.md).
 
 The fused route reads packed indices/codebooks without first materializing a persistent full weight. The larger-row route temporarily reconstructs a dense weight once for that forward so GEMM can reuse it across rows. It does **not** cache the dense result between calls. Do not describe the backend as fused for every batch size or as uniformly avoiding temporary dense allocations.
 
@@ -745,7 +745,7 @@ The script reports synchronized GPU-event timing and wall-clock latency, includi
 
 ## Source files
 
-Configuration and backend behavior were checked against [`504769ea8`](https://github.com/ModelCloud/GPTQModel/tree/504769ea83877b5da7d723304d284f50e5a2c27c/). Source citations use that implementation revision; they do not establish current hardware benchmark qualification. Key source paths:
+Configuration and backend behavior were checked against [`e50c7825f`](https://github.com/ModelCloud/GPTQModel/tree/e50c7825f3ca5e4279f77568e23653265e2f5b45/). Source citations use that implementation revision; they do not establish current hardware benchmark qualification. Key source paths:
 
 | Path | Responsibility |
 | --- | --- |
