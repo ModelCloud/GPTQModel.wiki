@@ -39,11 +39,11 @@ Start with the kind of artifact you have, rather than a kernel name. If you are 
 
 The high-level `quantize_mlx` method accepts **GPTQ or AWQ**. GPTAQ and RTN are separate choices at the lower-level/processor layer; their presence in the native API inventory does not broaden that high-level argument. See [QuantizeConfig](QuantizeConfig-Reference) for the GPTQ/GPTAQ/RTN distinction.
 
-Guide source: [mlx_native.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/quantization/mlx_native.py), [mlx.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/utils/mlx.py).
+Guide source: [mlx_native.py](https://github.com/ModelCloud/GPTQModel/blob/67c9dc757982369a8712aa6a4391f0bdb206cab8/gptqmodel/quantization/mlx_native.py), [mlx.py](https://github.com/ModelCloud/GPTQModel/blob/67c9dc757982369a8712aa6a4391f0bdb206cab8/gptqmodel/utils/mlx.py).
 
 ### Overview
 
-The contracts below describe [source revision 88cd6d75b](https://github.com/ModelCloud/GPTQModel/tree/88cd6d75badc7e7293f01872f3c40d82c1625b46); installed MLX-LM behavior and supported architectures can also vary by dependency version.
+The contracts below describe [source revision 67c9dc757](https://github.com/ModelCloud/GPTQModel/tree/67c9dc757982369a8712aa6a4391f0bdb206cab8); installed MLX-LM behavior and supported architectures can also vary by dependency version.
 
 GPT-QModel's MLX support has three separate entry points:
 
@@ -361,6 +361,8 @@ def qqq_quantize_weight_mlx_with_loss(
 
 QQQ per-channel (`-1`) uses fixed row scales and signed codes `[-7,7]`, returning no extra scale. Group-128 uses dynamic unsigned codes `[0,15]` with zero point 8 and returns original-weight int8 row scales (`max_abs/127`, with zero-row handling). Activation ordering and MSE search are caller responsibilities. See [QQQ](QQQ).
 
+Alpha-zero MLX FOEM applies its `beta` correction at group boundaries as well as inside each group: after the trailing Hessian update, the first column of the next group is pulled toward the original raw-weight column. This matches the Torch block-boundary rule without changing the helper's eligibility or output schema.
+
 #### FP8 byte encoding
 
 ```python
@@ -621,11 +623,11 @@ Native MACaQ (`FORMAT.MXFP4_MACAQ`, or `FORMAT.MXFP4` with `method="macaq"`) and
 - **MACaQ:** `MacaqMlxQuantLinear` preserves E2M1 codes, E8M0 scale bytes, enabled `pre_scale`/`BH` state, and `activation_precision`. With `rotation="none"`, `pre_mode="none"`, and `activation_precision="w4a16"`, it transfers directly into stock `mlx.nn.QuantizedLinear(mode="mxfp4", group_size=32, bits=4)` without requantization. Compatible models with only such quantized layers can export with `GPTQModel.export(..., format="mlx")` for stock `mlx_lm.load`. Other MACaQ layers use `MlxMACaQLinear`, which skips absent transforms. W4A4 uses `mx.qqmm` through 16 flattened rows; larger calls quantize/dequantize activations explicitly before `mx.quantized_matmul`. W4A16 uses packed-weight matmul directly. K must divide into both 32-value scale blocks and `had_block`; output width is unrestricted.
 - **NF12:** `NF12MlxQuantLinear` preserves `nf12_packed`, `nf12_escapes`, and `nf12_exp_base`; `MlxNF12Linear` fuses packed decode into a Metal dot for 1–15 flattened rows, sharing activation loads across adjacent output blocks. At 16 rows it uses that dot below output width 65536 and a packed matrix tile at larger widths. Above 16 rows it decodes an exact BF16 matrix for that call only, then multiplies in BF16 for FP16/BF16 activations or FP32 for FP32 activations. K must be divisible by 64 and N by 16. Empty escape tables receive an inert zero row for Metal buffer allocation.
 
-Both executable modules preserve leading dimensions and return the input activation dtype. Neither caches expanded weights. NF12's short-row dot dispatch chooses a block count dividing `N // 16`, so valid 16-column tails are covered without requiring output widths divisible by 32 or 64. NF12's lossless BF16 storage does not mean FP16 and BF16 outputs share identical accumulation/rounding behavior. Missing compatible packed state raises rather than silently changing the quantizer. See [MACaQ](MACaQ), [NF12](NF12), and the [runtime source](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/utils/mlx.py).
+Both executable modules preserve leading dimensions and return the input activation dtype. Neither caches expanded weights. NF12's short-row dot dispatch chooses a block count dividing `N // 16`, so valid 16-column tails are covered without requiring output widths divisible by 32 or 64. NF12's lossless BF16 storage does not mean FP16 and BF16 outputs share identical accumulation/rounding behavior. Missing compatible packed state raises rather than silently changing the quantizer. See [MACaQ](MACaQ), [NF12](NF12), and the [runtime source](https://github.com/ModelCloud/GPTQModel/blob/67c9dc757982369a8712aa6a4391f0bdb206cab8/gptqmodel/utils/mlx.py).
 
 For the generic GPTQ/AWQ requantization fallback, `_mlx_quant_predicate` now carries per-module `dynamic` exclusions and bits/group overrides into MLX-LM. Group sizes `-1` and `16` map to 64 on that fallback only; exact packed transfer retains each source layer's native bits/group contract. This predicate is not a promise that arbitrary serialized dynamic payloads pass the earlier conversion validation.
 
-The low-level `MlxNF12Embedding` holder reads canonical packed NF12 tables directly and returns BF16 rows with shape `ids.shape + (embedding_dim,)`; invalid IDs return positive-zero rows. Embedding width must be divisible by 64 and vocabulary size by 16. This kernel is not automatic model-loader embedding support: the current transfer path does not emit NF12 embedding modules. The [NF12 kernel manifest](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel_nf12/kernels.py) records the available Metal variants and the remaining gaps (encoding, MoE, row-major embedding, BF16-twin operations, and FP32 subtraction).
+The low-level `MlxNF12Embedding` holder reads canonical packed NF12 tables directly and returns BF16 rows with shape `ids.shape + (embedding_dim,)`; invalid IDs return positive-zero rows. Embedding width must be divisible by 64 and vocabulary size by 16. This kernel is not automatic model-loader embedding support: the current transfer path does not emit NF12 embedding modules. The [NF12 kernel manifest](https://github.com/ModelCloud/GPTQModel/blob/67c9dc757982369a8712aa6a4391f0bdb206cab8/gptqmodel_nf12/kernels.py) records the available Metal variants and the remaining gaps (encoding, MoE, row-major embedding, BF16-twin operations, and FP32 subtraction).
 
 ### Executing MLX qlinear kernels
 
@@ -638,7 +640,7 @@ The following are the actual MLX `nn.Module` classes, installed by `utils/mlx.py
 | `mlx_group16.py` | `MlxGroup16Linear` | Two masked `mx.quantized_matmul` calls using shared packed weights and independent even/odd scale metadata; adds bias and restores input dtype. |
 | `mlx_gguf.py` | `MlxGGUFLinear`, `MlxGGUFQ6KLinear` | Ordinary quantized wrapper plus exact Q6_K group-16 fused packed decode/small-prefill kernel; two-product fallback for other prefill. |
 | `mlx_paro.py` | `MlxParoLinear` | Precomputes partner/cos/sin indexing metadata, applies channel scales and all Givens stages in FP32, then packed affine matmul and input-dtype output. Identity state skips rotation. |
-| `mlx_qqq.py` | `MlxQQQLinear` | Preserves BF16 input operands; other input dtypes stage through FP16. Per-token max/127 activation quantization reads FP32, then affine product, input/channel scaling, FP16 rounding, bias, and original output dtype. |
+| `mlx_qqq.py` | `MlxQQQLinear` | Preserves FP16/BF16/FP32 input operands before the FP32-reading per-token max/127 quantizer. The affine product, input/channel scaling, and bias stay wide until one final cast to the original activation dtype. |
 | `mlx_fp8.py` | `MlxFP8Linear`, `MlxFP8PackedLinear` | Compatible native MXFP8 computes unscaled dot in FP32 then applies output scale; general packed Metal decodes raw FP8/codebook bytes with row/tensor/block scales. |
 | `mlx_bitsandbytes.py` | `MlxBitsAndBytesLinear` | Packed NF4/FP4 Metal matmul; aligned int8 affine path or signed-int8 Metal path; decoded four-bit and non-affine int8 weight values intentionally round through FP16 before FP32 accumulation. |
 | `mlx_exl3.py` | `MlxEXL3Linear` | Packed trellis decode, input/output Hadamard and channel scaling, single-row or 16-row tiled prefill; no dense weight fallback. Supports bits `1..8`, codebooks `3inst,mcg,mul1`, positive feature multiples of 128. |
@@ -664,7 +666,7 @@ These conditions describe this source version, not stable application knobs. A b
 
 1. Output dtype preservation does not mean all intermediates use that dtype. ParoQuant rotations, EXL3 transforms, Hessian stages, and many reductions deliberately use FP32.
 2. FP16 has a smaller exponent range than BF16. Native MXFP8 computes its unscaled dot in FP32 because it can overflow FP16 **before** the checkpoint output scale brings the final result back into range.
-3. QQQ preserves BF16 operands before its FP32-reading Metal quantizer, so large finite BF16 values do not first overflow to FP16. Other input dtypes still stage through FP16. Its per-token max/127 activation scale stays FP32; zero rows use scale `1.0`. The output epilogue still rounds through FP16 before restoring the caller dtype, so BF16 output is not a fully BF16 internal QQQ algorithm.
+3. QQQ preserves FP16/BF16/FP32 operands before its FP32-reading Metal quantizer, so large finite BF16/FP32 values do not first overflow to FP16. Its per-token max/127 activation scale stays FP32; zero rows use scale `1.0`. Both the fused finalizer and ordinary MLX path keep the scaled reduction and bias wide before the single output-dtype cast; neither inserts an FP16 epilogue round-trip.
 4. BNB's codebook/scale product rounds through FP16 in the packed Metal path. Its aligned int8 affine path is separate arithmetic and needs separate comparison.
 5. Group-16 may choose a special prefill kernel only for BF16; FP16 and BF16 cannot share one performance result by assumption.
 6. BF16 cannot represent every FP16 result (and vice versa). Compare the FP32 oracle and the oracle rounded to the requested output dtype separately; final-rounding drift is not the same as accumulation error.
