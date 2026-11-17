@@ -34,7 +34,7 @@ GPT-QModel has several distinct floating-point quantization paths. They differ i
 
 The W4A paths do **not** save FP8 or FP4 weight checkpoints. They execute native GPTQ INT4 weights through floating tensor-core operands at runtime. Conversely, `FP8Config` is not a switch for the GPTQ W4A activation stream.
 
-This page describes [source revision 722d9359a](https://github.com/ModelCloud/GPTQModel/tree/9b11fb3b0cd2566847f0ab7cc535a2752ededb89). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
+This page describes [source revision 88cd6d75b](https://github.com/ModelCloud/GPTQModel/tree/88cd6d75badc7e7293f01872f3c40d82c1625b46). Hardware and optional Torch/Triton APIs are checked at runtime; format recognition is not a promise of native execution on every device.
 
 ### 🧭 Choose and understand
 
@@ -140,6 +140,8 @@ mlx_model = GPTQModel.load(
 ```
 
 These are alternatives; do not keep extra model copies resident unless needed.
+
+For safetensors FP8 checkpoints, loading removes packed FP8 weight tensors from the temporary checkpoint given to Accelerate, then restores their exact source bytes directly on the device-map target. This avoids a transient FP16/BF16 copy of the packed shard during the model-dtype cast; scales/bias retain their storage contracts. Source key conversion is applied during restore and missing-key bookkeeping includes the restored weights. Legacy pickle or non-safetensors shard sets retain the older cast-then-restore path and its higher peak. This does not promise that all loading workspaces disappear. See the [packed FP8 load lifecycle](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/docs/fp8-packed-weight-lifecycle.md).
 
 ### GPTQ W4A-FP8 and W4A-NVFP4
 
@@ -259,7 +261,7 @@ where $s$ is the sign bit, $e$ the stored exponent, $b$ its bias, $m$ the intege
 | E2M1 | 1 sign + 2 exponent + 1 fraction | Only signed magnitudes $\{0,0.5,1,1.5,2,3,4,6\}$; block/global scales provide range |
 | E8M0 | Scale encoding, not an ordinary signed FP8 weight grid | Used by microscaling formats; recognized for decoding but rejected for new dense FP8 weight packing here |
 
-The `fnuz` variants have different zero/special-value and exponent conventions; use the exact saved dtype rather than relabeling bytes. See [FP8 Formats for Deep Learning](https://arxiv.org/abs/2209.05433), the [OCP MX specification](https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf), and the [public dtype decoder](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/dtype.py).
+The `fnuz` variants have different zero/special-value and exponent conventions; use the exact saved dtype rather than relabeling bytes. See [FP8 Formats for Deep Learning](https://arxiv.org/abs/2209.05433), the [OCP MX specification](https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf), and the [public dtype decoder](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/quantization/dtype.py).
 
 NVFP4 is more than E2M1 nibbles: it combines block-16 E4M3 scales with an FP32 global scale. OCP MXFP4 instead uses block-32 E8M0 scales; BitsAndBytes FP4 has its own codebook and state. These are separate checkpoint/runtime contracts.
 
@@ -490,7 +492,7 @@ The backend deliberately excludes NPU: the source notes that exposing FP8 dtypes
 
 Persistent buffers are FP8 `weight`, FP32 `weight_scale_inv`, and optional `bias`. `dequantize_weight(*, device=None, dtype=None)` defaults to FP32 and returns the **transposed** contiguous matrix `(in_features, out_features)` for multiplication by flattened inputs.
 
-The model loader preserves inverse scales and FP8/GGUF bias in FP32 when loading with FP16 or BF16 model dtype; the BF16 path restores these buffers from the checkpoint after Accelerate's load. It also restores `TorchFP8Linear.weight` directly in the configured packed FP8 dtype, preserving E5M2 bytes instead of round-tripping them through the model dtype. A missing/mismatched slot, meta destination, or wrong packed source dtype raises rather than silently accepting damaged storage. Module-wide `.to()`, `.half()`, and `.bfloat16()` move FP8 weights, inverse scales, and bias without changing their stored dtypes or bytes. These protections do not change activation dtype. See the [packed-storage lifecycle](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/docs/fp8-packed-weight-lifecycle.md).
+The model loader preserves inverse scales and FP8/GGUF bias in FP32 when loading with FP16 or BF16 model dtype; the BF16 path restores these buffers from the checkpoint after Accelerate's load. It also restores `TorchFP8Linear.weight` directly in the configured packed FP8 dtype, preserving E5M2 bytes instead of round-tripping them through the model dtype. A missing/mismatched slot, meta destination, or wrong packed source dtype raises rather than silently accepting damaged storage. Module-wide `.to()`, `.half()`, and `.bfloat16()` move FP8 weights, inverse scales, and bias without changing their stored dtypes or bytes. These protections do not change activation dtype. See the [packed-storage lifecycle](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/docs/fp8-packed-weight-lifecycle.md).
 
 | Forward route | Eligibility and behavior |
 | --- | --- |
@@ -500,7 +502,7 @@ The model loader preserves inverse scales and FP8/GGUF bias in FP32 when loading
 
 `TorchFP8Linear` defaults to `activation_quant_method="none"`: weight-only W8A16 reconstructs weights for the current multiplication and does not silently quantize FP16/BF16 activations. For a direct layer, pass `activation_quant_method="per_token"` at construction or call `layer.set_activation_quant_method("per_token")` to opt into W8A8; `"none"` restores weight-only execution. This is a layer API, not an `FP8Config` field or a persisted activation-stream policy. Other mode strings, including per-tensor activation quantization, are rejected.
 
-The opted-in `_scaled_mm` route uses the weight's FP8 dtype, one activation scale per token (`tokens × 1`), and one direct weight scale per output channel (`1 × out_features`); tensorwise weight scales are expanded to that shape. A token's activation scale therefore does not depend on other rows in its batch. Blockwise weight scales remain on the weight-only fallback. See [FP8 dispatch](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/docs/fp8-weight-only-dispatch.md).
+The opted-in `_scaled_mm` route uses the weight's FP8 dtype, one activation scale per token (`tokens × 1`), and one direct weight scale per output channel (`1 × out_features`); tensorwise weight scales are expanded to that shape. A token's activation scale therefore does not depend on other rows in its batch. Blockwise weight scales remain on the weight-only fallback. See [FP8 dispatch](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/docs/fp8-weight-only-dispatch.md).
 
 The source records ROCm `_scaled_mm` accepting OCP `float8_e4m3fn`/`float8_e5m2` encodings and rejecting AMD-native `fnuz` encodings on gfx1201; that measurement is not a universal AMD dtype rule. Support is probed by the guarded runtime call rather than inferred from a CUDA compute-capability table. A failed scaled-mm call logs once and takes the dequantize + matmul fallback as described below; the exception guard is not restricted to ROCm. ROCm advertises FP16/BF16/FP32 plus the float8 dtypes to the dtype gate, but not FP4.
 
@@ -617,7 +619,7 @@ def __init__(
 
 This class is a forward wrapper for already-packed weights, not a generic `FP4Config` quantizer and not the W4A-NVFP4 INT4-weight backend. It explicitly declares CPU and NVIDIA CUDA only; the TorchAO NVFP4 route is not validated for ROCm. BitsAndBytes' `fp4` format is another distinct representation; see [BitsAndBytes](BitsAndBytes).
 
-The wrapper preserves the stored bias rather than blindly casting it to FP16/BF16. If a wider or incomparable bias cannot narrow exactly to the activation dtype, both CPU and NVIDIA execution use a call-local decode and an FP32 reduction/bias epilogue with autocast disabled, then cast the final result once. This also bypasses the TorchAO wrapper for that call. An exactly representable bias can retain the normal narrow/native path; the check reads current values on each call rather than caching an answer. During compilation or CUDA graph capture it conservatively selects the wide route instead of synchronizing for the value check. Packed weights remain unchanged and no dense weight cache is retained. See [low-precision bias epilogues](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/docs/low-precision-bias-epilogue.md).
+The wrapper preserves the stored bias rather than blindly casting it to FP16/BF16. If a wider or incomparable bias cannot narrow exactly to the activation dtype, both CPU and NVIDIA execution use a call-local decode and an FP32 reduction/bias epilogue with autocast disabled, then cast the final result once. This also bypasses the TorchAO wrapper for that call. An exactly representable bias can retain the normal narrow/native path; the check reads current values on each call rather than caching an answer. During compilation or CUDA graph capture it conservatively selects the wide route instead of synchronizing for the value check. Packed weights remain unchanged and no dense weight cache is retained. See [low-precision bias epilogues](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/docs/low-precision-bias-epilogue.md).
 
 #### ModelOpt activation metadata limitation
 
@@ -686,7 +688,7 @@ The Torch NVFP4 candidate search compares squared errors after normalizing each 
 
 #### Runtime staging and exact INT4 representation
 
-At this source snapshot, `W4AFP8Linear.forward()` runs eagerly through a compiler-disabled boundary because its Gluon GEMM launch is not safely code-generated by Inductor. Surrounding graphs may break there; a working eager backend does not establish full-graph `torch.compile` support. See the [forward boundary](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/w4a_floatx.py#L438-L447).
+At this source snapshot, `W4AFP8Linear.forward()` runs eagerly through a compiler-disabled boundary because its Gluon GEMM launch is not safely code-generated by Inductor. Surrounding graphs may break there; a working eager backend does not establish full-graph `torch.compile` support. See the [forward boundary](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/nn_modules/qlinear/w4a_floatx.py#L438-L447).
 
 `W4AFP8Linear.post_init()` reads native GPTQ packing and validates the layout once — contiguous `g_idx` groups and symmetric zero point 8, through `_check_native_weight_layout()` — but stages no operand. `forward()` materializes the E4M3 operand per call through `fp8_weight_operand()`: on CUDA a fused Triton `unpack_int4_to_e4m3` reads the packed words and writes E4M3 in one pass with no intermediate plane; on CPU/meta the Torch whole-layer uint8-view decode is the fallback and the reference the kernel is pinned against. All centered INT4 integers are exactly representable in this E4M3 operand; GPTQ scales remain separate.
 
@@ -803,29 +805,29 @@ The implementation calibrates producers in topological order using maximum calib
 
 **Next:** evaluate with [Evaluation](Evaluation) and inspect the selected [Inference Backend](Inference-Backends). Report the saved weight format, activation policy, device/runtime, and whether a fallback ran; “FP8 worked” does not capture those choices.
 
-W4A-NVFP4 Triton activation quantizers explicitly detect a NaN/Inf within each activation block and write a NaN local scale instead of hiding it behind finite FP4 codes. This applies to the four/six scale-selection variants and NVIDIA path; a non-finite input is not silently repaired. It does not change the finite-input recipe or expand hardware support. [Activation quantization source](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/w4a_nvfp4_triton.py).
+W4A-NVFP4 Triton activation quantizers explicitly detect a NaN/Inf within each activation block and write a NaN local scale instead of hiding it behind finite FP4 codes. This applies to the four/six scale-selection variants and NVIDIA path; a non-finite input is not silently repaired. It does not change the finite-input recipe or expand hardware support. [Activation quantization source](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/nn_modules/qlinear/w4a_nvfp4_triton.py).
 
 ## Source files
 
-- [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/config.py) — FP8 enums/config/normalization; activation schema, validation, and serialization.
-- [gptqmodel/quantization/dtype.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/dtype.py) — FP8/FP4 decoding, block inference, and device/dtype capability maps.
-- [gptqmodel/looper/weight_only_looper.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/looper/weight_only_looper.py), `weight_only_processor.py` — FP8 weight-only lifecycle.
-- [gptqmodel/nn_modules/qlinear/fp8.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/fp8.py) — Torch FP8 packing, buffers, fast path, fallback, and CPU compilation.
-- [gptqmodel/nn_modules/qlinear/fp4.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/fp4.py) — native packed FP4 forward wrapper.
-- [gptqmodel/quantization/mlx_fp8.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/mlx_fp8.py) — native Metal weight encoder.
-- [gptqmodel/nn_modules/qlinear/mlx_fp8.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/mlx_fp8.py), `mlx.py` — native/general packed FP8 MLX inference and transfer contract.
-- [gptqmodel/utils/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/utils/mlx.py) — whole-model MLX conversion.
-- [gptqmodel/quantization/activation_floatx.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/activation_floatx.py) — FP8/NVFP4 QDQ references, recipes, global scales, headroom calibration.
-- [gptqmodel/nn_modules/qlinear/w4a_floatx.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/w4a_floatx.py) — GPTQ W4A-FP8 backend, validation, and operand staging.
-- [gptqmodel/nn_modules/qlinear/w4a_triton.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/w4a_triton.py) — token FP8 packing and grouped tensor-core products.
-- [gptqmodel/nn_modules/qlinear/w4a_nvfp4.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/w4a_nvfp4.py) — exact two-plane INT4 staging and native block-scaled FP4 forward.
-- [gptqmodel/nn_modules/qlinear/w4a_nvfp4_triton.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/w4a_nvfp4_triton.py) — NVFP4 pack/swizzle/decode/accumulation.
-- [gptqmodel/nn_modules/qlinear/w4a_activation.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/nn_modules/qlinear/w4a_activation.py), `w4a_boundary.py`, `w4a_llama_stream.py`, `w4a_llama_replay.py` — scale-aware carriers, supported-model boundaries, and replay.
-- [gptqmodel/quantization/activation_calibration.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/quantization/activation_calibration.py) — loaded-stream producer calibration.
-- [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/loader.py), `base.py` — native-source detection, decoder/native plans, forward wrappers, ModelOpt restrictions, and public entry points.
-- [gptqmodel/utils/backend.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/utils/backend.py) — backend identifiers and activation-to-backend binding.
-- [gptqmodel/models/writer.py](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/gptqmodel/models/writer.py) — checkpoint/config serialization.
-- [requirements.txt](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/requirements.txt), [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/9b11fb3b0cd2566847f0ab7cc535a2752ededb89/pyproject.toml) — current dependencies and MLX extras.
+- [gptqmodel/quantization/config.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/quantization/config.py) — FP8 enums/config/normalization; activation schema, validation, and serialization.
+- [gptqmodel/quantization/dtype.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/quantization/dtype.py) — FP8/FP4 decoding, block inference, and device/dtype capability maps.
+- [gptqmodel/looper/weight_only_looper.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/looper/weight_only_looper.py), `weight_only_processor.py` — FP8 weight-only lifecycle.
+- [gptqmodel/nn_modules/qlinear/fp8.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/nn_modules/qlinear/fp8.py) — Torch FP8 packing, buffers, fast path, fallback, and CPU compilation.
+- [gptqmodel/nn_modules/qlinear/fp4.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/nn_modules/qlinear/fp4.py) — native packed FP4 forward wrapper.
+- [gptqmodel/quantization/mlx_fp8.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/quantization/mlx_fp8.py) — native Metal weight encoder.
+- [gptqmodel/nn_modules/qlinear/mlx_fp8.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/nn_modules/qlinear/mlx_fp8.py), `mlx.py` — native/general packed FP8 MLX inference and transfer contract.
+- [gptqmodel/utils/mlx.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/utils/mlx.py) — whole-model MLX conversion.
+- [gptqmodel/quantization/activation_floatx.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/quantization/activation_floatx.py) — FP8/NVFP4 QDQ references, recipes, global scales, headroom calibration.
+- [gptqmodel/nn_modules/qlinear/w4a_floatx.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/nn_modules/qlinear/w4a_floatx.py) — GPTQ W4A-FP8 backend, validation, and operand staging.
+- [gptqmodel/nn_modules/qlinear/w4a_triton.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/nn_modules/qlinear/w4a_triton.py) — token FP8 packing and grouped tensor-core products.
+- [gptqmodel/nn_modules/qlinear/w4a_nvfp4.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/nn_modules/qlinear/w4a_nvfp4.py) — exact two-plane INT4 staging and native block-scaled FP4 forward.
+- [gptqmodel/nn_modules/qlinear/w4a_nvfp4_triton.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/nn_modules/qlinear/w4a_nvfp4_triton.py) — NVFP4 pack/swizzle/decode/accumulation.
+- [gptqmodel/nn_modules/qlinear/w4a_activation.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/nn_modules/qlinear/w4a_activation.py), `w4a_boundary.py`, `w4a_llama_stream.py`, `w4a_llama_replay.py` — scale-aware carriers, supported-model boundaries, and replay.
+- [gptqmodel/quantization/activation_calibration.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/quantization/activation_calibration.py) — loaded-stream producer calibration.
+- [gptqmodel/models/loader.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/models/loader.py), `base.py` — native-source detection, decoder/native plans, forward wrappers, ModelOpt restrictions, and public entry points.
+- [gptqmodel/utils/backend.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/utils/backend.py) — backend identifiers and activation-to-backend binding.
+- [gptqmodel/models/writer.py](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/gptqmodel/models/writer.py) — checkpoint/config serialization.
+- [requirements.txt](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/requirements.txt), [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/88cd6d75badc7e7293f01872f3c40d82c1625b46/pyproject.toml) — current dependencies and MLX extras.
 
 ## See also
 
