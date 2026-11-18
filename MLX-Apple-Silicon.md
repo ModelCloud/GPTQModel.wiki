@@ -39,11 +39,11 @@ Start with the kind of artifact you have, rather than a kernel name. If you are 
 
 The high-level `quantize_mlx` method accepts **GPTQ or AWQ**. GPTAQ and RTN are separate choices at the lower-level/processor layer; their presence in the native API inventory does not broaden that high-level argument. See [QuantizeConfig](QuantizeConfig-Reference) for the GPTQ/GPTAQ/RTN distinction.
 
-Guide source: [mlx_native.py](https://github.com/ModelCloud/GPTQModel/blob/e19031750f851cf65bfdead4e8f049b8cb7dcf40/gptqmodel/quantization/mlx_native.py), [mlx.py](https://github.com/ModelCloud/GPTQModel/blob/e19031750f851cf65bfdead4e8f049b8cb7dcf40/gptqmodel/utils/mlx.py).
+Guide source: [mlx_native.py](https://github.com/ModelCloud/GPTQModel/blob/e75181df53847135f8bf1741481468690e8beacf/gptqmodel/quantization/mlx_native.py), [mlx.py](https://github.com/ModelCloud/GPTQModel/blob/e75181df53847135f8bf1741481468690e8beacf/gptqmodel/utils/mlx.py).
 
 ### Overview
 
-The contracts below describe [source revision 9cd6f78b5](https://github.com/ModelCloud/GPTQModel/tree/e19031750f851cf65bfdead4e8f049b8cb7dcf40); installed MLX-LM behavior and supported architectures can also vary by dependency version.
+The contracts below describe [source revision e75181df5](https://github.com/ModelCloud/GPTQModel/tree/e75181df53847135f8bf1741481468690e8beacf). Installed MLX-LM behavior and supported architectures can also vary by dependency version.
 
 GPT-QModel's MLX support has three separate entry points:
 
@@ -184,17 +184,7 @@ GPTQ holders require `desc_act=False` and monotonically grouped `g_idx == arange
 
 #### Conversion lifecycle and fallback
 
-```python
-def convert_gptq_to_mlx_weights(
-    model_id_or_path: str,
-    model: Union[PreTrainedModel, BaseQModel],
-    gptq_config: dict,
-    lm_head_name: str,
-):
-    ...
-```
-
-The conversion wrapper in `utils/mlx.py` runs conversion under `mx.stream(mx.cpu)` while restoring the prior stream afterward. `_packed_mlx_weights` validates each supported source layer, transcodes checkpoint weights, creates the MLX-LM architecture from config, quantizes matching leaf modules, installs custom runtime wrappers, and loads transferred arrays. If packed layer names do not match the architecture's `to_quantized` modules, it returns `None` rather than pretending that the mapping succeeded.
+The `BACKEND.MLX` loader runs its internal conversion under `mx.stream(mx.cpu)` and restores the prior stream afterward. `_packed_mlx_weights` validates each supported source layer, transcodes checkpoint weights, creates the MLX-LM architecture from config, quantizes matching leaf modules, installs custom runtime wrappers, and loads transferred arrays. If packed layer names do not match the architecture's `to_quantized` modules, it returns `None` so the loader can take the appropriate fallback.
 
 Supported conversion format values are `GPTQ`, `GPTQ_V2`, `GPTQ_P`, `GEMM`, `GEMV`, `GEMV_FAST`, `LLM_AWQ`, `MARLIN`, `BITBLAS`, `PARO`, `QQQ`, `GGUF`, `FP8`, `BITSANDBYTES`, `EXL3`, `MXFP4_MACAQ`, and `NF12`. This top-level list is broader than any one holder's bit/group contract; NF12's fixed 12-bit width bypasses the ordinary integer-bit gate. Nonempty dynamic configurations have a separate bit-override validation path; do not assume every base-format width is accepted there.
 
@@ -213,11 +203,11 @@ Do not assume every returned runtime can be serialized and reloaded by stock MLX
 
 ### Transformers 5 RoPE configuration
 
-Packed MLX transfer/export and the generic conversion path normalize a copied model config before building MLX modules or writing `config.json`. Transformers 5 `rope_parameters.rope_theta` becomes top-level `rope_theta`; non-default scaling fields become `rope_scaling`, while the original nested mapping remains available. The same translation applies inside `text_config`. This avoids silently changing positional encoding when mlx-lm reads only the flat keys.
+Packed MLX transfer and the generic conversion path normalize a copied model config before building MLX modules or writing the temporary `config.json`. Transformers 5 `rope_parameters.rope_theta` becomes top-level `rope_theta`; non-default scaling fields become `rope_scaling`, while the original nested mapping remains available. The same translation applies inside `text_config`. This avoids silently changing positional encoding when mlx-lm reads only the flat keys.
 
 Qwen3 and `gemma4_text` configs retain `rope_parameters` because their mlx-lm `ModelArgs` consume it directly. For `gemma3_text` and `gemma3n_text`, the `full_attention` mapping supplies global `rope_theta`/`rope_scaling`, while `sliding_attention.rope_theta` becomes `rope_local_base_freq`. Different local/global bases therefore no longer require rejection. Additional layer types or local scaling fields that mlx-lm's local-base-only representation cannot express still raise `ValueError` rather than being discarded.
 
-For other architectures, identical per-layer-type rotary mappings can collapse to the flat representation; differing mappings still raise `ValueError`. Missing global `rope_theta` in a nonempty mapping logs a warning; set the needed bases explicitly rather than relying on mlx-lm defaults. The same rules apply within `text_config`. See [RoPE normalization](https://github.com/ModelCloud/GPTQModel/blob/e19031750f851cf65bfdead4e8f049b8cb7dcf40/gptqmodel/utils/mlx_rope.py) and the [runtime guide](https://github.com/ModelCloud/GPTQModel/blob/e19031750f851cf65bfdead4e8f049b8cb7dcf40/docs/mlx-runtime.md#rope-configuration-transformers-5).
+For other architectures, identical per-layer-type rotary mappings can collapse to the flat representation; differing mappings still raise `ValueError`. Missing global `rope_theta` in a nonempty mapping logs a warning; set the needed bases explicitly rather than relying on mlx-lm defaults. The same rules apply within `text_config`. See [RoPE normalization](https://github.com/ModelCloud/GPTQModel/blob/e75181df53847135f8bf1741481468690e8beacf/gptqmodel/utils/mlx_rope.py) and the [runtime guide](https://github.com/ModelCloud/GPTQModel/blob/e75181df53847135f8bf1741481468690e8beacf/docs/mlx-runtime.md#rope-configuration-transformers-5).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -506,7 +496,7 @@ def optimize_paro_linear_mlx(
 
 The optimizer initializes zero theta and unit channel scales, subsamples evenly when calibration exceeds the requested train+validation rows, and masks selected angles to zero after updates. It returns eight values: pseudo-weight in the original domain, transformed pack weight, quantizer scales, quantizer zeros, theta, runtime reciprocal channel scales, train loss, validation loss. `optimize_paro_linear_mlx_to_torch` synchronizes MPS when necessary, bridges via DLPack, and returns the Torch processor's `ParoOptimizationResult` with `used_identity=False`.
 
-The optimizer's asymmetric grid fit mirrors the Torch reference: include zero in each group's range, round and clamp the zero point to `[0, 2**bits - 1]`, then refit the scale against both sides and clamp it to `[1e-5, 1e5]`. Positive-only and negative-only groups therefore keep a representable zero-inclusive grid instead of clipping under the old minimum/scale fit. This optimizer branch does not change the symmetric-only Paro export restriction. The shared Torch source packer also clones a compatible working weight when inference-mode-loaded storage lacks a version counter, avoiding the slicing failure during packing. See the [MLX optimizer](https://github.com/ModelCloud/GPTQModel/blob/e19031750f851cf65bfdead4e8f049b8cb7dcf40/gptqmodel/quantization/mlx_paro_optimize.py) and [source packer](https://github.com/ModelCloud/GPTQModel/blob/e19031750f851cf65bfdead4e8f049b8cb7dcf40/gptqmodel/nn_modules/qlinear/__init__.py).
+The optimizer's asymmetric grid fit mirrors the Torch reference: include zero in each group's range, round and clamp the zero point to `[0, 2**bits - 1]`, then refit the scale against both sides and clamp it to `[1e-5, 1e5]`. Positive-only and negative-only groups therefore keep a representable zero-inclusive grid instead of clipping under the old minimum/scale fit. This optimizer branch does not change the symmetric-only Paro export restriction. The shared Torch source packer also clones a compatible working weight when inference-mode-loaded storage lacks a version counter, avoiding the slicing failure during packing. See the [MLX optimizer](https://github.com/ModelCloud/GPTQModel/blob/e75181df53847135f8bf1741481468690e8beacf/gptqmodel/quantization/mlx_paro_optimize.py) and [source packer](https://github.com/ModelCloud/GPTQModel/blob/e75181df53847135f8bf1741481468690e8beacf/gptqmodel/nn_modules/qlinear/__init__.py).
 
 The packer serializes AWQ lane order `[0,2,4,6,1,3,5,7]` and zero point 8. Rotations and runtime channel scales remain essential metadata; the qweight alone is insufficient. See [Paro](ParoQuant).
 
@@ -558,35 +548,9 @@ Regularization precedes global scaling; the selected scale multiplies regularize
 
 ### Checkpoint conversion and target-model sanitization
 
-`GPTQModel.export()` has been removed. For an MLX-LM artifact, load with a method-compatible backend, call `gptqmodel.utils.mlx.convert_gptq_to_mlx_weights(model_id_or_path, model, gptq_config, lm_head_name, *, stock_compatible=False)` with `stock_compatible=True`, then save the returned model/config and tokenizer with MLX-LM and tokenizer save helpers. For example, on a host with the MLX extra installed, a compatible AWQ checkpoint can use:
+`gptqmodel.utils.mlx.convert_gptq_to_mlx_weights()` has been removed, so importing it raises `ImportError`. Use `GPTQModel.load(source, backend=BACKEND.MLX)` to run a supported quantized checkpoint on Apple Silicon. The loader converts the checkpoint internally. GPT-QModel has no public API for converting an existing quantized checkpoint into a standalone stock MLX-LM artifact. To quantize a source model directly and save an MLX-LM artifact, use the [native MLX quantization workflow](#quantize-a-model-directly-in-mlx). See [checkpoint interoperability](https://github.com/ModelCloud/GPTQModel/blob/e75181df53847135f8bf1741481468690e8beacf/docs/checkpoint-interop.md).
 
-```python
-from pathlib import Path
-from gptqmodel import GPTQModel
-from gptqmodel.utils.backend import BACKEND
-from gptqmodel.utils.mlx import convert_gptq_to_mlx_weights
-from mlx_lm.utils import save_config, save_model
-
-source = "/models/awq"
-target = Path("/models/awq-mlx")
-model = GPTQModel.load(source, backend=BACKEND.AWQ_TORCH, device="cpu")
-mlx_model, mlx_config = convert_gptq_to_mlx_weights(
-    source, model, model.quantize_config.to_dict(), model.lm_head,
-    stock_compatible=True,
-)
-custom_runtime = mlx_config.pop("_gptqmodel_group16_runtime", False)
-custom_runtime |= mlx_config.pop("_gptqmodel_custom_mlx_runtime", False)
-if custom_runtime:
-    raise ValueError("This artifact requires GPT-QModel's custom MLX runtime")
-target.mkdir(parents=True, exist_ok=True)
-save_model(target, mlx_model, donate_model=True)
-save_config(mlx_config, config_path=str(target / "config.json"))
-model.tokenizer.save_pretrained(target)
-```
-
-Explicit CPU source placement matters when accelerators are visible: the portable AWQ GEMV/GEMV_FAST/LLM-AWQ readers are CPU-only. Select the source backend for its method; Paro's CUDA backend retains its own device requirement. `stock_compatible=True` transfers stock-compatible packed layers exactly and uses supported requantization paths where available. Unsupported formats raise rather than promising that every custom runtime layout can be reloaded by stock `mlx_lm.load`. Conversion runs under an MLX CPU stream; normal MLX GPU inference remains available afterward.
-
-Before strict `load_weights`, both packed transfer and generic requantization call the target model's `sanitize(weights)` when available and use its returned dictionary. This applies MLX-LM's model-specific tied-head handling: Gemma-3 text can remove an absent tied `lm_head`, and Llama/Qwen2 can discard redundant head keys. Models without a sanitizer keep the original mapping. See [conversion source](https://github.com/ModelCloud/GPTQModel/blob/e19031750f851cf65bfdead4e8f049b8cb7dcf40/gptqmodel/utils/mlx.py).
+Before strict `load_weights`, both packed transfer and generic requantization call the target model's `sanitize(weights)` when available and use its returned dictionary. This applies MLX-LM's model-specific tied-head handling: Gemma-3 text can remove an absent tied `lm_head`, and Llama/Qwen2 can discard redundant head keys. Models without a sanitizer keep the original mapping. See [conversion source](https://github.com/ModelCloud/GPTQModel/blob/e75181df53847135f8bf1741481468690e8beacf/gptqmodel/utils/mlx.py).
 
 ### Packed layouts and exact transcoding
 
@@ -663,14 +627,14 @@ Use `repack_gguf_float4` for MXFP4/NVFP4; their appearance in the common support
 
 Native MACaQ (`FORMAT.MXFP4_MACAQ`, or `FORMAT.MXFP4` with `method="macaq"`) and NF12 checkpoints load through `BACKEND.MLX` on compatible Apple Silicon/MLX-LM models. These are packed transfers, not generic dequantize/requantize conversions or Torch MPS execution. Checkpoint holders declare FP16/BF16, no adapters, no training, and no automatic padding.
 
-- **MACaQ:** `MacaqMlxQuantLinear` preserves E2M1 codes, E8M0 scale bytes, enabled `pre_scale`/`BH` state, and `activation_precision`. With `rotation="none"`, `pre_mode="none"`, and `activation_precision="w4a16"`, it transfers directly into stock `mlx.nn.QuantizedLinear(mode="mxfp4", group_size=32, bits=4)` without requantization. Compatible models with only such quantized layers can use `convert_gptq_to_mlx_weights(..., stock_compatible=True)` and MLX-LM save helpers for stock `mlx_lm.load`; see [checkpoint conversion](#checkpoint-conversion-and-target-model-sanitization). Other MACaQ layers use `MlxMACaQLinear`, which skips absent transforms. W4A4 uses `mx.qqmm` through 16 flattened rows; larger calls quantize/dequantize activations explicitly before `mx.quantized_matmul`. W4A16 uses packed-weight matmul directly. K must divide into both 32-value scale blocks and `had_block`; output width is unrestricted.
+- **MACaQ:** `MacaqMlxQuantLinear` preserves E2M1 codes, E8M0 scale bytes, enabled `pre_scale`/`BH` state, and `activation_precision`. With `rotation="none"`, `pre_mode="none"`, and `activation_precision="w4a16"`, the MLX loader transfers the layer directly into stock `mlx.nn.QuantizedLinear(mode="mxfp4", group_size=32, bits=4)` without requantization. Other MACaQ layers use `MlxMACaQLinear`, which skips absent transforms. W4A4 uses `mx.qqmm` through 16 flattened rows. Larger calls quantize/dequantize activations explicitly before `mx.quantized_matmul`. W4A16 uses packed-weight matmul directly. K must divide into both 32-value scale blocks and `had_block`, and output width is unrestricted.
 - **NF12:** `NF12MlxQuantLinear` preserves `nf12_packed`, `nf12_escapes`, and `nf12_exp_base`; `MlxNF12Linear` fuses packed decode into a Metal dot for 1–15 flattened rows, sharing activation loads across adjacent output blocks. At 16 rows it uses that dot below output width 65536 and a packed matrix tile at larger widths. Above 16 rows it decodes an exact BF16 matrix for that call only, then multiplies in BF16 for FP16/BF16 activations or FP32 for FP32 activations. K must be divisible by 64 and N by 16. Empty escape tables receive an inert zero row for Metal buffer allocation.
 
-Both executable modules preserve leading dimensions and return the input activation dtype. Neither caches expanded weights. NF12's short-row dot dispatch chooses a block count dividing `N // 16`, so valid 16-column tails are covered without requiring output widths divisible by 32 or 64. NF12's lossless BF16 storage does not mean FP16 and BF16 outputs share identical accumulation/rounding behavior. Missing compatible packed state raises rather than silently changing the quantizer. See [MACaQ](MACaQ), [NF12](NF12), and the [runtime source](https://github.com/ModelCloud/GPTQModel/blob/e19031750f851cf65bfdead4e8f049b8cb7dcf40/gptqmodel/utils/mlx.py).
+Both executable modules preserve leading dimensions and return the input activation dtype. Neither caches expanded weights. NF12's short-row dot dispatch chooses a block count dividing `N // 16`, so valid 16-column tails are covered without requiring output widths divisible by 32 or 64. NF12's lossless BF16 storage does not mean FP16 and BF16 outputs share identical accumulation/rounding behavior. Missing compatible packed state raises rather than silently changing the quantizer. See [MACaQ](MACaQ), [NF12](NF12), and the [runtime source](https://github.com/ModelCloud/GPTQModel/blob/e75181df53847135f8bf1741481468690e8beacf/gptqmodel/utils/mlx.py).
 
 For the generic GPTQ/AWQ requantization fallback, `_mlx_quant_predicate` now carries per-module `dynamic` exclusions and bits/group overrides into MLX-LM. Group sizes `-1` and `16` map to 64 on that fallback only; exact packed transfer retains each source layer's native bits/group contract. This predicate is not a promise that arbitrary serialized dynamic payloads pass the earlier conversion validation.
 
-The low-level `MlxNF12Embedding` holder reads canonical packed NF12 tables directly and returns BF16 rows with shape `ids.shape + (embedding_dim,)`; invalid IDs return positive-zero rows. Embedding width must be divisible by 64 and vocabulary size by 16. This kernel is not automatic model-loader embedding support: the current transfer path does not emit NF12 embedding modules. The [NF12 kernel manifest](https://github.com/ModelCloud/GPTQModel/blob/e19031750f851cf65bfdead4e8f049b8cb7dcf40/gptqmodel_nf12/kernels.py) records the available Metal variants and the remaining gaps (encoding, MoE, row-major embedding, BF16-twin operations, and FP32 subtraction).
+The low-level `MlxNF12Embedding` holder reads canonical packed NF12 tables directly and returns BF16 rows with shape `ids.shape + (embedding_dim,)`; invalid IDs return positive-zero rows. Embedding width must be divisible by 64 and vocabulary size by 16. This kernel is not automatic model-loader embedding support: the current transfer path does not emit NF12 embedding modules. The [NF12 kernel manifest](https://github.com/ModelCloud/GPTQModel/blob/e75181df53847135f8bf1741481468690e8beacf/gptqmodel_nf12/kernels.py) records the available Metal variants and the remaining gaps (encoding, MoE, row-major embedding, BF16-twin operations, and FP32 subtraction).
 
 ### Executing MLX qlinear kernels
 
