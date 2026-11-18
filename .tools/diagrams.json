@@ -68,7 +68,7 @@
         "steps": [
           {
             "title": "Load source + config",
-            "detail": "Select RTN, GGUF, FP8, or BitsAndBytes as supported."
+            "detail": "Select RTN, GGUF, or BitsAndBytes as supported."
           },
           {
             "title": "Read source weights",
@@ -729,23 +729,6 @@
     "subtitle": "Weight format, source decoding and activation policy are different choices.",
     "lanes": [
       {
-        "label": "Weight-only FP8 export",
-        "steps": [
-          {
-            "title": "Configure FP8 weights",
-            "detail": "FP8Config chooses the weight dtype and scale layout"
-          },
-          {
-            "title": "Pack original weights",
-            "detail": "Fit FP32 inverse scales without activation calibration"
-          },
-          {
-            "title": "Save FP8 checkpoint",
-            "detail": "Store FP8 weight tensors and weight_scale_inv"
-          }
-        ]
-      },
-      {
         "label": "GPTQ with a W4A policy",
         "steps": [
           {
@@ -801,11 +784,10 @@
         ]
       }
     ],
-    "note": "These lanes are alternatives, not a conversion chain. W4A stores INT4 weights, not FP8/NVFP4 weights. Native-source and hardware support remain layout-specific.",
+    "note": "FP8 weights are load-only. These lanes are alternatives; W4A stores INT4 weights. Native-source support is layout- and device-specific.",
     "sources": [
       "gptqmodel/quantization/config.py",
       "gptqmodel/models/loader.py",
-      "gptqmodel/looper/weight_only_processor.py",
       "gptqmodel/nn_modules/qlinear/fp8.py",
       "gptqmodel/quantization/dtype.py",
       "gptqmodel/looper/gptq_processor.py",

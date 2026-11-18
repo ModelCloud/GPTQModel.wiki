@@ -50,7 +50,7 @@ Each linked method page has a practical example first, followed by mathematical 
 | **EXL3** | Trellis-coded weights with per-module integer widths and target average allocation | Calibration and solver resources; target average bits is not exact file bits/weight; native and portable runtimes differ | [EXL3](EXL3) |
 | **VPTQ** | Vector-codebook compression with optional residual codebooks | Calibration and codebook optimization; codebook/index/state overhead matters, especially for small matrices | [VPTQ](VPTQ) |
 | **Paro** | Learned pairwise rotations/scaling with low-bit weights | Calibration/optimization; four-bit symmetric contract and required side tensors | [Paro](ParoQuant) |
-| **FP8** | Floating-point weight packing, calibration-free by default, with optional calibrated GSQ refinement | E4M3/E5M2 and scaling granularity must match the runtime; `gsq_calibration=True` requires enabled GSQ and calibration; FP8 weights alone do not mean FP8 activations | [FP8](FP8-and-NVFP4#weight-only-quantization) and [GSQ mode](FP8-and-NVFP4#gsq-refinement) |
+| **FP8 (load-only)** | Run an existing production FP8 checkpoint | No fresh FP8 weight packing, GSQ refinement, or MLX backend; FP8 weights do not imply FP8 activations | [FP8 loading](FP8-and-NVFP4#load-and-select-a-backend) |
 | **NVFP4 / W4A streams** | Evaluate explicitly supported low-precision activation execution | At this pin, GPTQ W4A-NVFP4 stores GPTQ INT4 weights, not NVFP4 weights; native source FP4 loading is another path; NVIDIA-specific gates | [FP8 and NVFP4](FP8-and-NVFP4) |
 | **NF12** | Exact recovery of BF16 weight bits, or compressed calibration-source storage | No activation calibration; 12-bit main payload plus variable escapes/metadata; converting a non-BF16 source first can be lossy | [NF12](NF12) |
 | **Tenstorrent `bf8_b` / `bf4_b` / `bf2_b`** | Shared-exponent block-float experiments or compatible block-float deployment | Model checkpoint conversion/runtime and standalone tensor helper are separate; `bf2_b` CPU helper is not model-loader support | [Tenstorrent](Tenstorrent) |
@@ -72,14 +72,14 @@ These are **where to check**, not blanket compatibility claims.
 | **Tenstorrent cards** | [Vendor runtime and model route](Tenstorrent); distinguish XLA, TTNN, and native block-float execution | A standalone `ttbfp` CPU example proves card execution, or any Torch kernel accepts XLA |
 | **vLLM / SGLang / other engines** | Exact engine version, model support, serialized format, and [Serving](Serving) | A checkpoint GPT-QModel loads is automatically accepted by another engine |
 
-In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/.agents/skills/gptqmodel-device-families/SKILL.md).
+In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/.agents/skills/gptqmodel-device-families/SKILL.md).
 
 ### Calibration-aware choices
 
 | What you have | A useful next step | What still needs checking |
 | --- | --- | --- |
 | Representative text and time to optimize | Compare calibrated GPTQ/GPTAQ, AWQ, QQQ, MACaQ, EXL3, VPTQ, or Paro on a bounded pilot | Their optimization costs, replay needs, model restrictions, and deployment contracts differ |
-| No representative activation corpus | Start with RTN, FP8, bitsandbytes, normal GGUF packing, or BF16 NF12 storage as appropriate | Calibration-free does not mean lossless, except BF16 NF12's codec contract |
+| No representative activation corpus | Start with RTN, bitsandbytes, normal GGUF packing, or BF16 NF12 storage as appropriate | Calibration-free does not mean lossless, except BF16 NF12's codec contract |
 | Long-context, multilingual, code, multimodal, or MoE workloads | Match calibration length/content, modalities, masks, and routed-expert coverage to intended use | A few short generic strings cannot validate these behaviors |
 | Only a tiny test fixture | Use it as an **API demo**, then replace it before making a quality decision | Passing the call sequence is not an accuracy recipe |
 
@@ -157,6 +157,6 @@ A lower layer-reconstruction loss on calibration inputs does not guarantee bette
 
 ### Public source and next steps
 
-This guide is scoped to [source `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/162e34541d5e4a87d75c1365a44b87dbc5f38a2c), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/version.py) is 7.11.0. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/utils/backend.py).
+This guide is scoped to [source `0275eb406`](https://github.com/ModelCloud/GPTQModel/tree/0275eb40664cc9d754581ce21afd24b277f1219d), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/version.py) is 7.11.2. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/utils/backend.py).
 
 **Next:** understand [Dtypes and Formats](Dtypes-and-Formats), run the [Quickstart](Installation-and-Quickstart), or open the chosen method's full guide above.

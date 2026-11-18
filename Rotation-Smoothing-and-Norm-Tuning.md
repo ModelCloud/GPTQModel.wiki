@@ -37,7 +37,7 @@ GPT-QModel provides several independent ways to change the numerical problem aro
 
 **Terminology:** the `Smooth*` classes in this page implement weight-block clipping, normalization, or quantization-range fitting. They are not a calibration-driven SmoothQuant implementation that transfers per-channel activation magnitude into adjacent weights. There is no SmoothQuant `alpha` in `SmootherConfig`. A **separate protocol action** does implement activation-aware SmoothQuant; see [the practical distinction below](#-looking-for-activation-aware-smoothquant). FOEM's `alpha` has a different meaning: the strength of the GPTAQ correction.
 
-API and device guidance was checked against public [source revision b54abcb9f](https://github.com/ModelCloud/GPTQModel/tree/b54abcb9feccfa9609c3805ab9a72243ce2bdeac), including `gptqmodel/quantization/` and its callers. Backend and hardware restrictions apply independently of whether a configuration object can be constructed. In particular, portable mathematical helpers do not imply that the complete rotation or W4A inference lifecycle is portable to every accelerator.
+API and device guidance was checked against public [source revision 0275eb406](https://github.com/ModelCloud/GPTQModel/tree/0275eb40664cc9d754581ce21afd24b277f1219d), including `gptqmodel/quantization/` and its callers. Backend and hardware restrictions apply independently of whether a configuration object can be constructed. In particular, portable mathematical helpers do not imply that the complete rotation or W4A inference lifecycle is portable to every accelerator.
 
 ### 🧭 Pick the smallest useful intervention
 
@@ -90,7 +90,7 @@ rotation: Optional[str] = field(default=None, metadata={"choices": ["hadamard", 
 | `"hadamard"` | Build a randomized signed Hadamard orthogonal matrix. This is randomized, not simply a fixed unsigned Walsh matrix. |
 | `"random"` | Draw an FP64 Gaussian matrix, use QR factorization, and adjust signs using the diagonal of `R`. |
 
-`BaseQModel.quantize()` admits model-wide rotation only for the explicitly opted-in `model_type` values **`llama` and `qwen2`**. `rotation_supported()` reads `supports_rotation` from the exact definition class's own `__dict__`; the declaration must be a `frozenset` containing the source model's type. Neither a Llama-like layout nor inheriting `LlamaQModel` grants support. Other types, including `gemma`, `gemma2`, `gemma3`, `qwen3`, `mistral`, `cohere`, and `stablelm`, raise `ValueError` before any rotation/norm-fusion weight mutation. This is a model-wide rotation restriction, not a removal of ordinary quantization support or a restriction on Paro's internal rotations. See [rotation model support and opt-in](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/docs/rotation-model-support.md).
+`BaseQModel.quantize()` admits model-wide rotation only for the explicitly opted-in `model_type` values **`llama` and `qwen2`**. `rotation_supported()` reads `supports_rotation` from the exact definition class's own `__dict__`; the declaration must be a `frozenset` containing the source model's type. Neither a Llama-like layout nor inheriting `LlamaQModel` grants support. Other types, including `gemma`, `gemma2`, `gemma3`, `qwen3`, `mistral`, `cohere`, and `stablelm`, raise `ValueError` before any rotation/norm-fusion weight mutation. This is a model-wide rotation restriction, not a removal of ordinary quantization support or a restriction on Paro's internal rotations. See [rotation model support and opt-in](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/docs/rotation-model-support.md).
 
 `get_orthogonal_matrix()` rejects an unknown mode. The loader also checks that a saved rotation value is `"hadamard"` or `"random"`.
 
@@ -166,10 +166,10 @@ For row-vector activations `X`, weight `W`, and diagonal positive channel scale 
 
 The action estimates channel scales from activation/weight maxima, folds the inverse into the preceding norm, and scales **all** its linear consumers. Unlike weight clipping, this is a graph reparameterization intended to preserve the dense function up to finite-precision drift.
 
-The shipped scope is a verified canonical norm-to-linear fold, not arbitrary residual/MoE/functional graphs. It requires deterministic eval-mode calibration through the model root. Unsupported folds fail closed; numerical verification rolls back a fold that changes outputs beyond its dtype-scaled bound. Follow the [complete public protocol-action example and limitations](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/docs/protocol-actions.md#example) before combining it with quantization.
+The shipped scope is a verified canonical norm-to-linear fold, not arbitrary residual/MoE/functional graphs. It requires deterministic eval-mode calibration through the model root. Unsupported folds fail closed; numerical verification rolls back a fold that changes outputs beyond its dtype-scaled bound. Follow the [complete public protocol-action example and limitations](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/docs/protocol-actions.md#example) before combining it with quantization.
 
 
-SmoothQuant capture uses each calibration pass's own 2-D `attention_mask`, including a mask supplied as the model's second positional argument. A pass without a usable mask clears the prior mask instead of reusing another batch's padding. Channel maxima therefore reflect the valid tokens of each pass. See the [capture implementation](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/protocol.py).
+SmoothQuant capture uses each calibration pass's own 2-D `attention_mask`, including a mask supplied as the model's second positional argument. A pass without a usable mask clears the prior mask instead of reusing another batch's padding. Channel maxima therefore reflect the valid tokens of each pass. See the [capture implementation](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/protocol.py).
 
 ### Post-quantization norm tuning
 
@@ -208,7 +208,7 @@ model.save("norm-tuned-model")
 
 ### FOEM and GPTAQ correction
 
-For structurally marked routed MoE experts, native and quantized passes need not route the same tokens, so call order cannot pair their activations. GPTAQ now sets the expert delta to zero (`dXXT=0`, plain GPTQ behavior); FOEM similarly disables its alpha/GPTAQ delta while retaining beta feedback. Dense modules still require matching native inputs, shapes, and complete consumption. Zero-sample experts use the configured data-independent fallback rather than dereferencing a missing Hessian. See the [MoE solver contract](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/docs/quantizer-moe.md).
+For structurally marked routed MoE experts, native and quantized passes need not route the same tokens, so call order cannot pair their activations. GPTAQ now sets the expert delta to zero (`dXXT=0`, plain GPTQ behavior); FOEM similarly disables its alpha/GPTAQ delta while retaining beta feedback. Dense modules still require matching native inputs, shapes, and complete consumption. Zero-sample experts use the configured data-independent fallback rather than dereferencing a missing Hessian. See the [MoE solver contract](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/docs/quantizer-moe.md).
 
 #### Configuration
 
@@ -324,7 +324,7 @@ Let `θ` denote only selected norm parameters, `p_T(t)` and `p_S(t;θ)` the teac
  \frac{\operatorname{mean}[(\theta_j-\theta_j^0)^2]}{a_j^2}.
 ```
 
-Here `θ⁰` is the loaded checkpoint's norm state, `λ = NormConfig.reg`, and `a_j` is the initial effective-gain scale (shared with its bias), floored at `1e-6`. The teacher supplies distributions, not labels; the packed quantized tensors stay unchanged. This is a local recipe for distillation, not a guarantee that held-out accuracy improves. [The tuner](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/norm_tuning.py) defines the exact masking, gain detection, and update behavior.
+Here `θ⁰` is the loaded checkpoint's norm state, `λ = NormConfig.reg`, and `a_j` is the initial effective-gain scale (shared with its bias), floored at `1e-6`. The teacher supplies distributions, not labels; the packed quantized tensors stay unchanged. This is a local recipe for distillation, not a guarantee that held-out accuracy improves. [The tuner](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/norm_tuning.py) defines the exact masking, gain detection, and update behavior.
 
 
 ### Concepts and lifecycle
@@ -343,7 +343,7 @@ These options need evaluation on the intended model, calibration corpus, and ser
 
 Rotation preflight first calls `validate_rotation_model_support()`, then validates both `hidden_size` and `intermediate_size` against the exact Hadamard factors before untying/fusing/rotating any weights. An unsupported model type or width raises `ValueError` without leaving a partially rotated model; the model-support error names the definition class, actual `model_type`, and supported types. This applies to both public rotation choices; selecting random rotation bypasses neither the opt-in gate nor the later exact-Hadamard width requirement.
 
-Hadamard backend selection follows the **current tensor's device on every call**, not whether a CUDA extension was importable at process startup. CPU/MPS/XPU tensors use the portable FP32 butterfly; accelerator tensors use the accelerator path. Exact weight fusion keeps the weight on its existing device instead of unconditionally moving it to CUDA. This fixes CPU rotation on CUDA-equipped hosts and the MPS lifecycle's CPU rotation stage without qualifying new end-to-end device support. See [Hadamard device dispatch](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/docs/rotation-device-dispatch.md).
+Hadamard backend selection follows the **current tensor's device on every call**, not whether a CUDA extension was importable at process startup. CPU/MPS/XPU tensors use the portable FP32 butterfly; accelerator tensors use the accelerator path. Exact weight fusion keeps the weight on its existing device instead of unconditionally moving it to CUDA. This fixes CPU rotation on CUDA-equipped hosts and the MPS lifecycle's CPU rotation stage without qualifying new end-to-end device support. See [Hadamard device dispatch](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/docs/rotation-device-dispatch.md).
 
 #### Weight transformations
 
@@ -421,7 +421,7 @@ This direct wrapper is CUDA-only, accepts FP16/BF16/FP32 according to its docume
 | `GPTQMODEL_HADAMARD_FORCE_REBUILD` | Forces extension rebuilding. |
 | `GPTQMODEL_EXT_VERBOSE` | Extension build verbosity. |
 
-The extension sources are `gptqmodel_ext/hadamard/hadamard.cpp` and `fast_hadamard_transform_cuda.cu`; registered required operations include the ordinary transform and `12N`, `20N`, `28N`, and `40N` variants. A working CUDA toolchain is needed when building the JIT path. An unavailable native extension can select a slower fallback. The exact weight helper no longer forces `.cuda()`; device-dispatch behavior and its regression evidence are documented in the public [rotation dispatch note](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/docs/rotation-device-dispatch.md).
+The extension sources are `gptqmodel_ext/hadamard/hadamard.cpp` and `fast_hadamard_transform_cuda.cu`; registered required operations include the ordinary transform and `12N`, `20N`, `28N`, and `40N` variants. A working CUDA toolchain is needed when building the JIT path. An unavailable native extension can select a slower fallback. The exact weight helper no longer forces `.cuda()`; device-dispatch behavior and its regression evidence are documented in the public [rotation dispatch note](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/docs/rotation-device-dispatch.md).
 
 ### 🔬 Weight smoothing internals
 
@@ -522,7 +522,7 @@ Most clipping calculations are in FP32 and cast back to `block.dtype`. Row/colum
 
 `SmoothMSE` is recognized separately by `RTN.quantize()` and the GPTQ/QQQ fallback implementations, before they call `smooth_block()`. Therefore its `group_size_threshold` is not enforced by those dedicated MSE branches. Passing a `SmoothMSE` descriptor to a path that only calls `smooth_block()` does not invoke this MSE search.
 
-The search scores the full range at multiplier `1.0` and the lower bound for each row before evaluating interior candidates. A smaller range replaces the full range only on a strict improvement in measured MSE. See [quantization scale storage](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/docs/quantization-scale-storage.md).
+The search scores the full range at multiplier `1.0` and the lower bound for each row before evaluating interior candidates. A smaller range replaces the full range only on a strict improvement in measured MSE. See [quantization scale storage](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/docs/quantization-scale-storage.md).
 
 Do not confuse `SmoothMSE` with `MSEConfig`: the latter controls the ordinary quantizer's shrink objective/workspace, defaults to `norm=0.0` (disabled), and is a separate `qcfg.mse` field.
 
@@ -533,12 +533,12 @@ Do not confuse `SmoothMSE` with `MSEConfig`: the latter controls the ordinary qu
 | Native whole-model RTN | `RTNConfig.smoother`, normalized into `qcfg.smooth` | Quantizes weights without entering the activation/Hessian lifecycle; clipping or row/column rescaling is applied group by group, with a separate MSE branch. |
 | GPTQ low-sample fallback | `qcfg.fallback.smooth` | `_fallback_quantize()` uses the fallback smoother. A top-level smoother is not a substitute for `fallback.smooth` in this branch. |
 | QQQ fallback | Fallback smoother | Has the corresponding `smooth_block()`/dedicated MSE behavior. |
-| GGUF/FP8/BitsAndBytes direct packing | Resolved weight-only smoother | All three call the shared `_apply_optional_smoother()` defined in `gguf.py`. This helper does not implement `SmoothMSE` and rejects any returned post-quantization scale factor, so active `SmoothRowCol` is unsupported on all three direct-packing paths. |
+| GGUF/BitsAndBytes direct packing | Resolved weight-only smoother | Both call the shared `_apply_optional_smoother()` defined in `gguf.py`. This helper does not implement `SmoothMSE` and rejects any returned post-quantization scale factor, so active `SmoothRowCol` is unsupported on all three direct-packing paths. |
 | Ordinary Hessian GPTQ solve | Not a generic smoothing execution stage | `ModulePreProcessor` records a plan; it does not itself run clipping on every module. Do not infer a SmoothQuant pass or universal smoothing from the presence of `preprocessors`. |
 
 Native MLX RTN dispatch additionally requires `qcfg.smooth is None`. Configuring a smoother selects the Torch RTN path rather than silently omitting smoothing on MLX.
 
-Direct packers use their own smoothing block width, not necessarily the top-level config's `group_size`: GGUF uses its tensor quantization block size, FP8 uses the column dimension of its block shape for block scaling (otherwise the full row), and BitsAndBytes uses `bnb_block_size`. The default smoother threshold of `128` can therefore disable clipping for smaller packing blocks. Set `group_size_threshold` explicitly when clipping those blocks is intended. The shared helper checks this threshold before it can reject a rescaling smoother; an inactive `SmoothRowCol` may appear to succeed without doing anything.
+Direct packers use their own smoothing block width, not necessarily the top-level config's `group_size`: GGUF uses its tensor quantization block size, and BitsAndBytes uses `bnb_block_size`. The default smoother threshold of `128` can therefore disable clipping for smaller packing blocks. Set `group_size_threshold` explicitly when clipping those blocks is intended. The shared helper checks this threshold before it can reject a rescaling smoother; an inactive `SmoothRowCol` may appear to succeed without doing anything.
 
 `Fallback` defaults are `strategy=FallbackStrategy.RTN`, `threshold="0.5%"`, and `smooth=None`. Its enum values are `"rtn"`, `"midpoint"`, `"mean"`, `"median"`, and `"stdclip"`. A percentage threshold expresses weak coverage relative to calibration tokens; the fallback is intended for cases such as under-routed MoE experts. Standalone dictionaries use the same missing-threshold default (`"0.5%"`); partial module overrides inherit the enclosing threshold. Ordinary GPTQ and QQQ separately force RTN for zero-sample modules even when the configured fallback or threshold is disabled; see [QQQ](QQQ#quantizer-api-and-results). Standalone RTN and GPTQ fallback smoothing both enforce the packable scale floor in the final weight domain; see [scale storage](GPTQ#fp16-checkpoint-scale-range).
 
@@ -557,7 +557,7 @@ config = GPTQConfig(
 )
 ```
 
-The compatibility `WeightOnlyConfig` defaults to `method=WeightOnlyMethod.RTN`, `smooth=None`. Its method values are `"rtn"`, `"gguf"`, `"fp8"`, `"bitsandbytes"`, and `"nvfp4"`. New usage should prefer the corresponding explicit method-specific configuration. The weight-only per-module config clone accepts dynamic `smoother` overrides, with legacy `smooth` as a fallback key.
+The compatibility `WeightOnlyConfig` defaults to `method=WeightOnlyMethod.RTN`, `smooth=None`. Its method values are `"rtn"`, `"gguf"`, `"fp8"`, `"bitsandbytes"`, and `"nvfp4"`. Use a method-specific config for RTN, GGUF, or BitsAndBytes. The factory rejects the legacy FP8 and NVFP4 weight-only dispatch values. The weight-only per-module config clone accepts dynamic `smoother` overrides, with legacy `smooth` as a fallback key.
 
 ### Preprocessor pipeline
 
@@ -968,7 +968,7 @@ Allow memory for both teacher and student plus full-vocabulary logits. Moving a 
 | Smoother appears to do nothing | Check actual quantizer/packer path, threshold versus effective group size, whether the descriptor is active, and whether fallback was selected. `ModulePreProcessor` itself only records plans. |
 | MAD results differ from an older shorthand configuration | Set `k=3.0` to reproduce the earlier parser default. Current shorthand and typed configs both use `2.75`. |
 | MSE smoother ignores a group threshold | Dedicated RTN/fallback MSE branches bypass `smooth_block()`'s threshold guard. |
-| Row/column smoothing fails during GGUF, FP8, or BitsAndBytes direct packing | All three use a helper that rejects post-quantization scale factors. Use a clipping smoother supported by the chosen path instead. |
+| Row/column smoothing fails during GGUF or BitsAndBytes direct packing | Both use a helper that rejects post-quantization scale factors. Use a clipping smoother supported by the chosen path instead. |
 | GAR with `group_size=-1` or `desc_act=True` | GAR requires a positive group size and mutually exclusive ordering. Explicitly disable GAR for full-row quantization. |
 | FOEM plus `gptaq` does not combine as expected | GPTAQ has processor precedence. Use `FOEMConfig(alpha=..., beta=...)` alone for combined feedback. |
 | MLX FOEM not selected on Apple Silicon | Check every dispatch predicate, including matrix size, MSE disabled, blocksize equal to group size, alpha zero, and supported device/dtype/layout. |
@@ -984,25 +984,25 @@ Paths below are relative to the repository root:
 
 | Source | Responsibility |
 | --- | --- |
-| [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/config.py) | Rotation field; every smoother; preprocessor configs/normalization; `NormConfig`/`NormType`; `FOEMConfig`; activation policies; method-specific config dispatch. |
-| [`gptqmodel/quantization/rotation/rotation.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/rotation/rotation.py) | Norm fusion, basis generation, embedding/attention/MLP/head rotation. |
-| [`gptqmodel/quantization/rotation/hadamard_utils.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/rotation/hadamard_utils.py) | Fixed Hadamard matrices, dimension factorization, backend selection, online transforms and autograd wrapper. |
-| [`gptqmodel/utils/hadamard.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/utils/hadamard.py) | Vendored JIT extension registration and direct transform wrapper. |
+| [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/config.py) | Rotation field; every smoother; preprocessor configs/normalization; `NormConfig`/`NormType`; `FOEMConfig`; activation policies; method-specific config dispatch. |
+| [`gptqmodel/quantization/rotation/rotation.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/rotation/rotation.py) | Norm fusion, basis generation, embedding/attention/MLP/head rotation. |
+| [`gptqmodel/quantization/rotation/hadamard_utils.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/rotation/hadamard_utils.py) | Fixed Hadamard matrices, dimension factorization, backend selection, online transforms and autograd wrapper. |
+| [`gptqmodel/utils/hadamard.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/utils/hadamard.py) | Vendored JIT extension registration and direct transform wrapper. |
 | `gptqmodel_ext/hadamard/hadamard.cpp`, `gptqmodel_ext/hadamard/fast_hadamard_transform_cuda.cu` | Native Hadamard operator sources. |
-| [`gptqmodel/quantization/fallback_smooth.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/fallback_smooth.py) | Weight clipping/rescaling and dedicated MSE range search. |
+| [`gptqmodel/quantization/fallback_smooth.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/fallback_smooth.py) | Weight clipping/rescaling and dedicated MSE range search. |
 | `gptqmodel/quantization/rtn.py`, `gptqmodel/quantization/qqq.py` | RTN and QQQ smoothing consumers. |
-| [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/gptq.py) | GPTQ fallback smoothing, GAR integration, Hessian inverse and scale handling. |
-| [`gptqmodel/quantization/gar.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/gar.py), [`gar_ref.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/gar_ref.py) | Production permutations and loop-based reference. |
-| [`gptqmodel/quantization/foem.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/foem.py), [`mlx_foem.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/mlx_foem.py) | FOEM accumulation/solve and Metal group-update implementation/dispatch. |
-| [`gptqmodel/quantization/activation_floatx.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/activation_floatx.py) | FP8/NVFP4 QDQ, recipes, global-scale math, bounded headroom histogram. |
-| [`gptqmodel/quantization/activation_calibration.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/activation_calibration.py) | Topological producer maximum calibration, rollback, reconstruction measurement. |
-| [`gptqmodel/quantization/dtype.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/dtype.py) | Floatx dtype registries, capability probes, FP8/FP4/E8M0 decode helpers. |
-| [`gptqmodel/quantization/norm_tuning.py`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/gptqmodel/quantization/norm_tuning.py) | Norm classification/probing, guardrails, teacher KL objective, FP32 master optimization. |
+| [`gptqmodel/quantization/gptq.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/gptq.py) | GPTQ fallback smoothing, GAR integration, Hessian inverse and scale handling. |
+| [`gptqmodel/quantization/gar.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/gar.py), [`gar_ref.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/gar_ref.py) | Production permutations and loop-based reference. |
+| [`gptqmodel/quantization/foem.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/foem.py), [`mlx_foem.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/mlx_foem.py) | FOEM accumulation/solve and Metal group-update implementation/dispatch. |
+| [`gptqmodel/quantization/activation_floatx.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/activation_floatx.py) | FP8/NVFP4 QDQ, recipes, global-scale math, bounded headroom histogram. |
+| [`gptqmodel/quantization/activation_calibration.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/activation_calibration.py) | Topological producer maximum calibration, rollback, reconstruction measurement. |
+| [`gptqmodel/quantization/dtype.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/dtype.py) | Floatx dtype registries, capability probes, FP8/FP4/E8M0 decode helpers. |
+| [`gptqmodel/quantization/norm_tuning.py`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/norm_tuning.py) | Norm classification/probing, guardrails, teacher KL objective, FP32 master optimization. |
 | `gptqmodel/models/base.py`, `gptqmodel/models/loader.py`, `gptqmodel/models/writer.py` | Lifecycle entry points, norm selection, teacher loading, replacement persistence, online Hadamard setup. |
 | `gptqmodel/looper/module_preprocessor.py`, `gptqmodel/looper/gptq_processor.py`, `gptqmodel/looper/native_processor.py` | Plan construction, algorithm dispatch, replay hooks and native activation capture. |
-| `gptqmodel/nn_modules/qlinear/gguf.py`, `fp8.py`, `bitsandbytes.py` | Weight-only packing/smoothing consumers. |
+| `gptqmodel/nn_modules/qlinear/gguf.py`, `bitsandbytes.py` | Weight-only packing/smoothing consumers. |
 | `gptqmodel/nn_modules/qlinear/w4a_nvfp4.py`, `w4a_activation.py`, `w4a_boundary.py`, `w4a_llama_replay.py` | Concrete NVFP4 backend, encoded carriers, producer boundary quantizers, Llama replay. |
-| [`README.md`](https://github.com/ModelCloud/GPTQModel/blob/b54abcb9feccfa9609c3805ab9a72243ce2bdeac/README.md) | Preprocessor usage and experimental norm-tuning guide. |
+| [`README.md`](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/README.md) | Preprocessor usage and experimental norm-tuning guide. |
 | `docs/gptq-w4a-gb10.md`, `docs/gptq-w4a-accuracy-notes.md` | W4A policy/hardware guide and accuracy interpretation. |
 | `tests/test_norm_config.py`, `test_norm_guards.py`, `test_norm_lifecycle.py`, `test_norm_requant.py`, `test_norm_review_regressions.py` under `tests/` | Norm family, parameterization, guard and lifecycle regression coverage. |
 | `tests/models/test_w4a_producer_calibration.py`, `tests/models/test_w4a_calibration_lifecycle.py`, `tests/kernels/test_w4a_nvfp4_gb10.py` | Producer calibration, rollback and floating activation numerical tests. |
@@ -1013,7 +1013,7 @@ Paths below are relative to the repository root:
 - [Quantization Lifecycle](Quantization-Lifecycle) — dataset preparation, quantization, packing and save/load boundaries.
 - [Looper Processors](Looper-Processors) — preprocessing, GPTQ/native capture and replay integration.
 - [GPTQ](GPTQ) and [QQQ](QQQ) — Hessian solves and low-sample fallback context.
-- [GGUF](GGUF), [FP8 and NVFP4](FP8-and-NVFP4), and [BitsAndBytes](BitsAndBytes) — weight-only packing and floating operand formats.
+- [GGUF](GGUF) and [BitsAndBytes](BitsAndBytes) — weight-only packing. [FP8 and NVFP4](FP8-and-NVFP4) — existing floating checkpoints and GPTQ activation streams.
 - [Paro](ParoQuant) — the separate learned Givens-rotation quantization method; not the `rotation="hadamard"` path.
 - [MLX Apple Silicon](MLX-Apple-Silicon) — Apple-specific quantization and inference distinctions.
 - [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree) — architecture declarations and `:norm` eligibility tags.

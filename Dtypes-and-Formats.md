@@ -100,17 +100,16 @@ Then match **method + format + bits/subtype + scale/group geometry + model + bac
 
 ### Use a dedicated config instead of guessing from “4-bit”
 
-These are alternative configuration examples, not a request to load three models at once:
+These are alternative configuration examples, not a request to load multiple models at once:
 
 ```python
-from gptqmodel.quantization import BitsAndBytesConfig, FP8Config, NF12Config
+from gptqmodel.quantization import BitsAndBytesConfig, NF12Config
 
 nf4_weights = BitsAndBytesConfig(bits=4, format="nf4")
-fp8_weights = FP8Config(format="e4m3", weight_scale_method="row")
 lossless_bf16_storage = NF12Config()
 ```
 
-All three use calibration-free weight-only lifecycles, but the outputs have different representations and loader contracts. Follow [BitsAndBytes](BitsAndBytes), [FP8](FP8-and-NVFP4#weight-only-quantization), or [NF12](NF12) for complete load → convert → save → reload examples and prerequisites. For calibrated recipes use [Choosing a Method and Dtype](Choosing-a-Method-and-Dtype).
+Both examples use calibration-free weight conversion with distinct checkpoint layouts; see [BitsAndBytes](BitsAndBytes) and [NF12](NF12). FP8 weights are load-only; see [FP8 loading](FP8-and-NVFP4#load-and-select-a-backend) for existing checkpoints. For calibrated recipes, see [Choosing a Method and Dtype](Choosing-a-Method-and-Dtype).
 
 ### Checkpoint format versus runtime backend
 
@@ -122,7 +121,7 @@ All three use calibration-free weight-only lifecycles, but the outputs have diff
 
 The same spelling can appear in more than one registry without making the concepts identical. Some families have subtype fields rather than one `FORMAT` member per numeric encoding. For example, selecting NF4 uses the bitsandbytes config subtype, while `FORMAT.BITSANDBYTES` identifies the checkpoint family.
 
-GPT-QModel defaults to safetensors checkpoints, including non-quantized tensors. A standalone `.gguf` file is a different container: the public GGUF path supports eligible imports and GPT-QModel directory outputs, not a general standalone `.gguf` writer. See [GGUF](GGUF) and the [public serialization rule](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/.agents/skills/gptqmodel-checkpoint-serialization/SKILL.md).
+GPT-QModel defaults to safetensors checkpoints, including non-quantized tensors. A standalone `.gguf` file is a different container: the public GGUF path supports eligible imports and GPT-QModel directory outputs, not a general standalone `.gguf` writer. See [GGUF](GGUF) and the [public serialization rule](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/.agents/skills/gptqmodel-checkpoint-serialization/SKILL.md).
 
 ## 🧠 Go deeper
 
@@ -145,7 +144,7 @@ For block floating point, the exponent is shared rather than stored independentl
 
 VPTQ reconstructs a vector from a centroid selected by an index, optionally adding a residual centroid. This changes the unit of quantization from a scalar to a vector, so an index-width label alone cannot predict total memory. The [VPTQ math](VPTQ) defines shapes, weighting and residual state.
 
-NF12 instead preserves eligible BF16 bits through a compact exponent window plus escaped groups. It does not solve the scalar integer objective above. Compression depends on the exponent distribution; the [NF12 specification](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel_ext/nf12/docs/SPEC.md) defines the actual tiled layout. Exact restored weights do not guarantee identical outputs across kernels with different accumulation/output rounding.
+NF12 instead preserves eligible BF16 bits through a compact exponent window plus escaped groups. It does not solve the scalar integer objective above. Compression depends on the exponent distribution; the [NF12 specification](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel_ext/nf12/docs/SPEC.md) defines the actual tiled layout. Exact restored weights do not guarantee identical outputs across kernels with different accumulation/output rounding.
 
 ### Advanced controls and common traps
 
@@ -158,6 +157,6 @@ NF12 instead preserves eligible BF16 bits through a compact exponent window plus
 
 ### Public source and next steps
 
-Scoped to [source `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/162e34541d5e4a87d75c1365a44b87dbc5f38a2c). Registry/config definitions: [config.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/quantization/config.py). Float source dtype/decode helpers: [dtype.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/quantization/dtype.py). Runtime registry: [backend.py](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/utils/backend.py).
+Scoped to [source `0275eb406`](https://github.com/ModelCloud/GPTQModel/tree/0275eb40664cc9d754581ce21afd24b277f1219d). Registry/config definitions: [config.py](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/config.py). Float source dtype/decode helpers: [dtype.py](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/dtype.py). Runtime registry: [backend.py](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/utils/backend.py).
 
 **Next:** [choose a method](Choosing-a-Method-and-Dtype), inspect [packing compatibility](Packing-Formats-and-Compatibility), or [load a checkpoint](Loading-and-Inference).

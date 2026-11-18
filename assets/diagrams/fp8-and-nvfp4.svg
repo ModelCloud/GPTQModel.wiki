@@ -1,65 +1,53 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1251" viewBox="0 0 1000 1251" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1030" viewBox="0 0 1000 1030" role="img" aria-labelledby="title description">
 <title id="title">Choose the floating-point quantization path</title>
-<desc id="description">Weight format, source decoding and activation policy are different choices. Weight-only FP8 export: Configure FP8 weights. FP8Config chooses the weight dtype and scale layout Then Pack original weights. Fit FP32 inverse scales without activation calibration Then Save FP8 checkpoint. Store FP8 weight tensors and weight_scale_inv GPTQ with a W4A policy: Set activation policy. GPTQConfig selects w4afp8 or w4a_nvfp4 Then Calibrate and solve. Run GPTQ capture and policy-aware activation replay Then Save INT4 weights. Keep GPTQ packing plus activation-policy metadata Then Run encoded activations. Use the matching W4A backend on supported hardware Native source inference: Inspect source metadata. Recognize supported FP8 or NVFP4 weight and scale declarations Then Map source tensors. Validate layouts and normalize source scale conventions Then Use the source runtime. Execute the supported weight format without a new GPTQ solve Native FP8 re-quantization: Choose a fresh target. Supply a supported GPTQ or AWQ quantization configuration Then Decode module weights. Reconstruct source weights locally for the new solver Then Calibrate target weights. Run the target method; do not recover pre-source precision These lanes are alternatives, not a conversion chain. W4A stores INT4 weights, not FP8/NVFP4 weights. Native-source and hardware support remain layout-specific.</desc>
+<desc id="description">Weight format, source decoding and activation policy are different choices. GPTQ with a W4A policy: Set activation policy. GPTQConfig selects w4afp8 or w4a_nvfp4 Then Calibrate and solve. Run GPTQ capture and policy-aware activation replay Then Save INT4 weights. Keep GPTQ packing plus activation-policy metadata Then Run encoded activations. Use the matching W4A backend on supported hardware Native source inference: Inspect source metadata. Recognize supported FP8 or NVFP4 weight and scale declarations Then Map source tensors. Validate layouts and normalize source scale conventions Then Use the source runtime. Execute the supported weight format without a new GPTQ solve Native FP8 re-quantization: Choose a fresh target. Supply a supported GPTQ or AWQ quantization configuration Then Decode module weights. Reconstruct source weights locally for the new solver Then Calibrate target weights. Run the target method; do not recover pre-source precision FP8 weights are load-only. These lanes are alternatives; W4A stores INT4 weights. Native-source support is layout- and device-specific.</desc>
 <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker></defs>
-<rect x="1" y="1" width="998" height="1249" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+<rect x="1" y="1" width="998" height="1028" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
 <g font-family="DejaVu Sans, Arial, sans-serif">
 <text x="40" y="34" font-size="13" font-weight="700" fill="#475569"><tspan x="40" dy="0">GPTQMODEL  /  WORKFLOW</tspan></text>
 <text x="40" y="76" font-size="28" font-weight="700" fill="#0f172a"><tspan x="40" dy="0">Choose the floating-point quantization path</tspan></text>
 <text x="40" y="112" font-size="18" font-weight="400" fill="#475569"><tspan x="40" dy="0">Weight format, source decoding and activation policy are different choices.</tspan></text>
-<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">Weight-only FP8 export</tspan></text>
-<rect x="40.0" y="164" width="285.3333333333333" height="159" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
-<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Configure FP8</tspan><tspan x="56.0" dy="26">weights</tspan></text>
-<text x="56.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">FP8Config chooses the</tspan><tspan x="56.0" dy="25">weight dtype and scale</tspan><tspan x="56.0" dy="25">layout</tspan></text>
-<path d="M330.3333333333333 243.5 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-<rect x="357.3333333333333" y="164" width="285.3333333333333" height="159" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
-<text x="373.3333333333333" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Pack original</tspan><tspan x="373.3333333333333" dy="26">weights</tspan></text>
-<text x="373.3333333333333" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Fit FP32 inverse</tspan><tspan x="373.3333333333333" dy="25">scales without</tspan><tspan x="373.3333333333333" dy="25">activation calibration</tspan></text>
-<path d="M647.6666666666666 243.5 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-<rect x="674.6666666666666" y="164" width="285.3333333333333" height="159" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
-<text x="690.6666666666666" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Save FP8 checkpoint</tspan></text>
-<text x="690.6666666666666" y="235" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Store FP8 weight</tspan><tspan x="690.6666666666666" dy="25">tensors and</tspan><tspan x="690.6666666666666" dy="25">weight_scale_inv</tspan></text>
-<text x="40" y="369" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">GPTQ with a W4A policy</tspan></text>
-<rect x="40.0" y="385" width="206.0" height="235" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
-<text x="56.0" y="417" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Set</tspan><tspan x="56.0" dy="26">activation</tspan><tspan x="56.0" dy="26">policy</tspan></text>
-<text x="56.0" y="508" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">GPTQConfig</tspan><tspan x="56.0" dy="25">selects w4afp8</tspan><tspan x="56.0" dy="25">or w4a_nvfp4</tspan></text>
-<path d="M251.0 502.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-<rect x="278.0" y="385" width="206.0" height="235" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
-<text x="294.0" y="417" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Calibrate and</tspan><tspan x="294.0" dy="26">solve</tspan></text>
-<text x="294.0" y="482" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Run GPTQ</tspan><tspan x="294.0" dy="25">capture and</tspan><tspan x="294.0" dy="25">policy-aware</tspan><tspan x="294.0" dy="25">activation</tspan><tspan x="294.0" dy="25">replay</tspan></text>
-<path d="M489.0 502.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-<rect x="516.0" y="385" width="206.0" height="235" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
-<text x="532.0" y="417" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Save INT4</tspan><tspan x="532.0" dy="26">weights</tspan></text>
-<text x="532.0" y="482" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Keep GPTQ</tspan><tspan x="532.0" dy="25">packing plus ac</tspan><tspan x="532.0" dy="25">tivation-policy</tspan><tspan x="532.0" dy="25">metadata</tspan></text>
-<path d="M727.0 502.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-<rect x="754.0" y="385" width="206.0" height="235" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
-<text x="770.0" y="417" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Run encoded</tspan><tspan x="770.0" dy="26">activations</tspan></text>
-<text x="770.0" y="482" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Use the</tspan><tspan x="770.0" dy="25">matching W4A</tspan><tspan x="770.0" dy="25">backend on</tspan><tspan x="770.0" dy="25">supported</tspan><tspan x="770.0" dy="25">hardware</tspan></text>
-<text x="40" y="666" font-size="19" font-weight="700" fill="#7e22ce"><tspan x="40" dy="0">Native source inference</tspan></text>
-<rect x="40.0" y="682" width="285.3333333333333" height="159" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
-<text x="56.0" y="714" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Inspect source</tspan><tspan x="56.0" dy="26">metadata</tspan></text>
-<text x="56.0" y="779" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Recognize supported</tspan><tspan x="56.0" dy="25">FP8 or NVFP4 weight</tspan><tspan x="56.0" dy="25">and scale declarations</tspan></text>
-<path d="M330.3333333333333 761.5 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-<rect x="357.3333333333333" y="682" width="285.3333333333333" height="159" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
-<text x="373.3333333333333" y="714" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Map source tensors</tspan></text>
-<text x="373.3333333333333" y="753" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Validate layouts and</tspan><tspan x="373.3333333333333" dy="25">normalize source scale</tspan><tspan x="373.3333333333333" dy="25">conventions</tspan></text>
-<path d="M647.6666666666666 761.5 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-<rect x="674.6666666666666" y="682" width="285.3333333333333" height="159" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
-<text x="690.6666666666666" y="714" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Use the source</tspan><tspan x="690.6666666666666" dy="26">runtime</tspan></text>
-<text x="690.6666666666666" y="779" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Execute the supported</tspan><tspan x="690.6666666666666" dy="25">weight format without</tspan><tspan x="690.6666666666666" dy="25">a new GPTQ solve</tspan></text>
-<text x="40" y="887" font-size="19" font-weight="700" fill="#9a3412"><tspan x="40" dy="0">Native FP8 re-quantization</tspan></text>
-<rect x="40.0" y="903" width="285.3333333333333" height="184" rx="10" fill="#fff7ed" stroke="#fed7aa"/>
-<text x="56.0" y="935" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Choose a fresh</tspan><tspan x="56.0" dy="26">target</tspan></text>
-<text x="56.0" y="1000" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Supply a supported</tspan><tspan x="56.0" dy="25">GPTQ or AWQ</tspan><tspan x="56.0" dy="25">quantization</tspan><tspan x="56.0" dy="25">configuration</tspan></text>
-<path d="M330.3333333333333 995.0 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-<rect x="357.3333333333333" y="903" width="285.3333333333333" height="184" rx="10" fill="#fff7ed" stroke="#fed7aa"/>
-<text x="373.3333333333333" y="935" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Decode module</tspan><tspan x="373.3333333333333" dy="26">weights</tspan></text>
-<text x="373.3333333333333" y="1000" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Reconstruct source</tspan><tspan x="373.3333333333333" dy="25">weights locally for</tspan><tspan x="373.3333333333333" dy="25">the new solver</tspan></text>
-<path d="M647.6666666666666 995.0 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-<rect x="674.6666666666666" y="903" width="285.3333333333333" height="184" rx="10" fill="#fff7ed" stroke="#fed7aa"/>
-<text x="690.6666666666666" y="935" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Calibrate target</tspan><tspan x="690.6666666666666" dy="26">weights</tspan></text>
-<text x="690.6666666666666" y="1000" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Run the target method;</tspan><tspan x="690.6666666666666" dy="25">do not recover</tspan><tspan x="690.6666666666666" dy="25">pre-source precision</tspan></text>
-<path d="M40 1129 H960" stroke="#e2e8f0"/>
-<text x="40" y="1159" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">These lanes are alternatives, not a conversion chain. W4A stores INT4 weights, not FP8/NVFP4</tspan><tspan x="40" dy="25">weights. Native-source and hardware support remain layout-specific.</tspan></text>
+<text x="40" y="148" font-size="19" font-weight="700" fill="#1d4ed8"><tspan x="40" dy="0">GPTQ with a W4A policy</tspan></text>
+<rect x="40.0" y="164" width="206.0" height="235" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="56.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Set</tspan><tspan x="56.0" dy="26">activation</tspan><tspan x="56.0" dy="26">policy</tspan></text>
+<text x="56.0" y="287" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">GPTQConfig</tspan><tspan x="56.0" dy="25">selects w4afp8</tspan><tspan x="56.0" dy="25">or w4a_nvfp4</tspan></text>
+<path d="M251.0 281.5 H271.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="278.0" y="164" width="206.0" height="235" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="294.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="294.0" dy="0">Calibrate and</tspan><tspan x="294.0" dy="26">solve</tspan></text>
+<text x="294.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="294.0" dy="0">Run GPTQ</tspan><tspan x="294.0" dy="25">capture and</tspan><tspan x="294.0" dy="25">policy-aware</tspan><tspan x="294.0" dy="25">activation</tspan><tspan x="294.0" dy="25">replay</tspan></text>
+<path d="M489.0 281.5 H509.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="516.0" y="164" width="206.0" height="235" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="532.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="532.0" dy="0">Save INT4</tspan><tspan x="532.0" dy="26">weights</tspan></text>
+<text x="532.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="532.0" dy="0">Keep GPTQ</tspan><tspan x="532.0" dy="25">packing plus ac</tspan><tspan x="532.0" dy="25">tivation-policy</tspan><tspan x="532.0" dy="25">metadata</tspan></text>
+<path d="M727.0 281.5 H747.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="754.0" y="164" width="206.0" height="235" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="770.0" y="196" font-size="20" font-weight="700" fill="#0f172a"><tspan x="770.0" dy="0">Run encoded</tspan><tspan x="770.0" dy="26">activations</tspan></text>
+<text x="770.0" y="261" font-size="18" font-weight="400" fill="#334155"><tspan x="770.0" dy="0">Use the</tspan><tspan x="770.0" dy="25">matching W4A</tspan><tspan x="770.0" dy="25">backend on</tspan><tspan x="770.0" dy="25">supported</tspan><tspan x="770.0" dy="25">hardware</tspan></text>
+<text x="40" y="445" font-size="19" font-weight="700" fill="#0f766e"><tspan x="40" dy="0">Native source inference</tspan></text>
+<rect x="40.0" y="461" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="56.0" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Inspect source</tspan><tspan x="56.0" dy="26">metadata</tspan></text>
+<text x="56.0" y="558" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Recognize supported</tspan><tspan x="56.0" dy="25">FP8 or NVFP4 weight</tspan><tspan x="56.0" dy="25">and scale declarations</tspan></text>
+<path d="M330.3333333333333 540.5 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="357.3333333333333" y="461" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="373.3333333333333" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Map source tensors</tspan></text>
+<text x="373.3333333333333" y="532" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Validate layouts and</tspan><tspan x="373.3333333333333" dy="25">normalize source scale</tspan><tspan x="373.3333333333333" dy="25">conventions</tspan></text>
+<path d="M647.6666666666666 540.5 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="674.6666666666666" y="461" width="285.3333333333333" height="159" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="690.6666666666666" y="493" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Use the source</tspan><tspan x="690.6666666666666" dy="26">runtime</tspan></text>
+<text x="690.6666666666666" y="558" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Execute the supported</tspan><tspan x="690.6666666666666" dy="25">weight format without</tspan><tspan x="690.6666666666666" dy="25">a new GPTQ solve</tspan></text>
+<text x="40" y="666" font-size="19" font-weight="700" fill="#7e22ce"><tspan x="40" dy="0">Native FP8 re-quantization</tspan></text>
+<rect x="40.0" y="682" width="285.3333333333333" height="184" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="56.0" y="714" font-size="20" font-weight="700" fill="#0f172a"><tspan x="56.0" dy="0">Choose a fresh</tspan><tspan x="56.0" dy="26">target</tspan></text>
+<text x="56.0" y="779" font-size="18" font-weight="400" fill="#334155"><tspan x="56.0" dy="0">Supply a supported</tspan><tspan x="56.0" dy="25">GPTQ or AWQ</tspan><tspan x="56.0" dy="25">quantization</tspan><tspan x="56.0" dy="25">configuration</tspan></text>
+<path d="M330.3333333333333 774.0 H350.3333333333333" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="357.3333333333333" y="682" width="285.3333333333333" height="184" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="373.3333333333333" y="714" font-size="20" font-weight="700" fill="#0f172a"><tspan x="373.3333333333333" dy="0">Decode module</tspan><tspan x="373.3333333333333" dy="26">weights</tspan></text>
+<text x="373.3333333333333" y="779" font-size="18" font-weight="400" fill="#334155"><tspan x="373.3333333333333" dy="0">Reconstruct source</tspan><tspan x="373.3333333333333" dy="25">weights locally for</tspan><tspan x="373.3333333333333" dy="25">the new solver</tspan></text>
+<path d="M647.6666666666666 774.0 H667.6666666666666" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="674.6666666666666" y="682" width="285.3333333333333" height="184" rx="10" fill="#faf5ff" stroke="#e9d5ff"/>
+<text x="690.6666666666666" y="714" font-size="20" font-weight="700" fill="#0f172a"><tspan x="690.6666666666666" dy="0">Calibrate target</tspan><tspan x="690.6666666666666" dy="26">weights</tspan></text>
+<text x="690.6666666666666" y="779" font-size="18" font-weight="400" fill="#334155"><tspan x="690.6666666666666" dy="0">Run the target method;</tspan><tspan x="690.6666666666666" dy="25">do not recover</tspan><tspan x="690.6666666666666" dy="25">pre-source precision</tspan></text>
+<path d="M40 908 H960" stroke="#e2e8f0"/>
+<text x="40" y="938" font-size="17" font-weight="400" fill="#475569"><tspan x="40" dy="0">FP8 weights are load-only. These lanes are alternatives; W4A stores INT4 weights.</tspan><tspan x="40" dy="25">Native-source support is layout- and device-specific.</tspan></text>
 </g></svg>
