@@ -130,8 +130,8 @@ For contributors and readers debugging the pipeline; you do not need these pages
 
 ## Documentation scope
 
-The current main branch reports [GPT-QModel 7.12.0](https://github.com/ModelCloud/GPTQModel/blob/54888582e4ea0a5fea771439fda0253a71702c46/gptqmodel/version.py), at [source revision `54888582e`](https://github.com/ModelCloud/GPTQModel/tree/54888582e4ea0a5fea771439fda0253a71702c46). This is a source-version marker, not a claim that a release or package is published. Individual pages and historical measurements retain their stated source scope; check the source matching your installed version for exact behavior.
+The current main branch reports [GPT-QModel 7.12.0](https://github.com/ModelCloud/GPTQModel/blob/e16a259dd8c287158378633c5eda40f92d0adec5/gptqmodel/version.py), at [source revision `e16a259dd`](https://github.com/ModelCloud/GPTQModel/tree/e16a259dd8c287158378633c5eda40f92d0adec5). This is a source-version marker, not a claim that a release or package is published. Individual pages and historical measurements retain their stated source scope; check the source matching your installed version for exact behavior.
 
-For changing releases, see [Releases](https://github.com/ModelCloud/GPTQModel/releases), the [pinned README](https://github.com/ModelCloud/GPTQModel/blob/54888582e4ea0a5fea771439fda0253a71702c46/README.md), and [release notes](https://github.com/ModelCloud/GPTQModel/blob/54888582e4ea0a5fea771439fda0253a71702c46/docs/changelog/recent.md).
+For release history, see [Releases](https://github.com/ModelCloud/GPTQModel/releases), the [7.11.1 highlights in the pinned README](https://github.com/ModelCloud/GPTQModel/blob/e16a259dd8c287158378633c5eda40f92d0adec5/README.md), and [release notes](https://github.com/ModelCloud/GPTQModel/blob/e16a259dd8c287158378633c5eda40f92d0adec5/docs/changelog/recent.md).
 
 Workflow SVGs have text alternatives. Their lanes describe alternatives, independent concerns, or nested loops; they complement rather than replace API validation rules.
