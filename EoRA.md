@@ -30,7 +30,7 @@ EoRA is **training-free**: adapter generation uses covariance accumulation, an e
 
 The quantized base and the adapter remain separate at inference. EoRA does not change the base checkpoint's quantization method or bit width, and the low-rank factors are floating-point tensors rather than packed low-bit weights.
 
-API and loading guidance was checked against public source revision [`162e34541`](https://github.com/ModelCloud/GPTQModel/tree/162e34541d5e4a87d75c1365a44b87dbc5f38a2c). GPT-QModel source links below use that revision; external research and recipe references retain their own version context.
+API and loading guidance was checked against public source revision [`6cee52fef`](https://github.com/ModelCloud/GPTQModel/tree/6cee52fef0004bbdeab7be7b822526c58206d327). GPT-QModel source links below use that revision; external research and recipe references retain their own version context.
 
 ### 🧭 Is this the right recovery tool?
 
@@ -423,13 +423,13 @@ Only selected modules with both A/B tensors receive an adapter. A selected modul
 3. Adopts the saved base rank when `rank is None`; an explicitly supplied different base rank raises an error.
 4. Finds A/B keys by canonical module-key suffix and transposes their tensors; legacy lowercased exports have a fallback.
 5. Records consumed keys separately without deleting source tensors, so partial loads do not damage a later load; the cache entry is released once all its weights have been consumed.
-6. Resolves `rank_pattern` and `alpha_pattern` using PEFT's `re.match(r"(.*\.)?(pattern)$", weight_key)` rule; the first matching entry wins. Patterns retain their case and regex escapes. Legacy case-insensitive fallback does not rewrite pattern text.
-7. Validates positive rank/alpha and folds alpha/rank, or alpha/sqrt(rank) for `use_rslora=True`, once into a private B-factor clone. Positive real alpha-pattern values are accepted.
-8. Moves factors to the module device. FP64 tensors are downcast to FP32; other non-FP16/BF16 dtypes produce a warning.
+6. Resolves `rank_pattern` and `alpha_pattern` independently using PEFT's case-sensitive suffix-regex rule. The first case-sensitive match in declaration order wins. Only if none match does GPT-QModel try the legacy case-insensitive fallback for a lowercase pattern or lowercase module name, without rewriting pattern text or regex escapes.
+7. Moves factors to the module device. FP64 tensors are downcast to FP32; other non-FP16/BF16 dtypes produce a warning.
+8. Validates positive rank/alpha and computes alpha/rank, or alpha/sqrt(rank) for `use_rslora=True`. It folds the scale into a private B-factor clone only if the result in B's storage dtype stays finite and no nonzero element rounds to zero. Otherwise, it keeps B unchanged and applies the scale after both matmuls, in PEFT's order. Positive real alpha-pattern values are accepted. See [adapter scaling](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/docs/lora-eora-scaling.md).
 
 Passing both `lora_A` and `lora_B` directly to `post_init` is a separate early-return path: it assigns those tensors without file loading, transposition, rank checks, or device/dtype conversion. Such factors must already have runtime orientation and compatible shapes/dtypes/devices.
 
-Direct `post_init` calls still assert when A/B tensors are missing; ordinary module attachment performs the selection/weight checks above first. On forward, `Lora.apply` checks A against the input's dtype/device and moves both factors to match when A differs. Keep B compatible with A; there is no independent B-only mismatch check. It returns a **new tensor** containing `out + (x @ lora_A) @ lora_B`, leaving the base output unchanged and preserving both base and adapter gradient paths. This avoids in-place writes to inference tensors or custom-autograd views. The runtime's batched-output view/restore rule still applies; incompatible broadcasting, including an update that would expand the base output shape, raises an error. The sum adds one transient output-sized tensor, not a weight cache. File-loaded B already includes its resolved LoRA/RSLoRA scale, so `apply` does not multiply it again. Directly supplied runtime factors bypass this scaling step. The `optimize` hook is currently a no-op. See the [runtime composition flow](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/lora-runtime-output.md).
+Direct `post_init` calls still assert when A/B tensors are missing; ordinary module attachment performs the selection/weight checks above first. On forward, `Lora.apply` checks A against the input's dtype/device and moves both factors to match when A differs. Keep B compatible with A; there is no independent B-only mismatch check. It computes `(x @ lora_A) @ lora_B` and multiplies by the resolved scale only if that scale could not be folded into B. Directly supplied runtime factors bypass file-based scaling. The function returns a **new tensor** containing the base output plus the update, preserving base and adapter gradient paths without writing in place. The batched-output view/restore rule still applies; broadcasting that would expand the base output shape raises an error. The `optimize` hook is currently a no-op. See the [runtime composition flow](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/docs/lora-runtime-output.md).
 
 `path` must identify a directory/source, not a direct `.safetensors` file. An explicit local directory is the simplest deployment option:
 
@@ -541,7 +541,7 @@ EoRA's generated adapter and a gradient-trained PEFT LoRA share a file conventio
 pip install "gptqmodel[hf]" peft
 ```
 
-The documented integration requires `optimum>=2.3.0` and a current PEFT release. Its FSDP recipe records validation with PEFT `0.21.3.dev0`, Optimum `2.3.0`, Transformers `5.20.2`, and Torch `2.14`; these are historical recorded recipe versions, not an install recommendation or universal minimum versions for EoRA. In particular, Torch 2.14 is rejected by the pinned source's [runtime safety gate](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/torch-runtime-safety-gate.md); use a compatible safe build instead.
+The documented integration requires `optimum>=2.3.0` and a current PEFT release. Its FSDP recipe records validation with PEFT `0.21.3.dev0`, Optimum `2.3.0`, Transformers `5.20.2`, and Torch `2.14`; these are historical recorded recipe versions, not an install recommendation or universal minimum versions for EoRA. In particular, Torch 2.14 is rejected by the pinned source's [runtime safety gate](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/docs/torch-runtime-safety-gate.md); use a compatible safe build instead.
 
 #### Select a trainable backend
 
@@ -598,7 +598,7 @@ Use PEFT's `examples/sft` dependencies and script, plus the documented integrati
 - At save time request `FULL_STATE_DICT`, gather the full state, and on the world-process-zero rank select LoRA A/B tensors, move them to contiguous CPU storage, and replace `.default.weight` with `.weight` before writing `adapter_model.safetensors`.
 - Keep `--use_4bit_quantization False` for an already GPTQ-quantized checkpoint: that flag enables a different bitsandbytes QLoRA path.
 
-The exact launch recipe and save snippet are maintained in [`docs/peft.md`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/peft.md). Lower sequence length when memory is limited; the documented recipe uses batch size one per GPU.
+The exact launch recipe and save snippet are maintained in [`docs/peft.md`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/docs/peft.md). Lower sequence length when memory is limited; the documented recipe uses batch size one per GPU.
 
 ### Repository examples and evaluation
 
@@ -652,26 +652,26 @@ The evaluation script's task choices are `"mmlu"`, `"arc"`, and `"all"` (default
 
 ### Source files
 
-Paths are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/162e34541d5e4a87d75c1365a44b87dbc5f38a2c):
+Paths are relative to the [repository](https://github.com/ModelCloud/GPTQModel/tree/6cee52fef0004bbdeab7be7b822526c58206d327):
 
-- [`gptqmodel/eora/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/eora/__init__.py) — package exports.
-- [`gptqmodel/eora/eora.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/eora/eora.py) — raw token-counted statistics and eigen/SVD factorization.
-- [`gptqmodel/looper/eora_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/looper/eora_processor.py) — calibration hooks, dynamic rank, correction installation.
-- [`gptqmodel/looper/dequantize_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/looper/dequantize_processor.py) — post-quantization residual preparation.
-- [`gptqmodel/adapter/adapter.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/adapter/adapter.py) — adapter interface, `Lora`, cache, normalization/loading.
-- [`gptqmodel/adapter/targeting.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/adapter/targeting.py) — PEFT target/exclusion matching; `gptqmodel/utils/model.py` attaches eligible dense-module adapters.
-- [`gptqmodel/adapter/peft.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/adapter/peft.py) — PEFT-compatible metadata and JSON I/O.
-- [`gptqmodel/adapter/remote.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/adapter/remote.py) — checkpoint path confinement, pinning, downloads, digest validation.
-- [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/quantization/config.py) — adapter field and dynamic rank-pattern extraction.
-- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/models/auto.py) — public post-quantization adapter-generation API.
-- [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/models/base.py) — processor ordering and generation loop.
-- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/models/loader.py) — explicit versus manifest adapter selection.
-- [`gptqmodel/models/writer.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/models/writer.py) — EoRA factors/config saving.
-- [`gptqmodel/nn_modules/qlinear/torch.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/nn_modules/qlinear/torch.py), `torch_awq.py`, `marlin.py` — adapter-capable runtimes.
-- [`gptqmodel/nn_modules/qlinear/paro.py`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/gptqmodel/nn_modules/qlinear/paro.py), `paro_triton.py` — original-input Paro adapter application.
-- [`docs/eora/README.md`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/eora/README.md) and its five Python example files listed above — calibration, generation, inference, evaluation.
-- [`docs/peft.md`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/peft.md) — PEFT training/loading/merge and FSDP integration recipe.
-- [`docs/peft/fsdp_config.yaml`](https://github.com/ModelCloud/GPTQModel/blob/162e34541d5e4a87d75c1365a44b87dbc5f38a2c/docs/peft/fsdp_config.yaml) — four-process FSDP configuration.
+- [`gptqmodel/eora/__init__.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/eora/__init__.py) — package exports.
+- [`gptqmodel/eora/eora.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/eora/eora.py) — raw token-counted statistics and eigen/SVD factorization.
+- [`gptqmodel/looper/eora_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/looper/eora_processor.py) — calibration hooks, dynamic rank, correction installation.
+- [`gptqmodel/looper/dequantize_processor.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/looper/dequantize_processor.py) — post-quantization residual preparation.
+- [`gptqmodel/adapter/adapter.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/adapter/adapter.py) — adapter interface, `Lora`, cache, normalization/loading.
+- [`gptqmodel/adapter/targeting.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/adapter/targeting.py) — PEFT target/exclusion matching; `gptqmodel/utils/model.py` attaches eligible dense-module adapters.
+- [`gptqmodel/adapter/peft.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/adapter/peft.py) — PEFT-compatible metadata and JSON I/O.
+- [`gptqmodel/adapter/remote.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/adapter/remote.py) — checkpoint path confinement, pinning, downloads, digest validation.
+- [`gptqmodel/quantization/config.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/quantization/config.py) — adapter field and dynamic rank-pattern extraction.
+- [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/models/auto.py) — public post-quantization adapter-generation API.
+- [`gptqmodel/models/base.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/models/base.py) — processor ordering and generation loop.
+- [`gptqmodel/models/loader.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/models/loader.py) — explicit versus manifest adapter selection.
+- [`gptqmodel/models/writer.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/models/writer.py) — EoRA factors/config saving.
+- [`gptqmodel/nn_modules/qlinear/torch.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/nn_modules/qlinear/torch.py), `torch_awq.py`, `marlin.py` — adapter-capable runtimes.
+- [`gptqmodel/nn_modules/qlinear/paro.py`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/gptqmodel/nn_modules/qlinear/paro.py), `paro_triton.py` — original-input Paro adapter application.
+- [`docs/eora/README.md`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/docs/eora/README.md) and its five Python example files listed above — calibration, generation, inference, evaluation.
+- [`docs/peft.md`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/docs/peft.md) — PEFT training/loading/merge and FSDP integration recipe.
+- [`docs/peft/fsdp_config.yaml`](https://github.com/ModelCloud/GPTQModel/blob/6cee52fef0004bbdeab7be7b822526c58206d327/docs/peft/fsdp_config.yaml) — four-process FSDP configuration.
 
 ### See also
 
