@@ -41,7 +41,7 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`d10a08a65`](https://github.com/ModelCloud/GPTQModel/tree/d10a08a6507a129c007d977ea89a81532516d4a7). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
 
 ## 🧭 Choose the service boundary
 
@@ -105,7 +105,7 @@ For a background application, use `async_mode=True`, wait with `serve_wait_until
 Next: [checkpoint compatibility](#external-runtime-checkpoint-compatibility), [quality validation](Evaluation), or the [built-in limitations](#response-schema-and-compatibility).
 
 
-Public source for this guide: [gptqmodel/utils/openai_server.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/openai_server.py) · [gptqmodel/utils/vllm.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/vllm.py) · [gptqmodel/utils/sglang.py](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/utils/sglang.py) · [docs/openai-server-exposure.md](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/docs/openai-server-exposure.md). Examples and declarations target [revision `13ee428f2`](https://github.com/ModelCloud/GPTQModel/tree/13ee428f2177eda9fc0255d7963af02bcdd3f0a1); older pinned citations below retain their original evidence scope.
+Public source for this guide: [gptqmodel/utils/openai_server.py](https://github.com/ModelCloud/GPTQModel/blob/d10a08a6507a129c007d977ea89a81532516d4a7/gptqmodel/utils/openai_server.py) · [gptqmodel/utils/vllm.py](https://github.com/ModelCloud/GPTQModel/blob/d10a08a6507a129c007d977ea89a81532516d4a7/gptqmodel/utils/vllm.py) · [gptqmodel/utils/sglang.py](https://github.com/ModelCloud/GPTQModel/blob/d10a08a6507a129c007d977ea89a81532516d4a7/gptqmodel/utils/sglang.py) · [docs/openai-server-exposure.md](https://github.com/ModelCloud/GPTQModel/blob/d10a08a6507a129c007d977ea89a81532516d4a7/docs/openai-server-exposure.md). Examples and declarations target [revision `d10a08a65`](https://github.com/ModelCloud/GPTQModel/tree/d10a08a6507a129c007d977ea89a81532516d4a7); older pinned citations below retain their original evidence scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -128,22 +128,23 @@ Public source for this guide: [gptqmodel/utils/openai_server.py](https://github.
 
 ## Installation and version boundaries
 
-The optional dependencies are declared in `pyproject.toml`. Engine extras have their own Torch/Transformers constraints; the project explicitly recommends a dedicated environment for them.
+Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/d10a08a6507a129c007d977ea89a81532516d4a7/docs/engine-extras.md).
 
 | Component | Declared extra/dependencies at this revision | Missing-package behavior |
 |---|---|---|
 | Built-in HTTP server | `openai`: `uvicorn>=0.54.0`, `fastapi>=0.161.1`, `pydantic>=2.14.1` | Import raises with `pip install gptqmodel[openai] --no-build-isolation`. |
-| vLLM | `vllm>=0.31.0` for Python `<3.11`; `vllm>=0.32.0` for Python `>=3.11,<3.15` | Adapter raises `ValueError` with installation/import diagnostics. Its missing-install hint is `pip install -U vllm`. |
-| SGLang | `sglang[srt]>=0.5.21` for Python `<3.11`; `sglang[srt]>=0.5.22` for Python `>=3.11` | Adapter raises `ValueError` with diagnostics. Its missing-install hint is `pip install -U 'sglang[srt]'`. |
+| vLLM | `vllm>=0.30.0,<0.31` on Python 3.10 only. On Python 3.11 or later, the extra does not install vLLM. | Adapter raises `ValueError` with installation/import diagnostics. |
+| SGLang | No `sglang` extra. The adapter remains, but the SGLang releases checked at this revision pin Transformers below the GPT-QModel minimum. | Adapter raises `ValueError` with installation/import diagnostics. |
 | GPT-QModel Python | `>=3.10` | Each engine can further restrict supported interpreters/platforms. |
 | Tokenizer normalization | Core `tokenicer>=0.0.14` | Checkpoint tokenizer construction routes through Tokenicer. |
 
+For a package build matching this revision:
+
 ```shell
-# Choose the extra for the intended environment.
+# Built-in HTTP server:
 pip install 'gptqmodel[openai]' --no-build-isolation
-# In dedicated engine environments, as appropriate:
+# vLLM: from a dedicated Python 3.10 environment:
 pip install 'gptqmodel[vllm]' --no-build-isolation
-pip install 'gptqmodel[sglang]' --no-build-isolation
 ```
 
 Neither adapter imposes a single global CUDA/ROCm version or hardware architecture floor. The installed engine build, its quantization implementation, and the checkpoint/model architecture determine support. Match the engine's PyTorch/CUDA or ROCm build; importing an installed but incompatible engine is not equivalent to the package being absent. MLX is a different backend, not a replacement implementation of vLLM/SGLang: see [MLX Apple Silicon](MLX-Apple-Silicon).
