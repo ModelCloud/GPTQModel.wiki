@@ -36,7 +36,7 @@ Find out whether a smaller checkpoint is good enough for your task—not just wh
 
 Quantization quality needs more than a successful load or plausible generated sentence. GPT-QModel's current model-test evaluation delegates benchmark execution to [Evalution](https://github.com/ModelCloud/Evalution), while repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
 
-This page documents source revision [`f9594695c`](https://github.com/ModelCloud/GPTQModel/tree/f9594695cc888808a99172fcae32fa20c026a4c9). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
+This page documents source revision [`556f4b22d`](https://github.com/ModelCloud/GPTQModel/tree/556f4b22d66565a4f3729ecb50fedcac30c410da). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
 
 ## 🧭 Pick a question, then a measurement
 
@@ -67,7 +67,7 @@ This page documents source revision [`f9594695c`](https://github.com/ModelCloud/
 If dense and quantized both fail similarly, investigate tokenization/template or evaluator configuration first. Reusable tokenizer normalization belongs in [Tokenicer](https://github.com/ModelCloud/Tokenicer), not an ad hoc model-loader patch.
 
 
-Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/f9594695cc888808a99172fcae32fa20c026a4c9/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/f9594695cc888808a99172fcae32fa20c026a4c9/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/f9594695cc888808a99172fcae32fa20c026a4c9/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/f9594695cc888808a99172fcae32fa20c026a4c9/gptqmodel/utils/calibration.py). Examples and declarations target [revision `f9594695c`](https://github.com/ModelCloud/GPTQModel/tree/f9594695cc888808a99172fcae32fa20c026a4c9); historical validation artifacts retain their original run scope.
+Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/556f4b22d66565a4f3729ecb50fedcac30c410da/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/556f4b22d66565a4f3729ecb50fedcac30c410da/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/556f4b22d66565a4f3729ecb50fedcac30c410da/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/556f4b22d66565a4f3729ecb50fedcac30c410da/gptqmodel/utils/calibration.py). Examples and declarations target [revision `556f4b22d`](https://github.com/ModelCloud/GPTQModel/tree/556f4b22d66565a4f3729ecb50fedcac30c410da); historical validation artifacts retain their original run scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -149,7 +149,7 @@ Any other top-level `**args` cause `TypeError`. This helper is not a drop-in imp
 
 `evaluate(batch_size="auto")`, also used by `scripts/eval_model.py --batch-size auto`, estimates per-request logits, KV-cache, and activation storage from a live model's config or a local checkpoint's `config.json`. It budgets 25% of the smaller of total and positive free accelerator memory, applies a 2× per-request allowance, and caps the initial batch at 16 with a minimum of 1. The sequence estimate uses 512 prompt tokens plus `suite_kwargs["max_new_tokens"]` (default 256); dtype sizing uses `model_args["dtype"]` (default two bytes). Missing accelerator-memory data, config, or vocabulary size selects 8, including a Hub ID without a live/local config. This is a heuristic rather than a guarantee that the batch fits; pass an explicit size when needed. Benchmark-specific `suite_kwargs` can override a suite's batch setting independently.
 
-The repository model-test harness also halves the last attempted batch after an OOM, avoiding the previous unconditional jump to 8. That retry belongs to `tests/models/model_test.py`; the standalone `evaluate()` helper does not supply this retry loop. See the [batch resolver](https://github.com/ModelCloud/GPTQModel/blob/f9594695cc888808a99172fcae32fa20c026a4c9/tests/eval.py) and [model-test harness](https://github.com/ModelCloud/GPTQModel/blob/f9594695cc888808a99172fcae32fa20c026a4c9/tests/models/model_test.py).
+The repository model-test harness also halves the last attempted batch after an OOM, avoiding the previous unconditional jump to 8. That retry belongs to `tests/models/model_test.py`; the standalone `evaluate()` helper does not supply this retry loop. See the [batch resolver](https://github.com/ModelCloud/GPTQModel/blob/556f4b22d66565a4f3729ecb50fedcac30c410da/tests/eval.py) and [model-test harness](https://github.com/ModelCloud/GPTQModel/blob/556f4b22d66565a4f3729ecb50fedcac30c410da/tests/models/model_test.py).
 
 ```python
 # Run from a checkout where the repository's tests package is importable.
@@ -281,7 +281,7 @@ Do not substitute one row for another. A kernel can pass numerical tests while d
 | Python | `>=3.10` in `pyproject.toml`. |
 | Evalution | Optional `eval` extra declares `Evalution>=0.0.17`; `tests/eval.py` imports it on demand and raises an installation error when absent. |
 | Core tokenizer/data dependencies | `tokenicer>=0.0.14`, `datasets>=5.1.0`, `pypcre>=0.6.6` in `requirements.txt`. |
-| Core Torch/Transformers declarations | `torch>=2.13.0,<2.14.0` on Python <3.11 or `>=2.15.0` on Python >=3.11; `transformers>=5.20.2` on Python <3.11 or `>=5.22.2` on Python >=3.11 in the current requirements. Historical artifact versions below differ intentionally. |
+| Core Torch/Transformers declarations | `torch>=2.13.0,<2.14.0` on Python <3.11 or `>=2.15.0` on Python >=3.11; `transformers>=5.20.2` on Python <3.11 or `>=5.23` on Python >=3.11 in the current requirements. Historical artifact versions below differ intentionally. |
 | Model tests | `test` extra includes `pytest>=9.1.1`, `pytest-timeout>=2.4.0`, `parameterized>=0.9.0`. Large model fixtures and dataset access are separate requirements. |
 | Engine evaluations | vLLM/SGLang optional environments and accepted checkpoint formats apply; see [Serving](Serving). |
 | CUDA/ROCm/MLX | Use a backend supported by the actual hardware/build. No single CUDA/ROCm minimum belongs to the generic evaluation helper. Standalone MMLU-Pro counts prompt tokens on CPU and moves generation batches to `model.device`; the VPTQ comparison script still explicitly requires a CUDA device. Neither establishes blanket device/backend support. |
