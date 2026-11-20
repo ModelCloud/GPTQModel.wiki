@@ -41,7 +41,7 @@ Extend GPT-QModel without guessing where a change belongs. This guide is for con
 | A new packed execution path | [Add a backend](#add-an-inference-backend) | [Kernel contracts](Kernel-Backends-Reference) · [Packing](Packing-Formats-and-Compatibility) |
 | A new architecture | [Add a definition](#add-a-model-definition) | [Module plans and tests](Module-Plan-Guide) |
 
-**Before editing:** read the [public AGENTS.md at the target revision](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/AGENTS.md) and the skills relevant to your subsystem. This page retains detailed historical references; the pinned source and its current rules govern implementation. Keep NVIDIA CUDA and AMD ROCm contracts explicit; declarations and mocked dispatch do not qualify numerical behavior on actual hardware.
+**Before editing:** read the [public AGENTS.md at the target revision](https://github.com/ModelCloud/GPTQModel/blob/078e7f51cfc30ffe8503fad91fd41d293af9ef29/AGENTS.md) and the skills relevant to your subsystem. This page retains detailed historical references; the pinned source and its current rules govern implementation. Keep NVIDIA CUDA and AMD ROCm contracts explicit; declarations and mocked dispatch do not qualify numerical behavior on actual hardware.
 
 **Next:** choose one focused path above, preserve its invariants, and use [Running tests](#running-tests) plus the [review checklist](#pitfalls-and-review-checklist). End users can skip this page and start at [Quickstart](Installation-and-Quickstart).
 
@@ -49,7 +49,7 @@ Extend GPT-QModel without guessing where a change belongs. This guide is for con
 
 GPT-QModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
 
-This guide describes the source tree at revision [`1b2aa3720`](https://github.com/ModelCloud/GPTQModel/tree/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23), whose `gptqmodel/version.py` declares `7.11.6`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
+This guide describes the source tree at revision [`078e7f51c`](https://github.com/ModelCloud/GPTQModel/tree/078e7f51cfc30ffe8503fad91fd41d293af9ef29), whose `gptqmodel/version.py` declares `7.11.6`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
 
 Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors](Looper-Processors), [QuantizeConfig Reference](QuantizeConfig-Reference), and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). This page explains how to extend those systems and what must be validated before a change is ready.
 
@@ -177,9 +177,13 @@ See [Installation and Quickstart](Installation-and-Quickstart), [MLX Apple Silic
 
 ### Claiming issues with an AI agent
 
-Before claiming a GitHub issue, the agent needs a current verdict from the Public Repos external issue security screen. Its GitHub App must have applied both `scanned` and `safe` after the latest title or body edit, and `unsafe` must be absent. If a verdict is missing, stale, or unverifiable, wait for the external screen to review the current issue. [Issue-claim security requirements](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/docs/issue-claim-security-screen.md)
+Before claiming a GitHub issue, the agent needs a current verdict from the Public Repos external issue security screen. Its GitHub App must have applied both `scanned` and `safe` after the latest title or body edit, and `unsafe` must be absent. If a verdict is missing, stale, or unverifiable, wait for the external screen to review the current issue. [Issue-claim security requirements](https://github.com/ModelCloud/GPTQModel/blob/078e7f51cfc30ffe8503fad91fd41d293af9ef29/docs/issue-claim-security-screen.md)
 
-Then run the claim helper's local `screen <issue-number>` check and follow the author and ownership rules. The helper omits blocked issues from `scan --available` and checks the external verdict again when confirming, renewing, or verifying a claim. If the verdict becomes stale or is revoked while work is underway, stop and release the claim. [Issue-claim workflow](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/.agents/skills/gptqmodel-issue-claims/SKILL.md#workflow)
+Then run the claim helper's local `screen <issue-number>` check and follow the author and ownership rules. The helper omits blocked issues from `scan --available` and checks the external verdict again when confirming, renewing, or verifying a claim. If the verdict becomes stale or is revoked while work is underway, stop and release the claim. [Issue-claim workflow](https://github.com/ModelCloud/GPTQModel/blob/078e7f51cfc30ffe8503fad91fd41d293af9ef29/.agents/skills/gptqmodel-issue-claims/SKILL.md#workflow)
+
+For claimed issues, include measured before/after results for applicable memory, performance, and accuracy by the time the PR is ready. After marking it ready, verify the current head’s CI and code-quality checks, address review feedback, and recheck mergeability against the current base. [Agent PR workflow](https://github.com/ModelCloud/GPTQModel/blob/078e7f51cfc30ffe8503fad91fd41d293af9ef29/.agents/skills/gptqmodel-agent-workflow/SKILL.md)
+
+For audits and reviews, prioritize quantization math and calibration, checkpoint packing and round trips, and inference accuracy. Trace verified defects to the owning code and affected entry points. Submit validated fixes to the upstream repository that owns the behavior, including for defects found in forks or integrations. [Audit and review guide](https://github.com/ModelCloud/GPTQModel/blob/078e7f51cfc30ffe8503fad91fd41d293af9ef29/.agents/skills/gptqmodel-audit-and-review/SKILL.md) · [Upstream ownership guide](https://github.com/ModelCloud/GPTQModel/blob/078e7f51cfc30ffe8503fad91fd41d293af9ef29/.agents/skills/gptqmodel-agent-workflow/SKILL.md#contribute-fixes-and-features-upstream)
 
 ### Quantized persistent storage
 
@@ -305,7 +309,7 @@ Subclass `LoopProcessor` and declare a `ProcessorLifecycleConfig` for forward, c
 
 The current GPTQ processor explicitly enables subset early stop and post-process replay. AWQ and Paro also need activation capture. Weight-only processing does not need calibration forwarding. Copying one processor's flags without its lifecycle requirements can silently change the activations received by later layers.
 
-`CalibrationTypes` declares module-input coverage and `CheckpointSupport` declares the processor's primary/secondary role; unsupported chains fail before quantization starts. `QuantizationRunPlan` records the ordered chain, backends, and format for inspection through `model.quantization_run_plan.describe()`. A module's first matching ordered `dynamic` rule becomes an immutable `ResolvedModuleConfig` snapshot; `ModuleConstructorConfig` carries its effective packing/restore settings, including method-specific options. See the [lifecycle contracts](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/docs/quantization-lifecycle-contracts.md) and [Looper Processors](Looper-Processors#forward-calibration-and-lifecycle-contracts).
+`CalibrationTypes` declares module-input coverage and `CheckpointSupport` declares the processor's primary/secondary role; unsupported chains fail before quantization starts. `QuantizationRunPlan` records the ordered chain, backends, and format for inspection through `model.quantization_run_plan.describe()`. A module's first matching ordered `dynamic` rule becomes an immutable `ResolvedModuleConfig` snapshot; `ModuleConstructorConfig` carries its effective packing/restore settings, including method-specific options. See the [lifecycle contracts](https://github.com/ModelCloud/GPTQModel/blob/078e7f51cfc30ffe8503fad91fd41d293af9ef29/docs/quantization-lifecycle-contracts.md) and [Looper Processors](Looper-Processors#forward-calibration-and-lifecycle-contracts).
 
 The main override points are:
 
@@ -338,7 +342,7 @@ def process(
 
 `submodule_finalize()` and `finalize()` are invoked in reverse processor order. Do not destroy state before a following processor such as EoRA consumes it. Handle concurrent devices, stream synchronization, shared input caches, and cleanup without assuming single-threaded execution.
 
-`DeviceThreadPool` task and warmup failures now propagate through `future.result()` rather than calling `os._exit(1)`, so caller `try/finally`, checkpoint cleanup, and interpreter teardown can run. A failed warmup remains a cached worker error. Shutdown drains already accepted work and rejects later submissions; multi-lock scopes acquire each distinct lock once. These are error/lifecycle contracts, not new runtime switches. See [worker error propagation](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/docs/thread-pool-error-contract.md).
+`DeviceThreadPool` task and warmup failures now propagate through `future.result()` rather than calling `os._exit(1)`, so caller `try/finally`, checkpoint cleanup, and interpreter teardown can run. A failed warmup remains a cached worker error. Shutdown drains already accepted work and rejects later submissions; multi-lock scopes acquire each distinct lock once. These are error/lifecycle contracts, not new runtime switches. See [worker error propagation](https://github.com/ModelCloud/GPTQModel/blob/078e7f51cfc30ffe8503fad91fd41d293af9ef29/docs/thread-pool-error-contract.md).
 
 ### 5. Wire model orchestration and exports
 
@@ -550,7 +554,7 @@ Calibrate identical work on the target machine before interpreting a comparison:
 python scripts/bench_ab.py --self-check
 ```
 
-For custom workloads, import `ab` and `format_result` from `scripts.bench_ab` and supply the two callables. The default synchronizer targets PyTorch's current CUDA device; for another device pass both `warm_gpu_device` and a matching `sync` callable. For CPU timing on a GPU host, pass `sync=lambda: None` and `warm_gpu_seconds=0`. Record the exact workload, round medians/spread, self-control noise, and whether the result measures a kernel or a model forward. See the [benchmark methodology](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/docs/benchmark-methodology.md) and [helper source](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/scripts/bench_ab.py) for the protocol and parameters.
+For custom workloads, import `ab` and `format_result` from `scripts.bench_ab` and supply the two callables. The default synchronizer targets PyTorch's current CUDA device; for another device pass both `warm_gpu_device` and a matching `sync` callable. For CPU timing on a GPU host, pass `sync=lambda: None` and `warm_gpu_seconds=0`. Record the exact workload, round medians/spread, self-control noise, and whether the result measures a kernel or a model forward. See the [benchmark methodology](https://github.com/ModelCloud/GPTQModel/blob/078e7f51cfc30ffe8503fad91fd41d293af9ef29/docs/benchmark-methodology.md) and [helper source](https://github.com/ModelCloud/GPTQModel/blob/078e7f51cfc30ffe8503fad91fd41d293af9ef29/scripts/bench_ab.py) for the protocol and parameters.
 
 ## Formatting and lint
 
@@ -635,7 +639,7 @@ Before publishing, check Markdown links and anchors, SVG XML and text bounds, ex
 
 ## Source files
 
-- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/AGENTS.md)
+- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/078e7f51cfc30ffe8503fad91fd41d293af9ef29/AGENTS.md)
 - `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`
 - `.agents/skills/gptqmodel-tokenizer-normalization/SKILL.md`
 - `gptqmodel/__init__.py`, `gptqmodel/version.py`, `gptqmodel/extension.py`
