@@ -162,7 +162,7 @@ EXL3 approximates this goal in a signed-Hadamard-transformed, regularized space.
 | `BACKEND.EXL3_TORCH` | `"exl3_torch"` | Torch reconstruction and multiplication runtime |
 | `BACKEND.MLX` | `"mlx"` | Explicit Apple Silicon/Metal inference route |
 
-Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from ExLlamaV3 by TurboDerp and contributors. GPT-QModel's EXL3 port also adapts the Q4NX codebook, encoder, and CUDA fragment decoder by **AlexBrandes (Alex Brandes)**. [ExLlamaV3](https://github.com/turboderp-org/exllamav3) · [Q4NX format and encoder](https://github.com/AlexBrandes/exllamav3/blob/41ef7819945fe421626da3c40c678053d240d051/doc/q4nx.md) · [CUDA fragment decoder](https://github.com/AlexBrandes/vllm/blob/ff413b2df19718342e02d9763f161d69afce7b4a/csrc/exl3/codec_q4n.cuh)
+Portions of `gptqmodel/exllamav3/`, the processor, and the runtime utilities are adapted from ExLlamaV3 by TurboDerp and contributors. GPT-QModel's EXL3 port adapts the original Q4NX codebook, encoder, and CUDA fragment decoder by **AlexBrandes (Alex Brandes)**. **ModelCloud** extended Q4NX to 3.5 bits per weight. [ExLlamaV3](https://github.com/turboderp-org/exllamav3) · [Q4NX format and encoder](https://github.com/AlexBrandes/exllamav3/blob/41ef7819945fe421626da3c40c678053d240d051/doc/q4nx.md) · [CUDA fragment decoder](https://github.com/AlexBrandes/vllm/blob/ff413b2df19718342e02d9763f161d69afce7b4a/csrc/exl3/codec_q4n.cuh)
 
 The native MLX kernel headers also identify the upstream EXL3 format and its MIT provenance. GPT-QModel supplies model traversal, calibration capture, module replacement, configuration, saving/loading, and additional Torch/MLX implementations. An EXL3 checkpoint should not be described as an ordinary GPTQ checkpoint that happens to use ExLlama kernels: its tensors and loader are different.
 
@@ -200,7 +200,7 @@ For budget-driven selection, the separate [format-aware RCO runner](GSQ#format-a
 
 #### Q4NX codebook
 
-Q4NX stores 40, 48, or 56 int16 words per 16 × 16 tile at 2.5, 3.0, or 3.5 bits per weight, respectively. Its trellis starts with a zero prefix and yields four weights per state. The state widths are 22, 20, and 18 bits, respectively. The original implementation covers 2.5 and 3.0 bpw. GPT-QModel extends it to 3.5 bpw and searches all 16 overlap classes at each step. [GPT-QModel port](https://github.com/ModelCloud/GPTQModel/pull/5655)
+Q4NX stores 40, 48, or 56 int16 words per 16 × 16 tile at 2.5, 3.0, or 3.5 bits per weight, respectively. Its trellis starts with a zero prefix and yields four weights per state. The state widths are 22, 20, and 18 bits, respectively. The original implementation covers 2.5 and 3.0 bpw. The 3.5 bpw encoder searches all 16 overlap classes at each step. [GPT-QModel port](https://github.com/ModelCloud/GPTQModel/pull/5655)
 
 In a build with the port, `EXL3Config(bits=2.5, codebook="q4nx")` selects Q4NX on NVIDIA CUDA. Use a `dynamic` rule to select a rate and codebook for specific projections. The saved `quantize_config.json` records the default codebook and the dynamic recipe, and `tensor_storage` describes each projection's scalar int32 `.q4nx` tensor. At load time the tensor key selects the decoder. Load with the packed NVIDIA backend or `BACKEND.EXL3_TORCH` for portable reconstruction.
 
