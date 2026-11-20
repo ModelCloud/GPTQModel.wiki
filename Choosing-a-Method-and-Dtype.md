@@ -47,7 +47,7 @@ Each linked method page has a practical example first, followed by mathematical 
 | **AWQ** | Activation-aware scaling/clipping before weight packing | Representative activations; native GEMM/GEMV paths are four-bit, while portable mixed-width paths have separate limits | [AWQ](AWQ) |
 | **QQQ** | INT4 weights with dynamic INT8 activation execution | Hessian-based calibration; native NVIDIA CUDA and portable/MLX paths have different gates; no automatic model rotation | [QQQ](QQQ) |
 | **MACaQ / MXFP4** | Calibrated E2M1 weights and optional MXFP4 activations | Requires calibration; default transforms use `mxfp4_macaq`. Disabling both selects `mxfp4`; transform-free W4A16 supports stock MLX. | [MACaQ](MACaQ) |
-| **EXL3** | Trellis-coded weights with per-module integer widths and target average allocation | Calibration and solver resources; target average bits is not exact file bits/weight; native and portable runtimes differ | [EXL3](EXL3) |
+| **EXL3** | Trellis-coded weights with integer or `mul1` half-bit rates per module | Calibration and solver resources; packed rate excludes scales and other checkpoint tensors. Check backend support for the selected rate. | [EXL3](EXL3) |
 | **VPTQ** | Vector-codebook compression with optional residual codebooks | Calibration and codebook optimization; codebook/index/state overhead matters, especially for small matrices | [VPTQ](VPTQ) |
 | **Paro** | Learned pairwise rotations/scaling with low-bit weights | Calibration/optimization; four-bit symmetric contract and required side tensors | [Paro](ParoQuant) |
 | **FP8 (load-only)** | Run an existing production FP8 checkpoint | No fresh FP8 weight packing, GSQ refinement, or MLX backend; FP8 weights do not imply FP8 activations | [FP8 loading](FP8-and-NVFP4#load-and-select-a-backend) |
@@ -72,7 +72,7 @@ These are **where to check**, not blanket compatibility claims.
 | **Tenstorrent cards** | [Vendor runtime and model route](Tenstorrent); distinguish XLA, TTNN, and native block-float execution | A standalone `ttbfp` CPU example proves card execution, or any Torch kernel accepts XLA |
 | **vLLM / SGLang / other engines** | Exact engine version, model support, serialized format, and [Serving](Serving) | A checkpoint GPT-QModel loads is automatically accepted by another engine |
 
-In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/.agents/skills/gptqmodel-device-families/SKILL.md).
+In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/aef97884808f806111950d1a60a3e3bce347ce74/.agents/skills/gptqmodel-device-families/SKILL.md).
 
 ### Calibration-aware choices
 
@@ -157,6 +157,6 @@ A lower layer-reconstruction loss on calibration inputs does not guarantee bette
 
 ### Public source and next steps
 
-This guide is scoped to [source `0275eb406`](https://github.com/ModelCloud/GPTQModel/tree/0275eb40664cc9d754581ce21afd24b277f1219d), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/version.py) is 7.11.2. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/0275eb40664cc9d754581ce21afd24b277f1219d/gptqmodel/utils/backend.py).
+This guide is scoped to [source `aef978848`](https://github.com/ModelCloud/GPTQModel/tree/aef97884808f806111950d1a60a3e3bce347ce74), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/aef97884808f806111950d1a60a3e3bce347ce74/gptqmodel/version.py) is 7.11.6. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/aef97884808f806111950d1a60a3e3bce347ce74/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/aef97884808f806111950d1a60a3e3bce347ce74/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/aef97884808f806111950d1a60a3e3bce347ce74/gptqmodel/utils/backend.py).
 
 **Next:** understand [Dtypes and Formats](Dtypes-and-Formats), run the [Quickstart](Installation-and-Quickstart), or open the chosen method's full guide above.
