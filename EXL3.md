@@ -178,7 +178,7 @@ EXL3 does not store an integer code for every weight together with GPTQ-style gr
 | `mul1` | Optional marker for the `mul1` decoder family |
 | `bias` | Optional linear bias |
 
-The codebook names accepted by `EXL3Config` are `"mcg"`, `"mul1"`, and `"3inst"`; the default is `"mcg"`. These are decoder families, not user-provided learned centroid tables. The `mcg` and `mul1` choices are conveyed by marker tensors. The no-marker case uses the `3inst` decoder. The Torch implementation has matching decoder arithmetic for all three.
+The default EXL3 codebook is `mcg`. The `mcg` and `mul1` decoder families use marker tensors. A projection without a codebook marker uses `3inst`. The Torch implementation has matching decoder arithmetic for all three.
 
 The block-128 Hadamard layout needs 128-aligned **stored** dimensions. Generic EXL3 quantization requires positive `in_features % 128 == 0`, zero-pads positive output widths to a multiple of 128, and crops runtime outputs back to the logical width. Low-level transform/MLX helpers still require aligned arrays supplied by their caller. Do not infer support for arbitrary convolutions or input padding from module-shape discovery; see the [geometry contract](https://github.com/ModelCloud/GPTQModel/blob/aef97884808f806111950d1a60a3e3bce347ce74/docs/exl3-runtime-weights.md).
 
@@ -186,7 +186,7 @@ The block-128 Hadamard layout needs 128-aligned **stored** dimensions. Generic E
 
 ### Trellis widths and mixed model-wide bitrate
 
-Every codebook supports integer rates from 1 through 8 bits per weight. Set `EXL3Config(bits=2.5, codebook="mul1")` to pack a projection at 2.5 bits per weight. The other native half-bit rates are 1.5 and 3.5, also with `mul1`. Each 16 × 16 tile alternates adjacent integer transition widths and stores 24, 40, or 56 int16 words at 1.5, 2.5, or 3.5 bits per weight, respectively.
+The `3inst`, `mcg`, and `mul1` codebooks support integer rates from 1 through 8 bits per weight. Set `EXL3Config(bits=2.5, codebook="mul1")` to pack a projection at 2.5 bits per weight. The other native half-bit rates are 1.5 and 3.5, also with `mul1`. Each 16 × 16 tile alternates adjacent integer transition widths and stores 24, 40, or 56 int16 words at 1.5, 2.5, or 3.5 bits per weight, respectively.
 
 The same validation applies to `bits`, `head_bits`, and those fields in `dynamic` rules. A rule can set its own `codebook` alongside its rate. Numeric strings are accepted, including `"2.5"` with `mul1`. Booleans, non-finite values and unsupported rate/codebook pairs raise `ValueError`. The normalized config, its JSON export, and `runtime_bits` use integers for whole rates and floats for half rates.
 
@@ -195,6 +195,14 @@ Half-bit quantization requires NVIDIA CUDA. Load the resulting checkpoint with t
 Set explicit `dynamic` overrides to mix rates across modules. For example, keep a default of `bits=4` and set `{"bits": 2.5, "codebook": "mul1"}` on selected projections. A half-bit `bits` setting specifies the packed rate for each eligible projection that inherits it. Total checkpoint size also includes scales, optional bias, metadata and unquantized weights.
 
 For budget-driven selection, the separate [format-aware RCO runner](GSQ#format-aware-allocation-for-awq-exl3-and-gguf) measures reconstruction error for K2/K3/K4, allocates one integer depth per definition-declared projection, then runs ordinary EXL3 quantization with the resulting `dynamic` map. Its shape-aware budget includes trellis storage, FP16 input/output scale vectors, and applicable codebook markers, but excludes biases and unquantized model state. This is reconstruction allocation, not staged GSQ or differentiable teacher-KL search, and does not bypass EXL3's native quantization/device requirements.
+
+### Q4NX codebook
+
+AlexBrandes (Alex Brandes) developed Q4NX for routed MoE experts. GPT-QModel's port adapts his ExLlamaV3 encoder and vLLM CUDA fragment decoder. [Original Q4NX specification](https://github.com/AlexBrandes/exllamav3/blob/41ef7819945fe421626da3c40c678053d240d051/doc/q4nx.md) · [vLLM fragment decoder](https://github.com/AlexBrandes/vllm/blob/ff413b2df19718342e02d9763f161d69afce7b4a/csrc/exl3/codec_q4n.cuh) · [GPT-QModel port](https://github.com/ModelCloud/GPTQModel/pull/5655)
+
+Q4NX stores 40 or 48 int16 words per 16 × 16 tile at 2.5 or 3.0 bits per weight, respectively. Its trellis starts with a zero prefix and yields four weights per state. Its 2.5 bpw states are 22 bits wide, and its 3.0 bpw states are 20 bits wide.
+
+In a build with the port, `EXL3Config(bits=2.5, codebook="q4nx")` selects Q4NX on NVIDIA CUDA. Use a `dynamic` rule to select a rate and codebook for specific projections. The saved `quantize_config.json` records the default codebook and the dynamic recipe, and `tensor_storage` describes each projection's scalar int32 `.q4nx` tensor. At load time the tensor key selects the decoder. Load with the packed NVIDIA backend or `BACKEND.EXL3_TORCH` for portable reconstruction.
 
 ## Backend and platform requirements
 
