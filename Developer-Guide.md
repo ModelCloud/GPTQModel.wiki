@@ -41,7 +41,7 @@ Extend GPT-QModel without guessing where a change belongs. This guide is for con
 | A new packed execution path | [Add a backend](#add-an-inference-backend) | [Kernel contracts](Kernel-Backends-Reference) · [Packing](Packing-Formats-and-Compatibility) |
 | A new architecture | [Add a definition](#add-a-model-definition) | [Module plans and tests](Module-Plan-Guide) |
 
-**Before editing:** read the [public AGENTS.md at the target revision](https://github.com/ModelCloud/GPTQModel/blob/556f4b22d66565a4f3729ecb50fedcac30c410da/AGENTS.md) and the skills relevant to your subsystem. This page retains detailed historical references; the pinned source and its current rules govern implementation. Keep NVIDIA CUDA and AMD ROCm contracts explicit; declarations and mocked dispatch do not qualify numerical behavior on actual hardware.
+**Before editing:** read the [public AGENTS.md at the target revision](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/AGENTS.md) and the skills relevant to your subsystem. This page retains detailed historical references; the pinned source and its current rules govern implementation. Keep NVIDIA CUDA and AMD ROCm contracts explicit; declarations and mocked dispatch do not qualify numerical behavior on actual hardware.
 
 **Next:** choose one focused path above, preserve its invariants, and use [Running tests](#running-tests) plus the [review checklist](#pitfalls-and-review-checklist). End users can skip this page and start at [Quickstart](Installation-and-Quickstart).
 
@@ -49,7 +49,7 @@ Extend GPT-QModel without guessing where a change belongs. This guide is for con
 
 GPT-QModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
 
-This guide describes the source tree at revision [`556f4b22d`](https://github.com/ModelCloud/GPTQModel/tree/556f4b22d66565a4f3729ecb50fedcac30c410da), whose `gptqmodel/version.py` declares `7.11.4`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
+This guide describes the source tree at revision [`1b2aa3720`](https://github.com/ModelCloud/GPTQModel/tree/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23), whose `gptqmodel/version.py` declares `7.11.6`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
 
 Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors](Looper-Processors), [QuantizeConfig Reference](QuantizeConfig-Reference), and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). This page explains how to extend those systems and what must be validated before a change is ready.
 
@@ -163,7 +163,9 @@ python -m pip check
 | `hf` | `optimum>=2.3.0`. |
 | `triton` | `triton>=3.8.0` for Python `<3.15`. |
 | `mlx` | `mlx>=0.32.4`; `mlx_lm>=0.31.3` for Python `<3.11`, otherwise `>=0.32.2`. Use Apple Silicon for MLX runtime validation. |
-| `vllm`, `sglang` | External engines with their own PyTorch/Transformers dependency constraints; `pyproject.toml` explicitly recommends dedicated environments. |
+| `vllm` | Installs `vllm>=0.30.0,<0.31` on Python 3.10. On Python 3.11 and later, this extra leaves the engine uninstalled. |
+
+Use a separate engine environment for SGLang. The package omits the `sglang` extra because SGLang's Transformers pins conflict with the core requirements. See [engine installation](Installation-and-Quickstart#optional-extras-exact-names-and-requirements).
 
 The `test` extra supplies the test runner, not every integration dependency. For Evalution-backed tests, include `eval` in the editable install, for example `python -m pip install -e '.[test,quality,eval]'`; add only the runtime extras needed for the path under test.
 
@@ -172,6 +174,12 @@ For CUDA JIT contributions, an installed CUDA-enabled PyTorch wheel is not a rep
 See [Installation and Quickstart](Installation-and-Quickstart), [MLX Apple Silicon](MLX-Apple-Silicon), and [Troubleshooting and FAQ](Troubleshooting-and-FAQ) for platform and toolchain diagnosis.
 
 ## Mandatory contribution rules
+
+### Claiming issues with an AI agent
+
+Before claiming a GitHub issue, the agent needs a current verdict from the Public Repos external issue security screen. Its GitHub App must have applied both `scanned` and `safe` after the latest title or body edit, and `unsafe` must be absent. If a verdict is missing, stale, or unverifiable, wait for the external screen to review the current issue. [Issue-claim security requirements](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/docs/issue-claim-security-screen.md)
+
+Then run the claim helper's local `screen <issue-number>` check and follow the author and ownership rules. The helper omits blocked issues from `scan --available` and checks the external verdict again when confirming, renewing, or verifying a claim. If the verdict becomes stale or is revoked while work is underway, stop and release the claim. [Issue-claim workflow](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/.agents/skills/gptqmodel-issue-claims/SKILL.md#workflow)
 
 ### Quantized persistent storage
 
@@ -297,7 +305,7 @@ Subclass `LoopProcessor` and declare a `ProcessorLifecycleConfig` for forward, c
 
 The current GPTQ processor explicitly enables subset early stop and post-process replay. AWQ and Paro also need activation capture. Weight-only processing does not need calibration forwarding. Copying one processor's flags without its lifecycle requirements can silently change the activations received by later layers.
 
-`CalibrationTypes` declares module-input coverage and `CheckpointSupport` declares the processor's primary/secondary role; unsupported chains fail before quantization starts. `QuantizationRunPlan` records the ordered chain, backends, and format for inspection through `model.quantization_run_plan.describe()`. A module's first matching ordered `dynamic` rule becomes an immutable `ResolvedModuleConfig` snapshot; `ModuleConstructorConfig` carries its effective packing/restore settings, including method-specific options. See the [lifecycle contracts](https://github.com/ModelCloud/GPTQModel/blob/556f4b22d66565a4f3729ecb50fedcac30c410da/docs/quantization-lifecycle-contracts.md) and [Looper Processors](Looper-Processors#forward-calibration-and-lifecycle-contracts).
+`CalibrationTypes` declares module-input coverage and `CheckpointSupport` declares the processor's primary/secondary role; unsupported chains fail before quantization starts. `QuantizationRunPlan` records the ordered chain, backends, and format for inspection through `model.quantization_run_plan.describe()`. A module's first matching ordered `dynamic` rule becomes an immutable `ResolvedModuleConfig` snapshot; `ModuleConstructorConfig` carries its effective packing/restore settings, including method-specific options. See the [lifecycle contracts](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/docs/quantization-lifecycle-contracts.md) and [Looper Processors](Looper-Processors#forward-calibration-and-lifecycle-contracts).
 
 The main override points are:
 
@@ -330,7 +338,7 @@ def process(
 
 `submodule_finalize()` and `finalize()` are invoked in reverse processor order. Do not destroy state before a following processor such as EoRA consumes it. Handle concurrent devices, stream synchronization, shared input caches, and cleanup without assuming single-threaded execution.
 
-`DeviceThreadPool` task and warmup failures now propagate through `future.result()` rather than calling `os._exit(1)`, so caller `try/finally`, checkpoint cleanup, and interpreter teardown can run. A failed warmup remains a cached worker error. Shutdown drains already accepted work and rejects later submissions; multi-lock scopes acquire each distinct lock once. These are error/lifecycle contracts, not new runtime switches. See [worker error propagation](https://github.com/ModelCloud/GPTQModel/blob/556f4b22d66565a4f3729ecb50fedcac30c410da/docs/thread-pool-error-contract.md).
+`DeviceThreadPool` task and warmup failures now propagate through `future.result()` rather than calling `os._exit(1)`, so caller `try/finally`, checkpoint cleanup, and interpreter teardown can run. A failed warmup remains a cached worker error. Shutdown drains already accepted work and rejects later submissions; multi-lock scopes acquire each distinct lock once. These are error/lifecycle contracts, not new runtime switches. See [worker error propagation](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/docs/thread-pool-error-contract.md).
 
 ### 5. Wire model orchestration and exports
 
@@ -542,7 +550,7 @@ Calibrate identical work on the target machine before interpreting a comparison:
 python scripts/bench_ab.py --self-check
 ```
 
-For custom workloads, import `ab` and `format_result` from `scripts.bench_ab` and supply the two callables. The default synchronizer targets PyTorch's current CUDA device; for another device pass both `warm_gpu_device` and a matching `sync` callable. For CPU timing on a GPU host, pass `sync=lambda: None` and `warm_gpu_seconds=0`. Record the exact workload, round medians/spread, self-control noise, and whether the result measures a kernel or a model forward. See the [benchmark methodology](https://github.com/ModelCloud/GPTQModel/blob/556f4b22d66565a4f3729ecb50fedcac30c410da/docs/benchmark-methodology.md) and [helper source](https://github.com/ModelCloud/GPTQModel/blob/556f4b22d66565a4f3729ecb50fedcac30c410da/scripts/bench_ab.py) for the protocol and parameters.
+For custom workloads, import `ab` and `format_result` from `scripts.bench_ab` and supply the two callables. The default synchronizer targets PyTorch's current CUDA device; for another device pass both `warm_gpu_device` and a matching `sync` callable. For CPU timing on a GPU host, pass `sync=lambda: None` and `warm_gpu_seconds=0`. Record the exact workload, round medians/spread, self-control noise, and whether the result measures a kernel or a model forward. See the [benchmark methodology](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/docs/benchmark-methodology.md) and [helper source](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/scripts/bench_ab.py) for the protocol and parameters.
 
 ## Formatting and lint
 
@@ -627,7 +635,7 @@ Before publishing, check Markdown links and anchors, SVG XML and text bounds, ex
 
 ## Source files
 
-- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/556f4b22d66565a4f3729ecb50fedcac30c410da/AGENTS.md)
+- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/1b2aa37208cdb477fed48b688ea2da5b4b6fbc23/AGENTS.md)
 - `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`
 - `.agents/skills/gptqmodel-tokenizer-normalization/SKILL.md`
 - `gptqmodel/__init__.py`, `gptqmodel/version.py`, `gptqmodel/extension.py`
