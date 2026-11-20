@@ -48,7 +48,7 @@
 - [Looper Processors](Looper-Processors)
 - [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree)
 - [Module Plans, Tags, New Models](Module-Plan-Guide)
-- [DeepSeek V4.1 Flash Inventory](DeepSeek-V4.1-Flash-Module-Inventory)
+- [DeepSeek V4.1 Flash](DeepSeek-V4.1-Flash-Module-Inventory)
 - [Developer Guide](Developer-Guide)
 
 [Version scope](Home#documentation-scope) · [Public repository](https://github.com/ModelCloud/GPTQModel)

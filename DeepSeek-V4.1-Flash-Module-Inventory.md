@@ -7,6 +7,8 @@
 <summary>On this page</summary>
 
 - [🧭 Read this as an integration audit](#-read-this-as-an-integration-audit)
+- [Load a checkpoint](#load-a-checkpoint)
+- [Quantize selected projections](#quantize-selected-projections)
 - [Pinned evidence](#pinned-evidence)
 - [Whole-checkpoint view](#whole-checkpoint-view)
 - [One backbone decoder layer](#one-backbone-decoder-layer)
@@ -19,40 +21,66 @@
 
 <a id="deepseek-v41-flash-checkpoint-module-inventory"></a>
 
-Use a pinned checkpoint inventory to plan an integration without confusing architecture evidence with working model support. This page is for model-definition contributors and reviewers auditing DeepSeek V4.1 Flash weight ownership.
+GPT-QModel loads the published DeepSeek V4.1 Flash and Flash-1017 checkpoints. Use this page to choose a loading route, quantize selected projections, or audit which tensors belong to the checkpoint.
 
 ## 🧭 Read this as an integration audit
 
 | Reading depth | Jump to | What it establishes |
 | --- | --- | --- |
 | Choose / understand | [Pinned evidence](#pinned-evidence) and [whole checkpoint](#whole-checkpoint-view) | What was inspected and the scope of the inventory |
-| Practical usage | [Reproduce without loading weights](#reproduce-the-inventory-without-loading-weights) | Metadata-only inventory, not model execution |
-| Theory / advanced | [Decoder layer](#one-backbone-decoder-layer), [tags](#translating-evidence-into-definition-tags), [scale ownership](#saved-scales-versus-runtime-memory) | Source-to-runtime obligations and remaining integration work |
+| Practical usage | [Load a checkpoint](#load-a-checkpoint) and [quantize selected projections](#quantize-selected-projections) | Placement, backend choices, and export |
+| Theory / advanced | [Decoder layer](#one-backbone-decoder-layer), [tags](#translating-evidence-into-definition-tags), [scale ownership](#saved-scales-versus-runtime-memory) | Source-to-runtime ownership |
 
-**Support boundary rechecked:** the public [registry at `13ee428f2`](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/auto.py) has `deepseek_v4`, not `deepseek_v41`. This inventory is **not** a claim that V4.1 Flash loads, quantizes, or runs in GPT-QModel. Historical Transformers observations below remain dated evidence, not claims about every later installation.
+The [registry](https://github.com/ModelCloud/GPTQModel/blob/b153084f91ef2cd7583584a471970ec9333b14f2/gptqmodel/models/auto.py) maps `deepseek_v41` to [`DeepSeekV41FlashQModel`](https://github.com/ModelCloud/GPTQModel/blob/b153084f91ef2cd7583584a471970ec9333b14f2/gptqmodel/models/definitions/deepseek_v41_flash.py), separate from `deepseek_v4`. It uses GPT-QModel's own implementation; checkpoint model code is not required. The [pinned inventory](#pinned-evidence) below describes the original Flash checkpoint, not a measurement of inference quality or speed.
 
-**Before you start:** use the exact public checkpoint metadata revision below; do not download weight shards merely to count keys. Read [Module Plans](Module-Plan-Guide) and distinguish decoder coverage from whole-checkpoint provenance.
+## Load a checkpoint
 
-**Next:** resolve the documented integration gaps and add required model-specific tests before proposing support; use [Supported Models](Supported-Models) for architectures already in the registry.
+```python
+from gptqmodel import GPTQModel
 
-[Documentation home](Home) · [Model definitions reference](Model-Definitions-and-Module-Tree) · [Repository source](https://github.com/ModelCloud/GPTQModel/blob/de7db05cc7219371b401d3205065ac63e41e9478/docs/deepseek-v41-module-inventory.md)
+model = GPTQModel.load(
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    device_map="auto",
+)
+```
 
-This is a verified **checkpoint inventory and integration guide**, not a claim
-that GPT-QModel can already load or quantize DeepSeek V4.1 Flash. The
-`deepseek_v41` type is absent from the registry at GPT-QModel source
-revision `de7db05cc`; the Transformers 5.22.1 installation inspected on
-2026-11-07 also lacks that config.
-The upstream Transformers model directory checked on 2026-11-07 lists
-`deepseek_v4`, but not `deepseek_v41`.
+Pass a Hub repository ID or a local indexed safetensors directory. The loader accepts the published block-32 FP8/FP4 format and uses BF16 compute. Automatic placement keeps each decoder and draft layer on a single device; an explicit map can pin those layers. `max_memory` requires automatic placement. Disk placement, adapters, custom module trees, and projection fusion are not supported.
 
-The checkpoint now includes reference inference Python code. Its config does
-not provide an `auto_map` that makes that code a Transformers AutoModel
-implementation. A dedicated integration is still required. The existing
-`DeepSeekV4QModel` is for V4, and must not be relabeled as V4.1.
+| `backend` | Published packed projections |
+| --- | --- |
+| `"auto"` (default) | Native Triton block-scaled MMA on NVIDIA compute capability 10.x, 11.x, or 12.x. On other NVIDIA CUDA devices at SM 8.0+, uses Marlin for tile-aligned projections. Otherwise uses the Torch reference path. An unavailable selected native runtime raises rather than silently switching. |
+| `"marlin"` | Requires NVIDIA CUDA SM 8.0+, an available Marlin runtime, and tile-aligned dimensions for every remaining packed projection. Repacking happens at load time. |
+| `"torch"` | Reference path; decodes a projection at a time. |
 
-Start with the [module-plan guide](Module-Plan-Guide) for APIs, tags, and
-new-model tests. This page explains the actual V4.1 weight paths, including
-weights outside the decoder and tensors that should not be mistaken for weights.
+The Engram embedding and scale tables are mapped from safetensors and only requested hashed rows are decoded. Text inputs must be unpadded. Image prefill uses `input_ids` with the checkpoint's image placeholders, flattened RGB patches in `pixel_values`, and one `[1, patch_rows, patch_columns]` row per image in `image_grid_thw`. Include an image start token, a newline after each placeholder row, and an image end token. With `inputs_embeds`, supply matching `engram_input_ids` where Engram is used.
+
+Ordinary backbone execution does not invoke the published dSpark blocks. For explicit draft execution, request `output_mtp_features=True` and `use_cache=True` from the backbone, then pass the features and request cache to `model.model.forward_spec(input_ids, main_hidden, cache=cache)`. A continuation supplies the accepted features, the next draft input token per sequence, and `start_pos` equal to the count already accepted into the draft cache.
+
+## Quantize selected projections
+
+Start from a published checkpoint and pass a GPTQ config. Use a nonempty list of unique runtime paths for checkpoint-owned linear projections in `layers`, `vision`, or `aligner`; calibration must exercise every selected projection. Engram and dSpark weights are preserved. This is not whole-model AWQ or a generic full-model GPTQ pass.
+
+```python
+from gptqmodel import GPTQModel
+from gptqmodel.quantization.config import CalibrationConfig, QuantizeConfig
+
+# Prepare representative unpadded calibration_rows before running this example.
+model = GPTQModel.load(
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    device_map="auto",
+    quantize_config=QuantizeConfig(bits=4, group_size=128),
+)
+model.quantize(
+    CalibrationConfig(dataset=calibration_rows),
+    projections=["layers.1.attn.wq_a", "layers.14.attn.indexer.wq_b"],
+)
+model.save("deepseek-v41-flash-gptq")
+reloaded = GPTQModel.load("deepseek-v41-flash-gptq", device_map="auto")
+```
+
+Calibration runs Engram but disables dSpark. Saved projections use Torch GPTQ v2 kernels on reload; the writer streams unchanged source tensors into the indexed safetensors export. Keep the original shards available through the save and use an empty output directory.
+
+Sources: [checkpoint loader](https://github.com/ModelCloud/GPTQModel/blob/b153084f91ef2cd7583584a471970ec9333b14f2/gptqmodel/models/deepseek_v41/checkpoint.py), [model forward](https://github.com/ModelCloud/GPTQModel/blob/b153084f91ef2cd7583584a471970ec9333b14f2/gptqmodel/models/deepseek_v41/modeling.py), [projection GPTQ](https://github.com/ModelCloud/GPTQModel/blob/b153084f91ef2cd7583584a471970ec9333b14f2/gptqmodel/models/deepseek_v41/gptq.py), [writer](https://github.com/ModelCloud/GPTQModel/blob/b153084f91ef2cd7583584a471970ec9333b14f2/gptqmodel/models/deepseek_v41/writer.py), [ownership and runtime flow](https://github.com/ModelCloud/GPTQModel/blob/b153084f91ef2cd7583584a471970ec9333b14f2/docs/deepseek-v41-module-inventory.md).
 
 ## Pinned evidence
 
@@ -180,75 +208,22 @@ and Engram even if all its attention and expert projections resolve.
 
 ## Translating evidence into definition tags
 
-Use the post-conversion runtime shell as the canonical module namespace, with
-explicit checkpoint mappings. For example, **if an integration preserves the
-reference `ffn` namespace**, its expert branch can be represented as follows:
-
-```python
-from gptqmodel import ModulePlan
-
-# Partial authoring example only: not a complete or registered V4.1 definition.
-# Groups illustrate expert processing order; they do not enable a backend.
-expert_tree = [
-    "layers", "#",
-    {
-        "ffn:moe": {
-            "gate": ("gate:!",),
-            "experts": {
-                "#": ("w1:0:gate", "w3:0:up", "w2:1:down"),
-            },
-            "shared_experts": ("w1:0:gate", "w3:0:up", "w2:1:down"),
-        },
-    },
-]
-plan = ModulePlan.from_tree(expert_tree)
-assert plan.roles("ffn.experts.3.w1") == ("gate",)
-assert plan.expert_root("ffn.experts.3.w2") == "ffn.experts.3"
-assert plan.shared_expert_containers() == ("ffn.shared_experts",)
-assert not plan.find("ffn.gate").quantize
-assert plan.find("ffn.experts.3.unknown") is None
-plan.print(color=False, show_summary=False)
-```
-
-The reference forward computes the MLP gate with `w1`, the up branch with `w3`,
-and the down projection with `w2`. The router named `gate` is a different
-operation and must not receive the MLP `:gate` role. The illustration deliberately
-does not opt into shared-input reuse; that requires a real-forward test.
-
-Attention needs a separate policy. Both query factors contribute to query
-construction; `wkv` supplies a shared latent; output is factorized too. Explicit
-roles can represent those facts, but a consumer requiring one projection per
-role may reject them. Tags cannot make a Llama-specific rotation valid for this
-architecture. Check the actual forward and consumer contract before selecting
-quantization subsets or assigning combined roles.
-
-For non-quantized ownership, `attn:!` can account for the direct `attn_sink`
-while child projections retain their own policies. Engram's `q_weight` and
-`k_weight` belong to the `engram` owner. The six `hc_*` tensors belong directly
-to the decoder layer itself: **they are parameters, not child modules**.
-An integration must explicitly support those owners or declare its structural
-conversion. Creating fictitious `hc_attn_fn` modules just to pass a lookup is not
-valid coverage.
+The [registered module tree](https://github.com/ModelCloud/GPTQModel/blob/b153084f91ef2cd7583584a471970ec9333b14f2/gptqmodel/models/definitions/deepseek_v41_flash.py) covers the backbone. `ffn:moe` owns the routed and shared expert projections `w1`, `w3`, and `w2`; `ffn.gate:!` is the preserved router, not the MLP gate projection. `attn:!` accounts for the attention sink without excluding its declared projections. The loader maps each layer's six `hc_*` parameters to the `attn_hc` and `ffn_hc` owners. Engram is marked for preservation, and `mtp.*` is loaded and saved outside the backbone projection plan.
 
 ```mermaid
 flowchart TD
-    INDEX["V4.1 checkpoint index<br/>96,085 saved tensor keys"] --> MAP["Document source-to-runtime conversion"]
-    MAP --> DEC["Decoder owners: attention / MoE / Engram / direct parameters"]
-    MAP --> OTHER["Vision / aligner / embeddings / head / MTP / image parameters"]
-    DEC --> DEF["Explicit model definition + tags"]
-    DEF --> PLAN["Compiled ModulePlan"]
-    PLAN --> REAL["Real implementation tests for every branch"]
-    OTHER --> AUDIT["Separate full-checkpoint ownership and preservation tests"]
-    REAL --> GATE{"Loader, conversion, consumers and tests implemented?"}
-    AUDIT --> GATE
-    GATE -->|"not yet"| NO["Not registered as supported deepseek_v41"]
-    GATE -->|"required future work complete"| YES["Eligible for a dedicated model-support PR"]
-    style NO fill:#ffa39e,stroke:#a8071a
-    style YES fill:#e6f7ff,stroke:#096dd9
+    INDEX["Indexed safetensors"] --> LOADER["Validate keys and assign placement"]
+    LOADER --> DEC["Decoder and vision modules"]
+    LOADER --> ENGRAM["Map Engram table and scales"]
+    LOADER --> DRAFT["Load separate dSpark owners"]
+    DEC --> RUN["Backbone forward"]
+    ENGRAM --> RUN
+    RUN -->|"Explicit draft call"| DRAFT
+    RUN -->|"Calibration"| GPTQ["Pack selected projections"]
+    GPTQ --> SAVE["Overlay packed projections on an indexed copy of the source"]
 ```
 
-This diagram describes the **remaining integration requirements**, not an
-implemented loading path.
+For module-plan inspection APIs, see [Module Plans](Module-Plan-Guide).
 
 ## Saved scales versus runtime memory
 
