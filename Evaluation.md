@@ -10,6 +10,7 @@
 - [🧭 Pick a question, then a measurement](#-pick-a-question-then-a-measurement)
 - [🚀 Use it: one controlled comparison](#-use-it-one-controlled-comparison)
 - [Workflow at a glance](#workflow-at-a-glance)
+- [Measure quantization divergence](#measure-quantization-divergence)
 - [Evalution: the current benchmark path](#evalution-the-current-benchmark-path)
 - [Choose the appropriate measurement](#choose-the-appropriate-measurement)
 - [Dependencies, devices, and reproducibility](#dependencies-devices-and-reproducibility)
@@ -34,9 +35,9 @@ Find out whether a smaller checkpoint is good enough for your task—not just wh
 
 ## Overview
 
-Quantization quality needs more than a successful load or plausible generated sentence. GPT-QModel's current model-test evaluation delegates benchmark execution to [Evalution](https://github.com/ModelCloud/Evalution), while repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
+Use `model.measure()` to compare next-token predictions against a dense reference. GPT-QModel's model-test evaluation delegates downstream benchmarks to [Evalution](https://github.com/ModelCloud/Evalution). Repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
 
-This page documents source revision [`cdd0b2011`](https://github.com/ModelCloud/GPTQModel/tree/cdd0b201134618cf9ea2605c0428dd5bc27a9e2f). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
+This page documents source revision [`d532292a0`](https://github.com/ModelCloud/GPTQModel/tree/d532292a0caa92b0007b79bb68fb7d720f33a2bd). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
 
 ## 🧭 Pick a question, then a measurement
 
@@ -44,6 +45,7 @@ This page documents source revision [`cdd0b2011`](https://github.com/ModelCloud/
 | --- | --- | --- |
 | Did quantization break my prompts? | Dense-versus-quantized rendered prompts, input IDs, masks, template versions | A benchmark score or kernel accuracy bound |
 | Did task accuracy change? | Same downstream task/protocol on dense and quantized checkpoints | Universal quality across tasks or backend/device qualification |
+| How much did next-token predictions move? | [`model.measure()`](#measure-quantization-divergence) against the matching dense checkpoint | Downstream task accuracy |
 | Did language modeling drift? | Same-tokenization perplexity on held-out text | Reasoning/chat quality or a score comparable across different window/token protocols |
 | Is this implementation numerically faithful? | Independent reference/oracle and tensor-level kernel checks | Full-model task acceptance |
 | Does save/reload preserve behavior? | Lifecycle test, packed-state checks, then saved-checkpoint evaluation | Performance at production batch/context sizes |
@@ -67,7 +69,7 @@ This page documents source revision [`cdd0b2011`](https://github.com/ModelCloud/
 If dense and quantized both fail similarly, investigate tokenization/template or evaluator configuration first. Reusable tokenizer normalization belongs in [Tokenicer](https://github.com/ModelCloud/Tokenicer), not an ad hoc model-loader patch.
 
 
-Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/cdd0b201134618cf9ea2605c0428dd5bc27a9e2f/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/cdd0b201134618cf9ea2605c0428dd5bc27a9e2f/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/cdd0b201134618cf9ea2605c0428dd5bc27a9e2f/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/cdd0b201134618cf9ea2605c0428dd5bc27a9e2f/gptqmodel/utils/calibration.py). Examples and declarations target [revision `cdd0b2011`](https://github.com/ModelCloud/GPTQModel/tree/cdd0b201134618cf9ea2605c0428dd5bc27a9e2f); historical validation artifacts retain their original run scope.
+Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/d532292a0caa92b0007b79bb68fb7d720f33a2bd/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/d532292a0caa92b0007b79bb68fb7d720f33a2bd/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/d532292a0caa92b0007b79bb68fb7d720f33a2bd/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/d532292a0caa92b0007b79bb68fb7d720f33a2bd/gptqmodel/utils/calibration.py). Examples and declarations target [revision `d532292a0`](https://github.com/ModelCloud/GPTQModel/tree/d532292a0caa92b0007b79bb68fb7d720f33a2bd); historical validation artifacts retain their original run scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -86,6 +88,37 @@ Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQ
 
 [Open full-size SVG](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/evaluation.svg)
 <!-- workflow:end -->
+
+## Measure quantization divergence
+
+Use `model.measure(MeasureConfig(...))` to compare a loaded quantized model with its dense reference on the same token windows. The reference must use the same vocabulary and token IDs. Pass a loaded causal language model in evaluation mode or a checkpoint string, which GPT-QModel loads in BF16 through `AutoModelForCausalLM`. Use a preloaded reference if you need to choose its dtype or loader options.
+
+```python
+from gptqmodel import GPTQModel
+from gptqmodel.measure import MeasureConfig
+
+model = GPTQModel.load("/models/quantized-checkpoint")
+report = model.measure(MeasureConfig(
+    reference="/models/dense-checkpoint",
+    dataset=["Replace this with representative held-out text."],
+))
+print(report.markdown())
+```
+
+Both `dataset` and `reference` are required. Supply strings, lists of token IDs, or token tensors as dataset rows. Text is tokenized once with the candidate's tokenizer. Each model receives the same input IDs and attention masks. By default, inputs go to each model's own device. Set `device` only when both models can accept inputs there.
+
+| Metric | What it measures | Options |
+| --- | --- | --- |
+| `PPL` | Next-token perplexity over the scored windows. The candidate value is in `report.values` and dense perplexity in `report.reference`. | `PPLConfig(window=2048, stride=1024)`. Use `stride=0` for disjoint windows. |
+| `KLD` | KL divergence from the reference to the quantized next-token distribution. | `KLDConfig(positions=64, temperature=1.0)` |
+| `TOP_K` | Fraction of reference top-k tokens also in the candidate's top k. | `MeasureConfig()` uses widths `(1, 5)`. Standalone `TOPKConfig()` uses `(1,)`. |
+| `RMSE` | Root-mean-square logit difference at sampled positions. | `RMSEConfig(normalize=False)`. Set `normalize=True` to divide by the reference logit RMS. |
+
+`metrics` accepts one or more metric configs, `Metric` members, or metric names such as `"KLD"`. All four metrics share one forward per batch per model. Without PPL, the runner uses disjoint 512-token windows. By default, `max_batches=4` caps the number of windows and `batch=1` sends one window per forward. Larger batches pad and mask the same windows. Keep `batch` fixed across comparisons because batch shape can affect the numerics and short rows can limit the sampled positions in a batch. Use `report.batches` and `report.positions` for the counts actually measured.
+
+Metrics are report-only by default, so `report.overall` and `report.passed` are `None`. To grade a metric, attach a `GradedThresholdConfig` to its `threshold` field. Supply a mapping from `MetricGrades.PASS` and/or `MetricGrades.WARN` to comparisons such as `"<=0.05"`. The first matching bound in PASS-then-WARN order wins and unmatched values receive FAIL. Top-k grading uses the lowest overlap across the requested widths. The report keeps the worst configured grade, and `strict=True` raises `MeasurementError` with the report on FAIL. Use `report.to_json()` for structured values and grades.
+
+[Measurement guide](https://github.com/ModelCloud/GPTQModel/blob/d532292a0caa92b0007b79bb68fb7d720f33a2bd/docs/measurement.md) · [Public API](https://github.com/ModelCloud/GPTQModel/tree/d532292a0caa92b0007b79bb68fb7d720f33a2bd/gptqmodel/measure)
 
 ## Evalution: the current benchmark path
 
@@ -149,7 +182,7 @@ Any other top-level `**args` cause `TypeError`. This helper is not a drop-in imp
 
 `evaluate(batch_size="auto")`, also used by `scripts/eval_model.py --batch-size auto`, estimates per-request logits, KV-cache, and activation storage from a live model's config or a local checkpoint's `config.json`. It budgets 25% of the smaller of total and positive free accelerator memory, applies a 2× per-request allowance, and caps the initial batch at 16 with a minimum of 1. The sequence estimate uses 512 prompt tokens plus `suite_kwargs["max_new_tokens"]` (default 256); dtype sizing uses `model_args["dtype"]` (default two bytes). Missing accelerator-memory data, config, or vocabulary size selects 8, including a Hub ID without a live/local config. This is a heuristic rather than a guarantee that the batch fits; pass an explicit size when needed. Benchmark-specific `suite_kwargs` can override a suite's batch setting independently.
 
-The repository model-test harness also halves the last attempted batch after an OOM, avoiding the previous unconditional jump to 8. That retry belongs to `tests/models/model_test.py`; the standalone `evaluate()` helper does not supply this retry loop. See the [batch resolver](https://github.com/ModelCloud/GPTQModel/blob/cdd0b201134618cf9ea2605c0428dd5bc27a9e2f/tests/eval.py) and [model-test harness](https://github.com/ModelCloud/GPTQModel/blob/cdd0b201134618cf9ea2605c0428dd5bc27a9e2f/tests/models/model_test.py).
+The repository model-test harness also halves the last attempted batch after an OOM, avoiding the previous unconditional jump to 8. That retry belongs to `tests/models/model_test.py`; the standalone `evaluate()` helper does not supply this retry loop. See the [batch resolver](https://github.com/ModelCloud/GPTQModel/blob/d532292a0caa92b0007b79bb68fb7d720f33a2bd/tests/eval.py) and [model-test harness](https://github.com/ModelCloud/GPTQModel/blob/d532292a0caa92b0007b79bb68fb7d720f33a2bd/tests/models/model_test.py).
 
 ```python
 # Run from a checkout where the repository's tests package is importable.
@@ -194,7 +227,7 @@ The Python builder also accepts nonempty `mmlu_pro:<subset>` values and callable
 
 The builder does not forward every parsed `gen_kwargs` field to every task. Its explicit generative defaults read `max_new_tokens`, `do_sample`, and `temperature`; additional task-specific settings should be supplied through an appropriate `suite_kwargs` field supported by that factory. Generic suites do not automatically inherit all chat/generation flags.
 
-The separate source-checkout script [`scripts/gsm8k_eval.py`](https://github.com/ModelCloud/GPTQModel/blob/cdd0b201134618cf9ea2605c0428dd5bc27a9e2f/scripts/gsm8k_eval.py) defaults `--max-prompt-tokens` to `4096`. It truncates overlong prompts from the front so the question and answer prefix at the end take priority over demonstrations, retaining a leading BOS token when the budget allows. It prints a warning when truncation happens and reports `truncated_prompts` and `max_prompt_tokens` with the result; record them when comparing runs.
+The separate source-checkout script [`scripts/gsm8k_eval.py`](https://github.com/ModelCloud/GPTQModel/blob/d532292a0caa92b0007b79bb68fb7d720f33a2bd/scripts/gsm8k_eval.py) defaults `--max-prompt-tokens` to `4096`. It truncates overlong prompts from the front so the question and answer prefix at the end take priority over demonstrations, retaining a leading BOS token when the budget allows. It prints a warning when truncation happens and reports `truncated_prompts` and `max_prompt_tokens` with the result; record them when comparing runs.
 
 ### Engine and live-model behavior
 
