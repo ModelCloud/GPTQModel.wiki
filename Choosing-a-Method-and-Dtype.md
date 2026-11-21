@@ -48,7 +48,7 @@ Each linked method page has a practical example first, followed by mathematical 
 | **QQQ** | INT4 weights with dynamic INT8 activation execution | Hessian-based calibration; native NVIDIA CUDA and portable/MLX paths have different gates; no automatic model rotation | [QQQ](QQQ) |
 | **MACaQ / MXFP4** | Calibrated E2M1 weights and optional MXFP4 activations | Requires calibration; default transforms use `mxfp4_macaq`. Disabling both selects `mxfp4`; transform-free W4A16 supports stock MLX. | [MACaQ](MACaQ) |
 | **EXL3** | Trellis-coded weights with per-module codebooks and rates, including half-bit `mul1`, Q4NX, and R4NX | Calibration and solver resources. Packed rate excludes scales and other checkpoint tensors. Check backend support for the selected codebook and rate. | [EXL3](EXL3) |
-| **CPTC** | Calibration-free trellis coding at integer rates from 1–6 bits | Allow for block scales and padding. Native GPU execution requires NVIDIA SM80+ or ROCm RDNA4. CPU uses Torch. | [CPTC](CPTC) |
+| **CPTC** | Trellis coding at integer rates from 1–6 bits; direct packing or optional [YAQA calibration](CPTC#optional-yaqa-calibration) | YAQA needs calibration data, and the dense teacher and sketches must fit on one device. Native GPU execution requires NVIDIA SM80+ or ROCm RDNA4. CPU uses Torch. | [CPTC](CPTC) |
 | **VPTQ** | Vector-codebook compression with optional residual codebooks | Calibration and codebook optimization; codebook/index/state overhead matters, especially for small matrices | [VPTQ](VPTQ) |
 | **Paro** | Learned pairwise rotations/scaling with low-bit weights | Calibration/optimization; four-bit symmetric contract and required side tensors | [Paro](ParoQuant) |
 | **FP8 (load-only)** | Run an existing production FP8 checkpoint | No fresh FP8 weight packing, GSQ refinement, or MLX backend; FP8 weights do not imply FP8 activations | [FP8 loading](FP8-and-NVFP4#load-and-select-a-backend) |
@@ -73,14 +73,14 @@ These are **where to check**, not blanket compatibility claims.
 | **Tenstorrent cards** | [Vendor runtime and model route](Tenstorrent); distinguish XLA, TTNN, and native block-float execution | A standalone `ttbfp` CPU example proves card execution, or any Torch kernel accepts XLA |
 | **vLLM / SGLang / other engines** | Exact engine version, model support, serialized format, and [Serving](Serving) | A checkpoint GPT-QModel loads is automatically accepted by another engine |
 
-In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/2e7992a18a990dd766a47a2a125cf4d7f7909a32/.agents/skills/gptqmodel-device-families/SKILL.md).
+In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/.agents/skills/gptqmodel-device-families/SKILL.md).
 
 ### Calibration-aware choices
 
 | What you have | A useful next step | What still needs checking |
 | --- | --- | --- |
 | Representative text and time to optimize | Compare calibrated GPTQ/GPTAQ, AWQ, QQQ, MACaQ, EXL3, VPTQ, or Paro on a bounded pilot | Their optimization costs, replay needs, model restrictions, and deployment contracts differ |
-| No representative activation corpus | Start with RTN, CPTC, bitsandbytes, normal GGUF packing, or BF16 NF12 storage as appropriate | Calibration-free does not mean lossless, except BF16 NF12's codec contract |
+| No representative activation corpus | Start with RTN, direct CPTC packing, bitsandbytes, normal GGUF packing, or BF16 NF12 storage as appropriate | Calibration-free does not mean lossless, except BF16 NF12's codec contract |
 | Long-context, multilingual, code, multimodal, or MoE workloads | Match calibration length/content, modalities, masks, and routed-expert coverage to intended use | A few short generic strings cannot validate these behaviors |
 | Only a tiny test fixture | Use it as an **API demo**, then replace it before making a quality decision | Passing the call sequence is not an accuracy recipe |
 
@@ -158,6 +158,6 @@ A lower layer-reconstruction loss on calibration inputs does not guarantee bette
 
 ### Public source and next steps
 
-This guide is scoped to [source `2e7992a18`](https://github.com/ModelCloud/GPTQModel/tree/2e7992a18a990dd766a47a2a125cf4d7f7909a32), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/2e7992a18a990dd766a47a2a125cf4d7f7909a32/gptqmodel/version.py) is 7.11.6. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/2e7992a18a990dd766a47a2a125cf4d7f7909a32/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/2e7992a18a990dd766a47a2a125cf4d7f7909a32/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/2e7992a18a990dd766a47a2a125cf4d7f7909a32/gptqmodel/utils/backend.py).
+This guide is scoped to [source `d4712ee13`](https://github.com/ModelCloud/GPTQModel/tree/d4712ee139a4cf24888eda61f29d2de82877c157), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/gptqmodel/version.py) is 7.11.6. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/gptqmodel/utils/backend.py).
 
 **Next:** understand [Dtypes and Formats](Dtypes-and-Formats), run the [Quickstart](Installation-and-Quickstart), or open the chosen method's full guide above.
