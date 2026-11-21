@@ -16,7 +16,9 @@
 
 CPTC is a lossy weight quantization method. It encodes blocks of weights with a shared codebook at integer rates from 1 to 6 bits per weight. Direct packing needs no calibration data. You can opt into two-sided YAQA calibration when you have representative samples and room for a dense teacher pass. Both checkpoint layouts run on NVIDIA SM80+ or AMD RDNA4 with native kernels, or on CPU through PyTorch.
 
-This page follows [source revision `d4712ee13`](https://github.com/ModelCloud/GPTQModel/tree/d4712ee139a4cf24888eda61f29d2de82877c157). For the algorithm and research measurements, see the [CPTC paper](https://arxiv.org/abs/2611.22019) and [implementation notes](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/docs/cptc.md).
+CPTC was introduced by Muhammed Fatih Balın. Its encoder uses the tail-biting bitshift trellis construction from QTIP by Albert Tseng, Qingyao Sun, David Hou, and Christopher De Sa. [CPTC paper](https://arxiv.org/abs/2611.22019) · [QTIP paper](https://arxiv.org/abs/2406.11235)
+
+This page follows [source revision `636538591`](https://github.com/ModelCloud/GPTQModel/tree/6365385914df1eccf5cf50bc7167eb326ed3badf). See the [implementation notes](https://github.com/ModelCloud/GPTQModel/blob/6365385914df1eccf5cf50bc7167eb326ed3badf/docs/cptc.md) for algorithm details and research measurements.
 
 ## Quantize, save, and reload
 
@@ -53,6 +55,8 @@ model = AutoModelForCausalLM.from_pretrained(
 
 ## Optional YAQA calibration
 
+The calibrated path uses Sketch B and two-sided adaptive rounding from Yet Another Quantization Algorithm (YAQA), introduced by Albert Tseng, Zhaofeng Sun, and Christopher De Sa. [YAQA paper](https://arxiv.org/abs/2505.22988) · [YAQA reference implementation](https://github.com/Cornell-RelaxML/yaqa-quantization)
+
 ```python
 from gptqmodel import CPTCConfig, CalibrationConfig, GPTQModel
 
@@ -76,9 +80,9 @@ YAQA rotates the weights and sketches with signed Hadamard transforms, then uses
 | Native tiled decode and FP32 matmul | Other input shapes and dtypes on the same GPUs when the extension is available, including larger prefills and FP32 inputs. |
 | Torch tiled decode and FP32 matmul | CPU, other CUDA or ROCm architectures, or a native extension build failure. |
 
-Both tiled routes decode temporary FP32 weight tiles. The fused route applies block scales in FP32. All routes add bias to the FP32 reduction before casting the output to the input dtype. The native encoder and inference operators build on first use, and a build failure logs a warning before falling back to Torch. The declared execution level is eager, with no graph capture support. [Backend implementation](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/gptqmodel/nn_modules/qlinear/cptc.py) · [Native extension dispatch](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/gptqmodel/utils/cptc.py)
+Both tiled routes decode temporary FP32 weight tiles. The fused route applies block scales in FP32. All routes add bias to the FP32 reduction before casting the output to the input dtype. The native encoder and inference operators build on first use, and a build failure logs a warning before falling back to Torch. The declared execution level is eager, with no graph capture support. [Backend implementation](https://github.com/ModelCloud/GPTQModel/blob/6365385914df1eccf5cf50bc7167eb326ed3badf/gptqmodel/nn_modules/qlinear/cptc.py) · [Native extension dispatch](https://github.com/ModelCloud/GPTQModel/blob/6365385914df1eccf5cf50bc7167eb326ed3badf/gptqmodel/utils/cptc.py)
 
-On a host with a supported GPU, call `gptqmodel.extension.load("cptc")` to build or load the native operators explicitly and surface build errors. [Extension API](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/gptqmodel/extension.py)
+On a host with a supported GPU, call `gptqmodel.extension.load("cptc")` to build or load the native operators explicitly and surface build errors. [Extension API](https://github.com/ModelCloud/GPTQModel/blob/6365385914df1eccf5cf50bc7167eb326ed3badf/gptqmodel/extension.py)
 
 ## Encoding and checkpoint layout
 
@@ -97,4 +101,4 @@ The checkpoint uses `METHOD.CPTC` and `FORMAT.CPTC`, both serialized as `"cptc"`
 
 For YAQA, the quantization config records `yaqa` and `yaqa_seed`. Inference transforms the input before multiplying by the rotated weights and inverts the output transform before adding bias and casting to the activation dtype.
 
-The scale adds 0.25 bits per weight for a full 128-value block or 0.125 for a full 256-value block. End padding for direct packing, sign vectors for YAQA, per-layer tables, coefficients, bias, and unquantized tensors contribute to total checkpoint size. [Codec implementation](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/gptqmodel/quantization/cptc.py)
+The scale adds 0.25 bits per weight for a full 128-value block or 0.125 for a full 256-value block. End padding for direct packing, sign vectors for YAQA, per-layer tables, coefficients, bias, and unquantized tensors contribute to total checkpoint size. [Codec implementation](https://github.com/ModelCloud/GPTQModel/blob/6365385914df1eccf5cf50bc7167eb326ed3badf/gptqmodel/quantization/cptc.py)
