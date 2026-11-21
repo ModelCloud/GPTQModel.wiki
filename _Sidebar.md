@@ -26,6 +26,7 @@
 - [QQQ](QQQ)
 - [MACaQ / MXFP4](MACaQ)
 - [EXL3](EXL3)
+- [CPTC](CPTC)
 - [VPTQ](VPTQ)
 - [Paro](ParoQuant)
 - [FP8 and NVFP4](FP8-and-NVFP4)
