@@ -526,7 +526,7 @@ Extras install Python packages; they do not promise that the backend accepts you
 | `gguf` | `gguf>=0.10.0`, `llama-cpp-python>=0.3.37` plus NumPy with Python-version-specific minimums | Native ggml 1.0 integration uses the shared libraries bundled with llama-cpp-python. GPT-QModel includes its own GGUF reader, but loading a `.gguf` file goes through Transformers' GGUF integration, which needs the `gguf` package. |
 | `triton` | `triton>=3.8.0` on Python <3.15 | Triton kernels, including paths that explicitly require Triton |
 | `mlx` | `mlx>=0.32.4`, `mlx_lm>=0.32.2` | Apple Silicon / Metal |
-| `vision` | `torchvision>=0.29.2`, `timm>=1.0.22`, `einops>=0.8.1` | Vision components of ports such as DeepSeek-VL2, LLaVA-Qwen2, legacy MiniCPM-V, OpenVLA, ZDTaichu5 and InternS1 stochastic depth. LFM3-VL, Nemotron Omni and UnlimitedOCR import torchvision-backed media components when building a processor. Install a torchvision build that matches your Torch. |
+| `vision` | `torchvision>=0.29.2`, `timm>=1.0.22`, `einops>=0.8.1` | Vision components of ports such as DeepSeek-VL2, LLaVA-Qwen2, legacy MiniCPM-V, OpenVLA, ZDTaichu5 and InternS1 stochastic depth. Kimi-K2.5, LFM3-VL, Nemotron Omni and UnlimitedOCR defer torchvision-backed media imports until processor loading. Install a torchvision build that matches your Torch. |
 | `video` | `torchvision>=0.29.2`, `opencv-python-headless>=4.10.0.84`, `qwen-vl-utils>=0.0.14` | Video inputs for multimodal ports |
 | `decord` | `decord>=0.6.0` | Optional decord video reader |
 | `audio` | `librosa>=0.11.0`, `scipy>=1.15.0`, `soundfile>=0.13.1` | Audio inputs for multimodal ports |
@@ -548,7 +548,9 @@ python -m pip install -v "gptqmodel[triton]"
 python -m pip install -v "gptqmodel[mlx]"
 ```
 
-Run only the commands relevant to the chosen environment. The base Python lower bound is not an optional-backend support matrix. There is no `vllm` or `sglang` extra at this revision: an engine extra is published only when a release's Torch and Transformers pins intersect the core requirements on a supported Python. Text-only loading never imports the optional media backends; using a component without its backend raises `ImportError` naming the extra.
+Run only the commands relevant to the chosen environment. The base Python lower bound is not an optional-backend support matrix. There is no `vllm` or `sglang` extra at this revision: an engine extra is published only when a release's Torch and Transformers pins intersect the core requirements on a supported Python.
+
+Some multimodal definitions load a processor when `GPTQModel.load()` constructs the wrapper, even for text-only prompts. For example, Kimi-K2.5 loads its processor at that point and needs torchvision. Importing the bundled Kimi-K2.5 config and model classes alone leaves that dependency unloaded. See the [Kimi-K2.5 definition](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/definitions/kimi_k25.py) and [processor binding](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/ports/kimi_k25/native.py).
 
 ### Backend-specific dependency and build notes
 

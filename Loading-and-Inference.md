@@ -316,7 +316,7 @@ def load(
 | `module_tree` | `None` | Explicit module-tree override; see [Module plans](Module-Plan-Guide). |
 | `**kwargs` | Empty | Passed to the selected loader after the public dispatcher's normalization. Examples include `dtype`, `adapter` on the quantized path, or engine initialization kwargs for an external backend. Not every kwarg is valid for every path. Use the explicit loader methods for a separate `tokenizer_trust_remote_code` override; `load()` already supplies that keyword internally. |
 
-The initial `AutoConfig` probe gets the model identifier, resolved model trust, and config-selection options such as `subfolder`, `revision`, `cache_dir`, `local_files_only`, and `token`. For a private or gated Hub repository, pass `token=...` to `GPTQModel.load()` so the config probe and weight download can both authenticate. See the [loader dispatch](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/auto.py) and [config-selection options](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/hf.py).
+The initial config probe calls `load_model_config()` with the model identifier, resolved model trust, and config-selection options such as `subfolder`, `revision`, `cache_dir`, `local_files_only`, and `token`. The helper selects a package-owned config loader when one matches and otherwise delegates to Transformers' `AutoConfig`. For a private or gated Hub repository, pass `token=...` to `GPTQModel.load()` so the config probe and weight download can both authenticate. See the [loader dispatch](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/auto.py) and [config-selection options](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/hf.py).
 
 Native quantized loads reject unrecognized keyword arguments with `TypeError` and suggest a close match when available. They accept loader options such as `attn_implementation` and `offload_buffers`, as well as options supported by the active snapshot downloader. On the Hugging Face Hub path, those include `token`, `max_workers`, `local_dir`, and `endpoint`. vLLM and SGLang pass engine-specific options to their runtime. See the [accepted-key logic](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/loader.py).
 
@@ -342,7 +342,7 @@ def from_pretrained(
     ...
 ```
 
-This public method normalizes GGUF arguments and the dtype alias, loads `AutoConfig`, resolves the model definition through `check_and_get_model_definition()`, and delegates to its loader. It can redirect to `from_quantized()` when metadata already identifies supported quantization; it is not a forced-dense switch.
+This public method normalizes GGUF arguments and the dtype alias, calls `load_model_config()`, resolves the model definition through `check_and_get_model_definition()`, and delegates to its loader. It can redirect to `from_quantized()` when metadata already identifies supported quantization.
 
 That redirect preserves the caller's backend, adapter, placement, dtype/fusion kwargs, tokenizer trust, and P2P policy. A target `quantize_config` cannot apply to an already quantized source and is not forwarded. A non-AUTO `profile` raises `ValueError` on this redirect rather than being silently ignored. Prefer `load()` or an explicit `from_quantized()` call for saved quantized checkpoints.
 
@@ -479,7 +479,7 @@ models, overrides, runtime fallback, storage, and backend-specific limits.
 1. When a quantization configuration is supplied, initiates best-effort quantization-related prewarming.
 2. Normalizes a GGUF artifact into a model root and internal filename, and strips a string identifier.
 3. Resolves model-code trust and normalizes configuration, backend, and profile inputs.
-4. Loads an `AutoConfig` where appropriate. A non-directory absolute local artifact is treated specially rather than blindly passed to `AutoConfig`.
+4. Reads the selected model config with `load_model_config()` for model directories and Hub IDs. A normalized absolute local path that is not a directory skips this initial probe.
 5. Allows native float-format checkpoints to be treated as source models for re-quantization when that path is requested.
 6. Checks supported `config.quantization_config` metadata, then searches for standalone quantization configuration files locally or in the remote repository.
 7. Calls `from_quantized()` for a recognized checkpoint; otherwise calls `from_pretrained()`.
@@ -513,7 +513,7 @@ There are two related but different mechanisms:
 
 | Stage | Files/metadata examined |
 |---|---|
-| Public `load()` detection | Supported `quantization_config` in `AutoConfig`, or discovery of `quantize_config.json` / `quant_config.json` in the selected checkpoint. |
+| Public `load()` detection | Supported `quantization_config` in the selected model config, or discovery of `quantize_config.json` / `quant_config.json` in the selected checkpoint. |
 | Quantized loader's configuration reader | `QuantizeConfig.from_pretrained()` checks `quantize_config.json`, then `quant_config.json`, then `config.json`; for the last file it reads its `quantization_config` member. |
 
 `quantize_config.json` is the canonical filename (`QUANT_CONFIG_FILENAME`). Do not confuse it with `quant_config.json`, which is supported for compatibility, or invent a `quantization_config.json` requirement. If none of the three files exists, `QuantizeConfig.from_pretrained()` raises `ValueError` naming the checkpoint directory. If a file exists but its metadata is missing or malformed, parsing or validation can still fail.
@@ -525,6 +525,8 @@ For sidecar-only legacy checkpoints, `GPTQModel.load()` looks inside the request
 `subfolder="nested/checkpoint"` selects one repo-relative checkpoint directory. Model-definition detection, configuration, quantization metadata, weights, tokenizer, and checkpoint-relative adapter manifests resolve against the same subfolder and requested `revision`. The wrapper also uses the nested directory as its `model_local_path`, so processor and auxiliary-file lookups use the selected checkpoint rather than the repository root. The vLLM and SGLang runtime paths receive that directory too. This applies to downloaded Hub snapshots and local directories. Absolute paths, drive prefixes, backslashes, traversal segments, and existing symlink escapes are rejected.
 
 Package-owned ports take precedence over `auto_map` during model loading and reconstruction. Checkpoint Python requires explicit permission for supported fallback paths. Remote adapters use [separate controls](#loading-adapters-safely).
+
+When `save()` rebuilds an export shell for a loaded quantized model, it rereads the config from the resolved checkpoint source using the selectors captured at load time, including `subfolder` and the normalized `gguf_file` when applicable. A missing or malformed selected config stops the save. Repair that config and retry. See [checkpoint config selection](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/checkpoint-config-selection.md).
 
 Loader dtype aliases normalize `"bfloat16"` and `"torch.bfloat16"` to the same Torch dtype; invalid dtype names fail explicitly. Saved-model reconstruction and resaving use the checkpoint/model dtype, including quantized bias slots, rather than routing BF16/FP32 state through FP16 placeholders. This prevents range loss before weights or biases are copied. Explicit dtype conversion remains the caller's choice, subject to the selected kernel's supported dtypes.
 
