@@ -519,7 +519,7 @@ An import-time `UnsafeTorchVersionError` comes from the pre-import runtime gate,
 | BitBLAS extra | `==0.1.0.post1` |
 | Triton extra | `>=3.8.0`, Python `<3.15` |
 
-These come from `requirements.txt` and `pyproject.toml`. There is no single checked-in universal Optimum/Transformers/external-engine compatibility matrix. The `vllm` and `sglang` extras explicitly carry their own dependency pins; use dedicated environments when they conflict. Do not repair a resolver conflict by installing with `--no-deps` and then assume the resulting environment is supported.
+These come from `requirements.txt` and `pyproject.toml`. The current package metadata omits the `vllm` and `sglang` extras. Use dedicated engine environments and check each engine release's Torch and Transformers pins before combining it with GPT-QModel. See [Serving](Serving#installation-and-version-boundaries).
 
 Recommended diagnosis:
 

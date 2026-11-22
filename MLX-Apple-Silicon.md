@@ -64,8 +64,8 @@ The `mlx` optional dependency group in `pyproject.toml` declares:
 | Dependency | Requirement |
 | --- | --- |
 | MLX | `mlx>=0.32.4` |
-| MLX-LM, Python < 3.11 | `mlx_lm>=0.31.3` |
-| MLX-LM, Python >= 3.11 | `mlx_lm>=0.32.2` |
+| MLX-LM | `mlx_lm>=0.32.2` |
+| NumPy | `numpy>=2.4.6` on Python 3.11 and `numpy>=2.5.4` on Python 3.12 and later |
 
 ```bash
 pip install 'gptqmodel[mlx]' --no-build-isolation

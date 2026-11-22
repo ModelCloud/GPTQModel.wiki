@@ -638,7 +638,7 @@ Remote image/audio/video fetches accept only HTTP(S), validate the initial URL a
 | Component | Verified requirement / constraint |
 |---|---|
 | Core source revision | `requirements.txt` declares `torch>=2.15.0`, `transformers>=5.23.0,<5.24`, `defuser>=0.0.33`, and `tokenicer>=0.0.21`. Vision, video and audio components of the ports need the `vision`, `video`, `audio` or `minicpm-o` extras; see [optional extras](Installation-and-Quickstart#optional-extras-exact-names-and-requirements). Defuser 0.0.33 supports Inkling 2 Mini expert layouts. |
-| Images | PIL/Pillow and requests are imported by `utils/image.py`; this revision requires `requests>=2.34.2`, Pillow >=12.3.0 on Python <3.11 or >=13.0.0 on Python >=3.11. |
+| Images | `utils/image.py` imports PIL and requests. Core requirements include `pillow>=13.0.0` and `requests>=2.34.2`. |
 | Audio files/resampling | `librosa>=0.11.0` is the utility's install hint; a missing library raises `ValueError` when decoding is required. |
 | Remote audio | `audioread>=3.1.0` install hint plus the selected audioread FFmpeg backend. |
 | Video audio-stream check | `av>=16.0.1` install hint. Qwen2.5 Omni declares all three audio package versions in `require_pkgs`. |

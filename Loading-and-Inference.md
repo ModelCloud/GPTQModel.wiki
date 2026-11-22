@@ -634,7 +634,7 @@ For MLX, `generate()` now accepts `prompt`/`prompts`/`input_ids`, `max_new_token
 | Tokenicer | `tokenicer>=0.0.21` in `requirements.txt`. Tokenizer normalization can change independently of quantized math. |
 | Triton extra | `triton>=3.8.0` for Python `<3.15`. Installing it does not make a CUDA-only kernel run on every device. |
 | CUDA/ROCm | Match the chosen kernel and PyTorch build. ROCm uses `cuda` devices in PyTorch, but has separate availability/capability checks. There is no single universal CUDA/ROCm minimum enforced by `GPTQModel.load()` itself. |
-| MLX extra | `mlx>=0.32.4`; `mlx_lm>=0.31.3` for Python `<3.11`, otherwise `mlx_lm>=0.32.2`. The loader performs its MLX conversion/runtime path and requires those optional packages. See [MLX Apple Silicon](MLX-Apple-Silicon). |
+| MLX extra | `mlx>=0.32.4` and `mlx_lm>=0.32.2`. The MLX conversion and runtime path requires both packages. See [MLX Apple Silicon](MLX-Apple-Silicon). |
 | vLLM/SGLang | Optional engines with their own dependency/hardware matrices and distinct accepted formats. Use a dedicated engine environment; see [Serving](Serving). |
 
 ## Environment variables and inference controls

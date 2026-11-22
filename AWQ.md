@@ -96,7 +96,7 @@ model.quantize(CalibrationConfig(dataset=calibration, batch_size=1))
 model.save("./llama-awq")
 ```
 
-The model ID is illustrative and requires access to that model. The 128 examples and character filter are example dataset choices, not AWQ API defaults or a guarantee of calibration quality. `GPTQModel.load()` defaults to `trust_remote_code=False`; enable remote code only when you have reviewed and trust it. See [Installation and quickstart](Installation-and-Quickstart) and [Quantization lifecycle](Quantization-Lifecycle) for dataset preparation and the general workflow.
+The model ID is illustrative and requires access to that model. The 128 examples and character filter are example dataset choices, not AWQ API defaults or a guarantee of calibration quality. This example uses GPT-QModel's bundled Llama implementation with the default `trust_remote_code=False`. See [Installation and quickstart](Installation-and-Quickstart) and [Quantization lifecycle](Quantization-Lifecycle) for dataset preparation and the general workflow.
 
 For native AWQ checkpoints with expanded per-expert packed weights or `dynamic` overrides, use `GPTQModel.load()`. GPT-QModel no longer installs a bridge around Transformers' AWQ weight-loading hooks: plain Transformers' linear-only replacement can leave fused experts randomly initialized despite a completed load, and the writer emits an `hf_compat_warnings` entry for these layouts at save time. Plain AWQ checkpoints keep Transformers' own path. See the [loader contract](HuggingFace-Integration#-loader-contract-and-transformers-523-ports).
 
@@ -857,7 +857,7 @@ For the AVX512 AWQ backend, compiled eval-mode forwards that need gradients use 
 
 ### MLX on Apple Silicon
 
-MLX inference is selected with `BACKEND.MLX`, not an `AWQ_MLX` enum. Validation requires macOS (`Darwin`), `arm64`, importable `mlx.core`/`mlx_lm`, and available Metal. The optional dependency group in this revision declares `mlx>=0.32.4`, with `mlx_lm>=0.31.3` for Python < 3.11 and `mlx_lm>=0.32.2` for Python >= 3.11. Install the extras matching the release:
+MLX inference is selected with `BACKEND.MLX`, not an `AWQ_MLX` enum. Validation requires macOS (`Darwin`), `arm64`, importable `mlx.core`/`mlx_lm`, and available Metal. The `mlx` extra declares `mlx>=0.32.4` and `mlx_lm>=0.32.2`.
 
 ```bash
 pip install 'gptqmodel[mlx]'

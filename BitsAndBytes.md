@@ -74,7 +74,7 @@ This page describes [source revision 8d42d0c29](https://github.com/ModelCloud/GP
 | Torch runtime | CPU, NVIDIA CUDA, or AMD ROCm through HIP with a compatible BitsAndBytes build; FP16/BF16/FP32 compute declarations; no automatic padding, no training support, no adapters |
 | CPU packed four-bit optimization | Explicit opt-in, available BNB private packing helpers, AVX512-BF16 support, BF16 compute, compatible row/weight/thread geometry, and accuracy gate |
 | MLX runtime | Apple Silicon (`Darwin`, `arm64`), Metal, `mlx`, and `mlx_lm`; install `gptqmodel[mlx]` |
-| MLX extra versions | `mlx>=0.32.4`; `mlx_lm>=0.31.3` on Python <3.11 or `>=0.32.2` on Python ≥3.11 |
+| MLX extra versions | `mlx>=0.32.4` and `mlx_lm>=0.32.2` |
 
 The package-extra minimum and the kernel's internal compatibility floor are deliberately reported separately. A class declaring CPU/CUDA/ROCm and all platforms does not guarantee that every upstream BitsAndBytes build implements every device/dtype/operation. ROCm uses the CUDA-facing device namespace and the same `BACKEND.BITSANDBYTES`, not a separate backend name. The fused RDNA4 path still needs a working BitsAndBytes installation for packing and state handling; verify upstream HIP wheel/build support.
 
