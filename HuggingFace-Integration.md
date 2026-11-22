@@ -352,7 +352,7 @@ See the [interop contract](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c2
 | Layer | Source | Responsibility |
 | --- | --- | --- |
 | Public factory | `gptqmodel/models/auto.py` | `GPTQModel.load`, `from_pretrained`, `from_quantized`, method/backend dispatch, GGUF input normalization |
-| HF compatibility | `gptqmodel/utils/hf.py` | Config dtype migration, native-vs-remote-code decisions, remote model compatibility, tokenizer loading, generation config sanitation, meta-device shells |
+| Model loading helpers | `gptqmodel/utils/hf.py` | Config loading and dtype normalization, model implementation selection, tokenizer loading, generation config sanitation, meta-device shells |
 | Hub facade | `gptqmodel/utils/hub.py` | Shared download, discovery, and repository helpers |
 | Alternative model host | `gptqmodel/utils/modelscope.py`, `models/loader.py` | Explicitly enabled ModelScope download |
 | Construction guard | `gptqmodel/__init__.py`, `gptqmodel/utils/torch.py` | The pass-through model-global-state guard; the only wrapper around Transformers |
@@ -382,14 +382,11 @@ def normalize_torch_dtype_kwarg(
     explicit_dtype: Any = _MISSING,
 ) -> Any:
     ...
-
-def normalize_hf_config_compat(config: Any, *, trust_remote_code: bool = False) -> None:
-    ...
 ```
 
-`get_hf_config_dtype` prefers modern `config.dtype`; if absent it reads legacy `torch_dtype`. When modern `dtype` is `None`, it checks genuinely stored legacy metadata in `__dict__` rather than reading a deprecated property. A resulting `None` is returned unchanged. It accepts `torch.dtype` values and resolves strings by literal `getattr(torch, value)`; a missing attribute or an unsupported non-string value raises `ValueError`. This helper does not strip a `"torch."` prefix or check that a resolved attribute is itself a dtype. Use a real dtype such as `torch.float16` or an unprefixed dtype name such as `"float16"`.
+`get_hf_config_dtype` reads `config.dtype` first and falls back to `torch_dtype` if the modern attribute is absent. When `dtype` is `None`, it checks for stored legacy metadata in `__dict__`. It accepts `torch.dtype` values and strings such as `"float16"` or `"torch.float16"`, trimming whitespace and the optional `torch.` prefix. The resolved value must be a `torch.dtype`, otherwise the helper raises `ValueError`. If neither field supplies a value, it returns `None`.
 
-`normalize_torch_dtype_kwarg` consumes deprecated `torch_dtype`, warns once, and normalizes to `dtype`. A missing, `None`, or `"auto"` modern dtype can be replaced by the legacy argument. Otherwise any unequal legacy value raises `ValueError`, including legacy `None` or `"auto"`; the function compares values directly rather than resolving dtype names first. With `explicit_dtype` supplied it returns the chosen value instead of inserting `kwargs["dtype"]`. Use `dtype=` in new code.
+`normalize_torch_dtype_kwarg` consumes deprecated `torch_dtype`, warns once, and normalizes to `dtype`. It resolves both arguments before comparing them, so `dtype=torch.float16` and `torch_dtype="torch.float16"` agree. A missing, `None`, or `"auto"` modern dtype can be replaced by the legacy argument. An explicit modern dtype and a different resolved legacy value raise `ValueError`. With `explicit_dtype` supplied, the helper returns the chosen value. Otherwise it writes the chosen value to `kwargs["dtype"]` when a dtype argument was provided.
 
 <a id="native-support-takes-precedence-over-remote-model-code"></a>
 
@@ -437,7 +434,7 @@ GPT-QModel requires `transformers>=5.23.0,<5.24` and quantizes, runs inference a
 
 Every `MODEL_MAP` definition loads through a `LocalModelLoader` (`gptqmodel/models/local.py`) whose config and modeling code live in `gptqmodel/models/ports/<port>/`, including models Transformers implements natively. Ports import Transformers framework infrastructure only, never `transformers.models.*`, and carry no backward-compatibility code (no `cache_position`, tuple or legacy caches, `rope_scaling` reads or version checks). Released configs with old field names are converted once at config-parse time.
 
-Implementation selection follows this order:
+`load_model_config(model_id_or_path, *, trust_remote_code=False, **kwargs)` reads the checkpoint configuration data first and reuses the selected revision, subfolder and authentication options for loading. It calls the package-owned loader when one matches and otherwise delegates to Transformers' `AutoConfig`. For GGUF it uses the selected `gguf_file` through trust preflight and config construction. Implementation selection follows this order:
 
 | Checkpoint | Implementation used |
 | --- | --- |

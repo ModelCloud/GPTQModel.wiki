@@ -658,7 +658,7 @@ class DeepSeekOCR2QModel(BaseQModel):
 - **Base weights (Hugging Face):** [`deepseek-ai/DeepSeek-V2`](https://huggingface.co/deepseek-ai/DeepSeek-V2), [`deepseek-ai/DeepSeek-V2-Lite`](https://huggingface.co/deepseek-ai/DeepSeek-V2-Lite)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
 - **Definition:** [`gptqmodel/models/definitions/deepseek_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/definitions/deepseek_v2.py)
-- **Summary:** DeepSeek-V2 MLA + MoE models.
+- **Summary:** DeepSeek-V2 MLA + MoE models. When the checkpoint enables `norm_topk_prob` and selects more than one expert per token, the bundled router normalizes the selected probabilities before multiplying by `routed_scaling_factor`. See the [DeepSeek-V2 port](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/ports/deepseek_v2/modeling_deepseek_v2.py#L46-L71).
 
 ```text
 class DeepSeekV2QModel(BaseQModel):

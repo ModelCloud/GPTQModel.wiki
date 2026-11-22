@@ -376,7 +376,7 @@ Source: [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blo
 | `GPTQModel.load(...)` | Automatic source/quantized dispatch. A dictionary `quantize_config` is converted to `QuantizeConfig`. |
 | `GPTQModel.from_pretrained(model_id_or_path, quantize_config, backend=BACKEND.AUTO, profile=PROFILE.AUTO, trust_remote_code=False, p2p=None, **model_init_kwargs)` | Select a definition and prepare a source model; already-supported quantized configurations may redirect to `from_quantized()`. |
 | `GPTQModel.from_quantized(model_id_or_path, device_map=None, device=None, backend=BACKEND.AUTO, adapter=None, trust_remote_code=False, allow_remote_adapter=False, adapter_revision=None, adapter_sha256=None, p2p=None, **kwargs)` | Select a definition and load a quantized checkpoint/runtime. |
-| `check_and_get_model_definition(model_dir, trust_remote_code=False, **config_load_kwargs)` | Load `AutoConfig`, resolve `model_type` with exact/case-folded registry lookup, or return `BaseQModel` for unknown types. |
+| `check_and_get_model_definition(model_dir, trust_remote_code=False, **config_load_kwargs)` | Use `load_model_config` to select the config class, then resolve `model_type` case-insensitively. Unknown types fall back to `BaseQModel`. |
 
 The table abbreviates type annotations; the copied `load()` declaration above is the complete public dispatch signature. Do not confuse its `device` and `device_map` arguments with quantization worker pools.
 
