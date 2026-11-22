@@ -431,7 +431,7 @@ def __init__(
 
 The class discovers accelerator/CPU devices or accepts an explicit device iterable, establishes per-thread device contexts, and schedules callables with futures. Worker policies include `cpu`, `mps`, `cuda:per`, `xpu:per`, `npu:per`, and per-ordinal overrides such as `cuda:0`. Virtual aliases share parent-device locks. Unspecified devices default to one worker.
 
-GPT-QModel no longer patches Triton's autotuner process-wide. Thread-safe JIT and autotuning for GPT-QModel's own kernels go through the package-owned `gptqmodel.utils.triton_jit.jit` wrapper, and Triton itself is left as it ships. See [triton_jit.py](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/triton_jit.py).
+The package-owned `gptqmodel.utils.triton_jit.jit` wrapper serializes cold compiles for kernels that use it and rechecks the kernel cache under the lock. Concurrent calls for the same cache key can reuse the first compile. See [triton_jit.py](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/triton_jit.py).
 
 | API / facility | Behavior |
 | --- | --- |
