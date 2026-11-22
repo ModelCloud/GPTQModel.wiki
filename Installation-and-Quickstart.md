@@ -49,13 +49,13 @@ Not sure what W4A16 means? [What is Quantization?](What-Is-Quantization) explain
 
 ## ✅ Before you begin
 
-- Use Python **3.10+**, with a patched Torch release matching your OS and hardware: **2.13.x or >=2.15.0**. Python 3.10 uses the 2.13.x line in this revision's requirements. See [the runtime safety gate](#pytorch-runtime-safety-gate).
+- Use Python **3.11+** with a Torch **>=2.15.0** build matching your OS and hardware, and Transformers **5.23** (`transformers>=5.23.0,<5.24`). See [the runtime safety gate](#pytorch-runtime-safety-gate) and [Transformers 5.23 pin](#transformers-523-pin-and-model-ports).
 - Install the appropriate **NVIDIA CUDA** or **AMD ROCm** Torch build before judging GPU availability. ROCm uses Torch's `cuda:N` runtime spelling; that does not grant support for NVIDIA-only kernels. [Platform details](#hardware-and-operating-systems) cover CPU, Apple, Intel, Ascend, Windows, and Tenstorrent.
 - Plan model/download access and disk space. Quantizing needs the source weights, calibration inputs, solver workspaces, and export/offload storage—not just the size of the final 4-bit weights.
 - Native package extensions may JIT-compile at first use. A working compiler and matching CUDA/HIP development toolkit may be required even after pip succeeds. Dedicated serving engines should use separate environments.
 
 
-Public source for this guide: [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/4682e21d9d8473a3524980a186a0f8d281dcce58/pyproject.toml) · [requirements.txt](https://github.com/ModelCloud/GPTQModel/blob/4682e21d9d8473a3524980a186a0f8d281dcce58/requirements.txt) · [gptqmodel/version.py](https://github.com/ModelCloud/GPTQModel/blob/4682e21d9d8473a3524980a186a0f8d281dcce58/gptqmodel/version.py) · [docs/quantization-guide.md](https://github.com/ModelCloud/GPTQModel/blob/4682e21d9d8473a3524980a186a0f8d281dcce58/docs/quantization-guide.md). Examples and declarations target [revision `4682e21d9`](https://github.com/ModelCloud/GPTQModel/tree/4682e21d9d8473a3524980a186a0f8d281dcce58).
+Public source for this guide: [pyproject.toml](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/pyproject.toml) · [requirements.txt](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/requirements.txt) · [gptqmodel/version.py](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/version.py) · [docs/quantization-guide.md](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/quantization-guide.md). Examples and declarations target [revision `8d42d0c29`](https://github.com/ModelCloud/GPTQModel/tree/8d42d0c291e3dd464fac0ef328bf934a656c8200).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -388,31 +388,33 @@ The first examples are complete above. Use this reference when selecting a diffe
 
 ## Requirements and platform selection
 
-On ROCm, package import defaults `ROCBLAS_USE_HIPBLASLT=0` **before the first BLAS operation** for cross-process quantization reproducibility on the tested ROCm 10.1/gfx1201 stack. An explicit caller value, including an empty string, is preserved; importing after BLAS initialization cannot change the established choice. The ROCm allocator default is `expandable_segments:False`, with no package-set split cap or garbage-collection threshold. See [allocator guidance](Memory-Offload-and-Multi-GPU#cuda-allocator-defaults-and-wide-layer-ooms) and [ROCm startup details](https://github.com/ModelCloud/GPTQModel/blob/4682e21d9d8473a3524980a186a0f8d281dcce58/docs/rocm-default-environment.md).
+On ROCm, package import defaults `ROCBLAS_USE_HIPBLASLT=0` **before the first BLAS operation** for cross-process quantization reproducibility on the tested ROCm 10.1/gfx1201 stack. An explicit caller value, including an empty string, is preserved; importing after BLAS initialization cannot change the established choice. The ROCm allocator default is `expandable_segments:False`, with no package-set split cap or garbage-collection threshold. See [allocator guidance](Memory-Offload-and-Multi-GPU#cuda-allocator-defaults-and-wide-layer-ooms) and [ROCm startup details](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/rocm-default-environment.md).
 
 The per-run ROCm BLAS policy is separate. By default, Paro and any run with EoRA select rocBLAS for reproducibility, including AWQ with EoRA. Plain AWQ and RTN select hipBLASLt. See [ROCm quantization settings](QuantizeConfig-Reference).
 
 ### Python and core packages
 
-`pyproject.toml` declares Python **>=3.10**. Its classifiers list Python 3.10 through 3.14. Python eligibility does not imply that every optional backend has wheels for the same versions.
+`pyproject.toml` declares Python **>=3.11**. Its classifiers list Python 3.11 through 3.14; Python 3.10 is no longer supported. Python eligibility does not imply that every optional backend has wheels for the same versions.
 
 Runtime dependencies come from `requirements.txt`. The exact declarations in this revision are:
 
 | Dependency | Requirement |
 | --- | --- |
-| `torch` | `>=2.13.0,<2.14.0` on Python <3.11; `>=2.15.0` on Python >=3.11 |
-| `transformers` | `>=5.20.2` on Python <3.11; `>=5.23` on Python >=3.11 |
+| `torch` | `>=2.15.0` |
+| `transformers` | `>=5.23.0,<5.24` |
 | `accelerate` | `>=1.15.0` |
 | `safetensors` | `>=0.8.0` |
-| `filelock` | `>=4.1.0` on Python <3.11; `>=4.2.4` on >=3.11 |
+| `filelock` | `>=4.2.4` |
 | `threadpoolctl` | `>=3.8.0` |
 | `packaging` | `>=26.3` |
 | `device-smi` | `>=0.5.7` |
 | `protobuf` | `>=7.36.2` |
-| `pillow` | `>=12.3.0` on Python <3.11; `>=13.0.0` on >=3.11 |
+| `pillow` | `>=13.0.0` |
 | `requests` | `>=2.34.2` |
 | `pypcre` | `>=0.6.6` |
-| `tokenicer` | `>=0.0.14` |
+| `tokenicer` | `>=0.0.21` |
+| `tiktoken` | `>=0.12.0` |
+| `sentencepiece` | `>=0.2.1` |
 | `logbar` | `>=0.4.16` |
 | `jinja2` | `>=3.1.6` |
 | `ninja` | `>=1.13.2` |
@@ -423,11 +425,17 @@ Runtime dependencies come from `requirements.txt`. The exact declarations in thi
 
 The package build uses `setuptools.build_meta` with `setuptools>=84.2.1,<85`. `setup.py` reads the version from `gptqmodel/version.py`, discovers packages, and includes extension sources. It does not compile every inference kernel during `pip install`; many native extensions are built on first use.
 
-NumPy, Maturin, PyArrow, and Dill are no longer direct base requirements. The `gguf`, `bitblas`, and `mlx` extras still declare NumPy (Python <3.11: `>=2.2.6`; >=3.11,<3.12: `>=2.4.6`; >=3.12: `>=2.5.4`). Core packing, tensor-byte extraction, and calibration conversion use Torch/Python without requiring NumPy. This does not make the full package import NumPy-free: Transformers still imports it, and integrations can install these packages transitively. The standalone `ttbfp` Python interface also uses NumPy.
+NumPy, Maturin, PyArrow, and Dill are no longer direct base requirements. The `gguf`, `bitblas`, and `mlx` extras still declare NumPy (Python <3.12: `>=2.4.6`; >=3.12: `>=2.5.4`). Core packing, tensor-byte extraction, and calibration conversion use Torch/Python without requiring NumPy. This does not make the full package import NumPy-free: Transformers still imports it, and integrations can install these packages transitively. The standalone `ttbfp` Python interface also uses NumPy.
 
-The current Defuser minimum includes Inkling 2 Mini expert layout support and Transformers 5.22 GLM-4.x MoE router-tuple handling. Defuser 0.0.30 added `granitemoe_swa` expert defusion, and 0.0.29 added the `afmoe` and `bailing_hybrid` registrations. If quantization reports missing routed projections, check the installed Defuser version.
+The current Defuser minimum includes Inkling 2 Mini expert layout support and GLM-4.x MoE router-tuple handling. Defuser 0.0.30 added `granitemoe_swa` expert defusion, and 0.0.29 added the `afmoe` and `bailing_hybrid` registrations. If quantization reports missing routed projections, check the installed Defuser version.
 
 `xxhash` supplies XXH3-128 shard integrity checks for the low-level [disk-backed layer-output store](Memory-Offload-and-Multi-GPU#disk-backed-layer-output-sequences). It is a base requirement, not a separate extra or a switch enabling activation offload in the normal looper.
+
+### Transformers 5.23 pin and model ports
+
+GPT-QModel requires `transformers>=5.23.0,<5.24` and quantizes, runs inference and trains only on the Transformers 5.23 ABI. The pin covers one minor release on purpose, and moving to another minor is a deliberate re-vendor of the ports with parity tests. Do not widen it locally.
+
+Every supported model loads through a package-owned `LocalModelLoader` whose config and modeling code live in `gptqmodel/models/ports/`, including models Transformers implements natively. Checkpoint `auto_map` cannot override that loader. Unsupported checkpoint Python needs both `trust_remote_code=True` and `GPTQ_BYPASS_SAFETY_CHECKS=1`. GPT-QModel does not patch Transformers, so load GPT-QModel checkpoints with `GPTQModel.load`; plain `AutoModelForCausalLM.from_pretrained` supports only what Transformers itself supports. See [Hugging Face Integration](HuggingFace-Integration#-loader-contract-and-transformers-523-ports) and the [port policy](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/transformers5-model-ports.md).
 
 ### PyTorch runtime safety gate
 
@@ -438,9 +446,9 @@ Importing `gptqmodel` now runs `gptqmodel/_torch_safety.py` before package utili
 | `GHSA-rrmf-rvhw-rf47` (`CVE-2025-3000`), `torch.jit.script` memory corruption | Releases before `2.13.0` / `2.13.0` |
 | `GHSA-v32g-mr63-3j83`, `torch.load(weights_only=True)` arbitrary file read | `2.14.x` / `2.15.0` |
 
-Supported final-release ranges are **2.13.x or >=2.15.0**, not simply >=2.13.0. CUDA/ROCm local version suffixes do not hide an affected release; prereleases of a patch boundary remain affected, and unparseable versions fail closed. Python 3.10 requirements use the 2.13.x line because 2.15.0 has no CPython 3.10 wheel. Python 3.11+ requirements select >=2.15.0.
+The gate clears final releases **2.13.x or >=2.15.0**, not simply >=2.13.0. CUDA/ROCm local version suffixes do not hide an affected release; prereleases of a patch boundary remain affected, and unparseable versions fail closed. With Python 3.10 support removed, `requirements.txt` installs `torch>=2.15.0`.
 
-Upgrade to a patched runtime rather than disabling the check. `GPTQ_BYPASS_SAFETY_CHECKS=1` is an explicitly unsupported, pre-import override for controlled pinned environments; it does not repair vulnerabilities. The [isolated Tenstorrent vendor stack](Tenstorrent#install-the-tenstorrent-runtime) documents its required exception. See the [runtime gate and advisory details](https://github.com/ModelCloud/GPTQModel/blob/4682e21d9d8473a3524980a186a0f8d281dcce58/docs/torch-runtime-safety-gate.md).
+Upgrade to a patched runtime rather than disabling the check. `GPTQ_BYPASS_SAFETY_CHECKS=1` is an explicitly unsupported, pre-import override for controlled pinned environments; it does not repair vulnerabilities. The [isolated Tenstorrent vendor stack](Tenstorrent#install-the-tenstorrent-runtime) documents its required exception. See the [runtime gate and advisory details](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/torch-runtime-safety-gate.md).
 
 ### Hardware and operating systems
 
@@ -468,7 +476,7 @@ ExLlamaV2 GPTQ/AWQ and VPTQ CUDA availability/registry gates reject ROCm **befor
 
 AllSpark adds an explicit W8A16 route for NVIDIA compute capability 8.0–12.0 and ROCm **gfx1200/gfx1201**. This does not extend support to every RDNA4 GPU; see the per-channel, layout, and shape constraints in [Inference Backends](Inference-Backends).
 
-Its CUDA JIT build resolves cuBLAS to an absolute library path from the toolkit or NVIDIA wheel directories, including versioned files such as `libcublas.so.13` when `libcublas.so` is absent. This avoids `cannot find -lcublas` on supported wheel-based installations; if no library resolves, the linker retains `-lcublas`. A compatible compiler/toolkit and the usual AllSpark hardware checks are still required. See the [linker helper](https://github.com/ModelCloud/GPTQModel/blob/4682e21d9d8473a3524980a186a0f8d281dcce58/gptqmodel/utils/allspark.py).
+Its CUDA JIT build resolves cuBLAS to an absolute library path from the toolkit or NVIDIA wheel directories, including versioned files such as `libcublas.so.13` when `libcublas.so` is absent. This avoids `cannot find -lcublas` on supported wheel-based installations; if no library resolves, the linker retains `-lcublas`. A compatible compiler/toolkit and the usual AllSpark hardware checks are still required. See the [linker helper](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/allspark.py).
 
 The experimental W4A FP8 stream requires Linux CUDA SM89+ and Triton with the Gluon `mma_v2` FP8 GEMM (the API first appears in Triton 3.6.0); activation packing runs on older Triton builds, but the GEMM launch raises a named error. The NVFP4 stream documents the GB10/SM121 path; its validator requires compute capability >=12.1 and native Torch FP4/block-scaled GEMM APIs, and its plain-`tl.jit` packer does not need Gluon. These are **not** the requirements for ordinary GPTQ W4A16. See [FP8 and NVFP4](FP8-and-NVFP4).
 
@@ -477,7 +485,7 @@ The experimental W4A FP8 stream requires Linux CUDA SM89+ and Triton with the Gl
 ```bash
 git clone https://github.com/ModelCloud/GPTQModel.git
 cd GPTQModel
-git checkout --detach 4682e21d9d8473a3524980a186a0f8d281dcce58
+git checkout --detach 8d42d0c291e3dd464fac0ef328bf934a656c8200
 python -m pip install -v .
 ```
 
@@ -491,9 +499,9 @@ apt install python3-dev
 
 Installing system packages requires the appropriate OS permissions. Other operating systems use their own compiler and Python-header installation procedures. Native JIT extensions additionally require the relevant C++/CUDA/HIP toolchain; installing Python headers alone is not a complete GPU build setup.
 
-The Triton autotuner concurrency patch resolves waiting callers even if configuration pruning raises: the error is propagated, the in-flight entry is cleared, and a later same-key call can retry rather than hanging on an unresolved event. This is failure recovery, not a new tuning flag or a guarantee that every Triton build supports free-threaded Python. See [concurrency contracts](https://github.com/ModelCloud/GPTQModel/blob/4682e21d9d8473a3524980a186a0f8d281dcce58/docs/concurrency.md).
+The Triton autotuner concurrency patch resolves waiting callers even if configuration pruning raises: the error is propagated, the in-flight entry is cleared, and a later same-key call can retry rather than hanging on an unresolved event. This is failure recovery, not a new tuning flag or a guarantee that every Triton build supports free-threaded Python. See [concurrency contracts](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/concurrency.md).
 
-ROCm GPTQ and AllSpark HIP JIT builds stage their source trees into the writable build cache before hipification, so generated HIP files do not modify a checkout or require writable site-packages. Fingerprinting reads authoritative sources without staging writes; staging happens under the cross-process build lock and replaces the current tree, dropping deleted files instead of retaining stale headers. A waiter that times out does not modify another process's staged sources. Keep the configured build cache outside the source tree and writable; this does not remove compiler/SDK requirements. See [HIP JIT source staging](https://github.com/ModelCloud/GPTQModel/blob/4682e21d9d8473a3524980a186a0f8d281dcce58/docs/hip-jit-source-staging.md).
+ROCm GPTQ and AllSpark HIP JIT builds stage their source trees into the writable build cache before hipification, so generated HIP files do not modify a checkout or require writable site-packages. Fingerprinting reads authoritative sources without staging writes; staging happens under the cross-process build lock and replaces the current tree, dropping deleted files instead of retaining stale headers. A waiter that times out does not modify another process's staged sources. Keep the configured build cache outside the source tree and writable; this does not remove compiler/SDK requirements. See [HIP JIT source staging](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/hip-jit-source-staging.md).
 
 An optional dependency can be selected for a source installation in the same way as a wheel installation:
 
@@ -517,16 +525,21 @@ Extras install Python packages; they do not promise that the backend accepts you
 | --- | --- | --- |
 | `bitblas` | `bitblas==0.1.0.post1` | BitBLAS integration; use compatible method/layout/hardware |
 | `bitsandbytes` | `bitsandbytes>=0.50.2` | Native BitsAndBytes 4-/8-bit recipes |
-| `gguf` | `llama-cpp-python>=0.3.37` plus NumPy with Python-version-specific minimums | Native ggml 1.0 integration uses the shared libraries bundled with llama-cpp-python. GPT-QModel includes its own GGUF reader. |
+| `gguf` | `gguf>=0.10.0`, `llama-cpp-python>=0.3.37` plus NumPy with Python-version-specific minimums | Native ggml 1.0 integration uses the shared libraries bundled with llama-cpp-python. GPT-QModel includes its own GGUF reader, but loading a `.gguf` file goes through Transformers' GGUF integration, which needs the `gguf` package. |
 | `triton` | `triton>=3.8.0` on Python <3.15 | Triton kernels, including paths that explicitly require Triton |
-| `vllm` | `vllm>=0.30.0,<0.31` on Python 3.10 only | On Python 3.11+, the extra installs no engine. See [Serving](Serving#installation-and-version-boundaries). |
-| `mlx` | `mlx>=0.32.4`; `mlx_lm>=0.31.3` on Python <3.11, otherwise `mlx_lm>=0.32.2` | Apple Silicon / Metal |
+| `mlx` | `mlx>=0.32.4`, `mlx_lm>=0.32.2` | Apple Silicon / Metal |
+| `vision` | `torchvision>=0.29.2`, `timm>=1.0.22`, `einops>=0.8.1` | Vision components of ports such as DeepSeek-VL2, LLaVA-Qwen2, legacy MiniCPM-V, OpenVLA, ZDTaichu5 and InternS1 stochastic depth. Install a torchvision build that matches your Torch. |
+| `video` | `torchvision>=0.29.2`, `opencv-python-headless>=4.10.0.84`, `qwen-vl-utils>=0.0.14` | Video inputs for multimodal ports |
+| `decord` | `decord>=0.6.0` | Optional decord video reader |
+| `audio` | `librosa>=0.11.0`, `scipy>=1.15.0`, `soundfile>=0.13.1` | Audio inputs for multimodal ports |
+| `minicpm-o` | `librosa>=0.11.0`, `soundfile>=0.13.1`, `vector-quantize-pytorch>=1.27.15` | MiniCPM-o 2.6 TTS codec |
+| `pangu-alpha` | `jieba>=0.42.1` | PanGu-α tokenizer |
 | `marlin-cuda12` | `nvidia-cuda-runtime-cu12==12.9.79`, `nvidia-cublas-cu12==12.9.2.10`, `nvidia-cusparse-cu12==12.5.10.65`, `nvidia-cusolver-cu12==11.7.5.82` | CUDA 12 wheel-provided runtime/developer headers; does not install a local `nvcc` |
 | `marlin-cuda` | `nvidia-cuda-runtime>=13.4.92`, `nvidia-cublas>=13.8.1.7`, `nvidia-cusparse>=12.8.6.72`, `nvidia-cusolver>=12.3.5.3` | CUDA 13+ wheel-provided runtime/developer headers; does not install a local `nvcc` |
 | `hf` | `optimum>=2.3.0` | Hugging Face integration |
 | `eval` | `Evalution>=0.0.17` | Evaluation integration; this is the package spelling declared by the project |
 | `openai` | `uvicorn>=0.54.0`, `fastapi>=0.161.1`, `pydantic>=2.14.1` | OpenAI-compatible serving dependencies |
-| `test` | `pytest>=9.1.1`, `pytest-timeout>=2.4.0`, `parameterized>=0.9.0` | Tests |
+| `test` | `jieba>=0.42.1`, `pytest>=9.1.1`, `pytest-timeout>=2.4.0`, `parameterized>=0.9.0` | Tests |
 | `quality` | `ruff==0.14.2` | Code quality tooling |
 
 Examples:
@@ -537,7 +550,7 @@ python -m pip install -v "gptqmodel[triton]"
 python -m pip install -v "gptqmodel[mlx]"
 ```
 
-Run only the commands relevant to the chosen environment. The base Python lower bound is not an optional-backend support matrix. There is no `sglang` extra at this revision because the engine releases checked pin Transformers below the GPT-QModel minimum.
+Run only the commands relevant to the chosen environment. The base Python lower bound is not an optional-backend support matrix. There is no `vllm` or `sglang` extra at this revision: an engine extra is published only when a release's Torch and Transformers pins intersect the core requirements on a supported Python. Text-only loading never imports the optional media backends; using a component without its backend raises `ImportError` naming the extra.
 
 ### Backend-specific dependency and build notes
 
@@ -549,7 +562,7 @@ Run only the commands relevant to the chosen environment. The base Python lower 
 | ExLlama V3 / EXL3 | Bundled integration and compatible CUDA/HIP toolchain | There is no `exl3` extra in this revision. EXL3 quantization uses the ExLlama V3 integration; `EXL3_TORCH` is an inference alternative, not the EXL3 quantizer. The automatic compact 2-bit tile encoder fits GPUs with 64 KiB per-block shared memory, including RDNA4; other unsupported bitrates fail with required/available byte counts. |
 | Marlin | GPTQ and AWQ require an NVIDIA GPU with compute capability **8.0 or newer**, matching CUDA headers and libraries, a local `nvcc`, a C++ compiler, and Ninja | CUDA runtime wheels supply only part of the build toolchain |
 | AllSpark | Bundled CUDA or RDNA4 HIP sources plus the matching compiler/toolkit, C++ compiler, and Ninja | Explicit `BACKEND.ALLSPARK`; no separate extra. GPTQ/GPTQ_V2 or AWQ GEMM, 8-bit per-channel only; no AUTO promotion. CUDA and HIP repacking layouts differ. |
-| vLLM | `gptqmodel[vllm]` in a dedicated Python 3.10 environment | Engine support for a method/layout is independent of native GPT-QModel support |
+| vLLM | No bundled extra; install vLLM in a separate environment aligned with its own pins | Engine support for a method/layout is independent of native GPT-QModel support |
 | SGLang | No bundled extra; check [engine version compatibility](Serving#installation-and-version-boundaries) | Adapter availability does not imply that the engine can share the core environment |
 | MLX | `gptqmodel[mlx]` on Apple Silicon with Metal available | Converted/native MLX runtime, not a CUDA backend |
 
@@ -569,7 +582,7 @@ The checked headers include `cuda_runtime_api.h`, `cusparse.h`, `cublas_v2.h`, `
 
 JIT kernels are cached under `~/.cache/gptqmodel/torch_extensions` by default. The cache is shared safely across processes through a cross-process build lock, but first use can still take appreciably longer than subsequent loads. Diagnose build errors from their compiler output; repeatedly reinstalling the Python package does not fix a missing compiler or a wrong architecture.
 
-HIP extension cache identity includes the HIP version and effective gfx targets. An explicit `PYTORCH_ROCM_ARCH` is split on spaces/semicolons, sorted and deduplicated while preserving feature suffixes such as `:xnack+`; otherwise targets come from all visible devices' `gcnArchName`. A build without a discoverable target has a distinct marker. This avoids reusing a binary across different gfx targets that share the same coarse CUDA capability pair, and may cause a fresh first-use build for a newly distinguished target. See [JIT cache fingerprinting](https://github.com/ModelCloud/GPTQModel/blob/4682e21d9d8473a3524980a186a0f8d281dcce58/gptqmodel/utils/cpp.py).
+HIP extension cache identity includes the HIP version and effective gfx targets. An explicit `PYTORCH_ROCM_ARCH` is split on spaces/semicolons, sorted and deduplicated while preserving feature suffixes such as `:xnack+`; otherwise targets come from all visible devices' `gcnArchName`. A build without a discoverable target has a distinct marker. This avoids reusing a binary across different gfx targets that share the same coarse CUDA capability pair, and may cause a fresh first-use build for a newly distinguished target. See [JIT cache fingerprinting](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/cpp.py).
 
 Common Torch JIT failure diagnostics include the resolved `ninja`/`cmake` paths and version probes. For Conda environments, check the reported `CONDA_PREFIX`/`PATH_hint`: an installed Ninja executable is unusable when the environment's `bin` (or Windows `Scripts`) directory is absent from `PATH`. Install Ninja or expose that directory in the same shell that launches Python.
 
@@ -577,7 +590,7 @@ See [Kernel Backends Reference](Kernel-Backends-Reference) and [Troubleshooting 
 
 ### 🧱 Tenstorrent formats: CPU helper versus package extensions
 
-`bf8_b`, `bf4_b`, and `bf2_b` have CPU implementations; they are not generic IEEE FP8/FP4/INT2 names. Native Tenstorrent runtime installation is a separate route. The standalone **`ttbfp` Makefile helper** in the public source builds `libttbfp.so` with `make` (C++/OpenMP), with its NumPy Python interface; `make cuda` is optional. This is not the same build as the package's first-use JIT block-float extensions. Installing GPT-QModel does not run the standalone Makefile, and rebuilding that library does not rebuild a package JIT cache. Follow the [helper README](https://github.com/ModelCloud/GPTQModel/blob/4682e21d9d8473a3524980a186a0f8d281dcce58/gptqmodel_ext/ttbfp/README.md#5-build-and-test) for that path, or [Tenstorrent](Tenstorrent) for native devices and portable checkpoint loading.
+`bf8_b`, `bf4_b`, and `bf2_b` have CPU implementations; they are not generic IEEE FP8/FP4/INT2 names. Native Tenstorrent runtime installation is a separate route. The standalone **`ttbfp` Makefile helper** in the public source builds `libttbfp.so` with `make` (C++/OpenMP), with its NumPy Python interface; `make cuda` is optional. This is not the same build as the package's first-use JIT block-float extensions. Installing GPT-QModel does not run the standalone Makefile, and rebuilding that library does not rebuild a package JIT cache. Follow the [helper README](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel_ext/ttbfp/README.md#5-build-and-test) for that path, or [Tenstorrent](Tenstorrent) for native devices and portable checkpoint loading.
 
 ### Defaults and compatibility decisions
 
@@ -744,7 +757,7 @@ For memory placement and offload, see [Memory Offload and Multi-GPU](Memory-Offl
 
 ## Source files
 
-Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/4682e21d9d8473a3524980a186a0f8d281dcce58):
+Paths are relative to the [verified source revision](https://github.com/ModelCloud/GPTQModel/tree/8d42d0c291e3dd464fac0ef328bf934a656c8200):
 
 - `README.md` — installation commands, hardware matrix, optional-engine isolation, JIT cache notes, and direct MLX example.
 - `pyproject.toml` — Python/build-system declarations, extras, dependency markers, and uv Torch backend setting.
