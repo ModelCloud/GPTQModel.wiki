@@ -37,7 +37,7 @@ Find out whether a smaller checkpoint is good enough for your task—not just wh
 
 Use `model.measure()` to compare next-token predictions against a dense reference. GPT-QModel's model-test evaluation delegates downstream benchmarks to [Evalution](https://github.com/ModelCloud/Evalution). Repository utilities provide calibration preparation, a separate MMLU-Pro runner, compact perplexity comparisons, and model-specific regression gates.
 
-This page documents source revision [`d8099894a`](https://github.com/ModelCloud/GPTQModel/tree/d8099894acaa475ddab0922c1a65872ed9021bcd). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
+This page documents source revision [`ab7e28314`](https://github.com/ModelCloud/GPTQModel/tree/ab7e28314164be048a34f93b79cd9a2388fa77ef). Repository test helpers are described as **test tooling**, not as stable installed-package APIs. Historical validation artifacts retain the protocol and versions from their own run; they are not evidence that a benchmark was rerun on this revision.
 
 ## 🧭 Pick a question, then a measurement
 
@@ -69,7 +69,7 @@ This page documents source revision [`d8099894a`](https://github.com/ModelCloud/
 If dense and quantized both fail similarly, investigate tokenization/template or evaluator configuration first. Reusable tokenizer normalization belongs in [Tokenicer](https://github.com/ModelCloud/Tokenicer), not an ad hoc model-loader patch.
 
 
-Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/d8099894acaa475ddab0922c1a65872ed9021bcd/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/d8099894acaa475ddab0922c1a65872ed9021bcd/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/d8099894acaa475ddab0922c1a65872ed9021bcd/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/d8099894acaa475ddab0922c1a65872ed9021bcd/gptqmodel/utils/calibration.py). Examples and declarations target [revision `d8099894a`](https://github.com/ModelCloud/GPTQModel/tree/d8099894acaa475ddab0922c1a65872ed9021bcd); historical validation artifacts retain their original run scope.
+Public source for this guide: [tests/eval.py](https://github.com/ModelCloud/GPTQModel/blob/ab7e28314164be048a34f93b79cd9a2388fa77ef/tests/eval.py) · [tests/models/model_test.py](https://github.com/ModelCloud/GPTQModel/blob/ab7e28314164be048a34f93b79cd9a2388fa77ef/tests/models/model_test.py) · [scripts/eval_model.py](https://github.com/ModelCloud/GPTQModel/blob/ab7e28314164be048a34f93b79cd9a2388fa77ef/scripts/eval_model.py) · [gptqmodel/utils/calibration.py](https://github.com/ModelCloud/GPTQModel/blob/ab7e28314164be048a34f93b79cd9a2388fa77ef/gptqmodel/utils/calibration.py). Examples and declarations target [revision `ab7e28314`](https://github.com/ModelCloud/GPTQModel/tree/ab7e28314164be048a34f93b79cd9a2388fa77ef); historical validation artifacts retain their original run scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -118,11 +118,13 @@ Both `dataset` and `reference` are required. Supply strings, lists of token IDs,
 
 PPL scores each next-token transition in a dataset row once when all of that row's windows fit within the window cap. Each window scores only its new targets, and the step is capped at `window - 1` so a token from the previous window supplies context at the boundary. Changing `window` or `stride` can still change the context available for each prediction. KLD, top-k overlap, and logit RMSE continue to sample positions within each window.
 
+Perplexity scoring computes negative log-likelihood in row tiles to reduce temporary memory for long windows and large batches. It sizes each tile for a 32 MiB budget for FP32 logits and log-softmax, with a minimum of one vocabulary row. Account for the model's forward-pass logits separately when sizing batches. [Loss implementation](https://github.com/ModelCloud/GPTQModel/blob/ab7e28314164be048a34f93b79cd9a2388fa77ef/gptqmodel/measure/metrics.py#L55-L147)
+
 For direct callers, `gptqmodel.measure.build_token_rows()` returns `TokenWindow` objects with `input_ids` and a target-aligned `score_mask`, both shaped `[1, tokens]`. Pass those objects directly to `measure_models()` to preserve target coverage across overlaps. Plain `[1, tokens]` tensors are also accepted and score every transition within each supplied tensor.
 
 Metrics are report-only by default, so `report.overall` and `report.passed` are `None`. To grade a metric, attach a `GradedThresholdConfig` to its `threshold` field. Supply a mapping from `MetricGrades.PASS` and/or `MetricGrades.WARN` to comparisons such as `"<=0.05"`. The first matching bound in PASS-then-WARN order wins and unmatched values receive FAIL. Top-k grading uses the lowest overlap across the requested widths. The report keeps the worst configured grade, and `strict=True` raises `MeasurementError` with the report on FAIL. Use `report.to_json()` for structured values and grades.
 
-[Measurement guide](https://github.com/ModelCloud/GPTQModel/blob/d8099894acaa475ddab0922c1a65872ed9021bcd/docs/measurement.md) · [Public API](https://github.com/ModelCloud/GPTQModel/tree/d8099894acaa475ddab0922c1a65872ed9021bcd/gptqmodel/measure)
+[Measurement guide](https://github.com/ModelCloud/GPTQModel/blob/ab7e28314164be048a34f93b79cd9a2388fa77ef/docs/measurement.md) · [Public API](https://github.com/ModelCloud/GPTQModel/tree/ab7e28314164be048a34f93b79cd9a2388fa77ef/gptqmodel/measure)
 
 ## Evalution: the current benchmark path
 
@@ -186,7 +188,7 @@ Any other top-level `**args` cause `TypeError`. This helper is not a drop-in imp
 
 `evaluate(batch_size="auto")`, also used by `scripts/eval_model.py --batch-size auto`, estimates per-request logits, KV-cache, and activation storage from a live model's config or a local checkpoint's `config.json`. It budgets 25% of the smaller of total and positive free accelerator memory, applies a 2× per-request allowance, and caps the initial batch at 16 with a minimum of 1. The sequence estimate uses 512 prompt tokens plus `suite_kwargs["max_new_tokens"]` (default 256); dtype sizing uses `model_args["dtype"]` (default two bytes). Missing accelerator-memory data, config, or vocabulary size selects 8, including a Hub ID without a live/local config. This is a heuristic rather than a guarantee that the batch fits; pass an explicit size when needed. Benchmark-specific `suite_kwargs` can override a suite's batch setting independently.
 
-The repository model-test harness also halves the last attempted batch after an OOM, avoiding the previous unconditional jump to 8. That retry belongs to `tests/models/model_test.py`; the standalone `evaluate()` helper does not supply this retry loop. See the [batch resolver](https://github.com/ModelCloud/GPTQModel/blob/d8099894acaa475ddab0922c1a65872ed9021bcd/tests/eval.py) and [model-test harness](https://github.com/ModelCloud/GPTQModel/blob/d8099894acaa475ddab0922c1a65872ed9021bcd/tests/models/model_test.py).
+The repository model-test harness also halves the last attempted batch after an OOM, avoiding the previous unconditional jump to 8. That retry belongs to `tests/models/model_test.py`; the standalone `evaluate()` helper does not supply this retry loop. See the [batch resolver](https://github.com/ModelCloud/GPTQModel/blob/ab7e28314164be048a34f93b79cd9a2388fa77ef/tests/eval.py) and [model-test harness](https://github.com/ModelCloud/GPTQModel/blob/ab7e28314164be048a34f93b79cd9a2388fa77ef/tests/models/model_test.py).
 
 ```python
 # Run from a checkout where the repository's tests package is importable.
@@ -231,7 +233,7 @@ The Python builder also accepts nonempty `mmlu_pro:<subset>` values and callable
 
 The builder does not forward every parsed `gen_kwargs` field to every task. Its explicit generative defaults read `max_new_tokens`, `do_sample`, and `temperature`; additional task-specific settings should be supplied through an appropriate `suite_kwargs` field supported by that factory. Generic suites do not automatically inherit all chat/generation flags.
 
-The separate source-checkout script [`scripts/gsm8k_eval.py`](https://github.com/ModelCloud/GPTQModel/blob/d8099894acaa475ddab0922c1a65872ed9021bcd/scripts/gsm8k_eval.py) defaults `--max-prompt-tokens` to `4096`. It truncates overlong prompts from the front so the question and answer prefix at the end take priority over demonstrations, retaining a leading BOS token when the budget allows. It prints a warning when truncation happens and reports `truncated_prompts` and `max_prompt_tokens` with the result; record them when comparing runs.
+The separate source-checkout script [`scripts/gsm8k_eval.py`](https://github.com/ModelCloud/GPTQModel/blob/ab7e28314164be048a34f93b79cd9a2388fa77ef/scripts/gsm8k_eval.py) defaults `--max-prompt-tokens` to `4096`. It truncates overlong prompts from the front so the question and answer prefix at the end take priority over demonstrations, retaining a leading BOS token when the budget allows. It prints a warning when truncation happens and reports `truncated_prompts` and `max_prompt_tokens` with the result; record them when comparing runs.
 
 ### Engine and live-model behavior
 
