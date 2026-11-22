@@ -49,7 +49,7 @@ Extend GPT-QModel without guessing where a change belongs. This guide is for con
 
 GPT-QModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
 
-This guide describes the source tree at revision [`8d42d0c29`](https://github.com/ModelCloud/GPTQModel/tree/8d42d0c291e3dd464fac0ef328bf934a656c8200), whose `gptqmodel/version.py` declares `7.11.6`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
+This guide describes the source tree at revision [`8d42d0c29`](https://github.com/ModelCloud/GPTQModel/tree/8d42d0c291e3dd464fac0ef328bf934a656c8200), whose `gptqmodel/version.py` declares `7.12.4`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
 
 Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors](Looper-Processors), [QuantizeConfig Reference](QuantizeConfig-Reference), and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). This page explains how to extend those systems and what must be validated before a change is ready.
 

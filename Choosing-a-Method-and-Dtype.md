@@ -73,7 +73,7 @@ These are **where to check**, not blanket compatibility claims.
 | **Tenstorrent cards** | [Vendor runtime and model route](Tenstorrent); distinguish XLA, TTNN, and native block-float execution | A standalone `ttbfp` CPU example proves card execution, or any Torch kernel accepts XLA |
 | **vLLM / SGLang / other engines** | Exact engine version, model support, serialized format, and [Serving](Serving) | A checkpoint GPT-QModel loads is automatically accepted by another engine |
 
-In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/.agents/skills/gptqmodel-device-families/SKILL.md).
+In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/.agents/skills/gptqmodel-device-families/SKILL.md).
 
 ### Calibration-aware choices
 
@@ -158,6 +158,6 @@ A lower layer-reconstruction loss on calibration inputs does not guarantee bette
 
 ### Public source and next steps
 
-This guide is scoped to [source `d4712ee13`](https://github.com/ModelCloud/GPTQModel/tree/d4712ee139a4cf24888eda61f29d2de82877c157), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/gptqmodel/version.py) is 7.11.6. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/d4712ee139a4cf24888eda61f29d2de82877c157/gptqmodel/utils/backend.py).
+This guide is scoped to [source `8d42d0c29`](https://github.com/ModelCloud/GPTQModel/tree/8d42d0c291e3dd464fac0ef328bf934a656c8200), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/version.py) is 7.12.4. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/backend.py).
 
 **Next:** understand [Dtypes and Formats](Dtypes-and-Formats), run the [Quickstart](Installation-and-Quickstart), or open the chosen method's full guide above.

@@ -103,6 +103,8 @@ rtn = RTNConfig(bits=4, group_size=128)
 
 For RTN, load the fresh source with `rtn` and call `model.quantize(calibration=None)`; the weight-only orchestrator does not capture calibration forwards. For GPTQ/GPTAQ, supply the actual calibration corpus. `model.quantize(...)` mutates the wrapper and returns **logs**. On success, the wrapped Torch model and newly packed layers are in evaluation mode, so immediate inference uses the evaluation path used after reload. Save with `model.save(...)`, then reload the saved artifact for quality and runtime checks.
 
+When you leave the dense source `dtype` on auto and set `quantize_config.device`, the loader uses that device family for dtype selection, subject to model and backend dtype requirements. This applies even when the host has an accelerator and the requested quantization device is CPU. See the [source loader](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/loader.py).
+
 ### ✅ What should exist after each boundary?
 
 | Boundary | What you have | What you do not have yet |

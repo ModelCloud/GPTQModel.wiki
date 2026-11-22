@@ -39,19 +39,7 @@ reloaded = GPTQModel.load(
 
 PyTorch uses the `cuda:0` device spelling for both NVIDIA CUDA and ROCm. Set `device="cpu"` in the config to encode on CPU, or in the reload call to run inference on CPU. A smaller `trellis_depth` reduces the number of states the encoder searches. For the complete field constraints and per-layer bit overrides, see [CPTCConfig](QuantizeConfig-Reference#cptcconfig).
 
-Load existing CPTC safetensors checkpoints with `GPTQModel.load()`. `cptc` is a GPT-QModel-only `quant_method`: GPT-QModel no longer registers a Transformers loader for it, and the writer's save-time `hf_compat_warnings` names `GPTQModel.load`. Use `GPTQModel.quantize()` to create the checkpoint.
-
-```python
-import gptqmodel
-import torch
-from transformers import AutoModelForCausalLM
-
-model = AutoModelForCausalLM.from_pretrained(
-    "path/to/cptc-checkpoint",
-    device_map="cpu",
-    dtype=torch.bfloat16,
-)
-```
+Load existing CPTC safetensors checkpoints with `GPTQModel.load()` and set `device="cpu"` for CPU inference. `cptc` is a GPT-QModel-only `quant_method`. Transformers' `AutoModelForCausalLM.from_pretrained()` can warn about an unknown quantization type and leave the packed layers unloaded. GPT-QModel warns about this when saving the checkpoint. See [Transformers checkpoint compatibility](HuggingFace-Integration#-loader-contract-and-transformers-523-ports).
 
 ## Optional YAQA calibration
 
