@@ -528,7 +528,7 @@ Extras install Python packages; they do not promise that the backend accepts you
 | `gguf` | `gguf>=0.10.0`, `llama-cpp-python>=0.3.37` plus NumPy with Python-version-specific minimums | Native ggml 1.0 integration uses the shared libraries bundled with llama-cpp-python. GPT-QModel includes its own GGUF reader, but loading a `.gguf` file goes through Transformers' GGUF integration, which needs the `gguf` package. |
 | `triton` | `triton>=3.8.0` on Python <3.15 | Triton kernels, including paths that explicitly require Triton |
 | `mlx` | `mlx>=0.32.4`, `mlx_lm>=0.32.2` | Apple Silicon / Metal |
-| `vision` | `torchvision>=0.29.2`, `timm>=1.0.22`, `einops>=0.8.1` | Vision components of ports such as DeepSeek-VL2, LLaVA-Qwen2, legacy MiniCPM-V, OpenVLA, ZDTaichu5 and InternS1 stochastic depth. Install a torchvision build that matches your Torch. |
+| `vision` | `torchvision>=0.29.2`, `timm>=1.0.22`, `einops>=0.8.1` | Vision components of ports such as DeepSeek-VL2, LLaVA-Qwen2, legacy MiniCPM-V, OpenVLA, ZDTaichu5 and InternS1 stochastic depth. LFM3-VL, Nemotron Omni and UnlimitedOCR import torchvision-backed media components when building a processor. Install a torchvision build that matches your Torch. |
 | `video` | `torchvision>=0.29.2`, `opencv-python-headless>=4.10.0.84`, `qwen-vl-utils>=0.0.14` | Video inputs for multimodal ports |
 | `decord` | `decord>=0.6.0` | Optional decord video reader |
 | `audio` | `librosa>=0.11.0`, `scipy>=1.15.0`, `soundfile>=0.13.1` | Audio inputs for multimodal ports |
@@ -670,7 +670,7 @@ def load(
 
 This is a source-signature excerpt; the typing names are defined/imported in its source module. `dtype` in the quickstart is forwarded through `**kwargs`, not a separately declared argument here. A dict `quantize_config` is normalized through the factory. The loader normalizes backend/profile, detects recognized saved quantization metadata, and dispatches to `from_pretrained` for a dense source or `from_quantized` for a recognized quantized checkpoint.
 
-`trust_remote_code=False` is the default. Enable remote code only for a model that requires it and whose code you have reviewed. The loader's `resolve_trust_remote_code` helper can downgrade an explicit `True` to `False` when the installed Transformers already has a native causal-LM implementation for that model. Remote-adapter loading has separate controls; enabling model remote code is not a blanket adapter trust policy. Direct `GPTQModel(...)` construction intentionally raises; use its load/from-pretrained/from-quantized entry points.
+`trust_remote_code=False` is the default. Model types in the registry use their bundled port, and checkpoint Python is subject to the [two-part permission check](HuggingFace-Integration#transformers-523-ports-and-checkpoint-python). Remote adapters use [separate loading controls](Loading-and-Inference#loading-adapters-safely). Use the `load()`, `from_pretrained()` or `from_quantized()` entry point.
 
 ### `model.quantize`
 

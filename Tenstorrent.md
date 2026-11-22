@@ -23,16 +23,17 @@ GPT-QModel supports packed GPTQ execution on Tenstorrent through Torch/XLA or na
 
 ## 🧭 Choose and understand
 
-There are three separate tools here: **GPTQ card backends**, the **native block-float model checkpoint**, and the **standalone `ttbfp` CPU library**. A shared vendor name does not make their tensors or entry points interchangeable.
+Choose among the **GPTQ card backends**, the **native block-float checkpoint**, the **standalone `ttbfp` CPU library**, and the **Inkling 2 Mini NF12 installer**.
 
 | Choose this when… | Start here | Consider another path when… |
 | --- | --- | --- |
 | You have symmetric four-bit GPTQ weights and want to use Tenstorrent cards | [Packed GPTQ on the cards](#load-packed-gptq-on-the-cards) | You need other GPTQ widths, asymmetric zero points, training, or adapters |
 | You want a model checkpoint quantized directly onto a TT block-float grid | [Create a checkpoint](#create-a-native-block-float-checkpoint) | You need a normal `model.quantize()` method; this uses a dedicated converter |
 | You want CPU `bf8_b`, `bf4_b`, or `bf2_b` kernels without card hardware | [Standalone CPU example](#-try-block-floats-on-cpu) | You expect automatic `ttbfp` dispatch inside the model loader |
+| You want NF12 Inkling 2 Mini layers on single-chip Blackhole | [Inkling 2 Mini NF12 installation](NF12#tenstorrent-blackhole-inkling-2-mini) | You need general-purpose NF12 model loading on Tenstorrent |
 | You need native, device-resident Llama generation | [Llama prefill and decode](#device-resident-llama-prefill-and-decode) | Your model violates the explicit Llama/geometry/tied-head contract |
 
-**Read in three passes:** choose a route below → [use the matching runtime](#-use-it) → [understand representation and storage](#-go-deeper). New to the terms? See [Dtypes and Formats](Dtypes-and-Formats).
+New to the terms? See [Dtypes and Formats](Dtypes-and-Formats).
 
 ### Choose a checkpoint and execution path
 
@@ -250,7 +251,7 @@ Version-1 entries without `kind` still load as block-float. Dense payloads omitt
 
 The generated checkpoint modeling file subclasses the source model's Transformers causal-LM architecture, rather than a fixed Llama class. A wrapper/subclass can resolve through its declared `model_type`; export raises if no known Transformers causal-LM base can be identified. This preserves non-Llama architecture reconstruction on reload.
 
-`save_blockfloat_model()` ships `modeling_tt_blockfloat.py`, an `auto_map` entry, and `quantization_config.shipped_modeling_file`. Its Transformers entry point is `AutoModelForCausalLM.from_pretrained(path, trust_remote_code=True)`; review the shipped code before trusting it. The HF quantizer guard preserves block-float config fields and permits this marked route, including older writer output with `checkpoint_format="tt-blockfloat"`. Bare block-float metadata without either marker is still refused: use `GPTQModel.load()` or re-save with the modeling file. This exception does not add a vLLM block-float loader.
+`save_blockfloat_model()` ships `modeling_tt_blockfloat.py`, an `auto_map` entry and `quantization_config.shipped_modeling_file`. Load `tt-blockfloat` checkpoints with `GPTQModel.load()`, which restores the packed modules directly. GPT-QModel no longer installs a Transformers quantizer guard. See [GPT-QModel-only method names](HuggingFace-Integration#gpt-qmodel-only-quant_method-names).
 
 ```python
 import torch

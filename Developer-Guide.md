@@ -476,9 +476,9 @@ The complete parser/annotation contract is documented in [Model Definitions and 
 ### Register and validate
 
 1. Import the definition in `models/auto.py` and map the model config's exact lowercase `model_type` in `MODEL_MAP`. `SUPPORTED_MODELS` is derived from that map.
-2. Inspect model class/config availability in the installed Transformers version. Some registrations are conditional on Transformers support; a registry entry cannot provide a class absent from the dependency.
+2. Provide a package-owned `LocalModelLoader` that points to the config and modeling classes under `gptqmodel/models/ports/` and targets the Transformers 5.23 ABI. Follow the [model port policy](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/transformers5-model-ports.md).
 3. Identify language layers, norm/head paths, unsupported/bypassed modules, tied parameters, experts, modality-specific components, batch support, and processor requirements from the real model implementation.
-4. Handle remote-code and model-specific load requirements using existing loader hooks. Keep reusable tokenizer normalization in Tokenicer.
+4. Declare model-specific processors or tokenizer classes on the local loader as needed. Keep reusable tokenizer normalization in Tokenicer.
 5. Add structural tests under `tests/module_tree/` and model integration coverage under `tests/models/`. For MoE/multimodal models, verify routed experts and representative modality calibration, not only dense text linears.
 6. Run a non-quantized baseline, quantization, save/reload, and generation/evaluation with identical prompt/tokenization settings.
 7. Update the model documentation and compatibility claims only for the combinations verified.

@@ -143,16 +143,16 @@ Public source for this guide: [gptqmodel/models/auto.py](https://github.com/Mode
 
 ## Tokenizers and generation
 
-For Ricursive Ripple (`model_type="ricursive"`, `trust_remote_code=True`), model loading installs eligible fused RMSNorm, native SDPA grouped-query-attention, `logits_to_keep`, and chunked-MLP patches automatically. The current native compatibility contract is `2026-11-09.1`; an older marker does not suppress fixes. Cached multi-token attention uses actual written/cache positions, including static and sliding caches; labeled calls compute full FP32 causal-LM loss before trimming returned logits, preserving tuple/dict outputs and per-call state. Unlabeled generation projects only the requested trailing logits. `RIPPLE_MLP_CHUNK` controls the MLP row budget (default 2048; set 0 before loading to disable installation); the old `FLINT_MLP_CHUNK` name has no effect. `output_attentions=True` now computes attention probabilities explicitly, at additional memory/computation cost. See [Ricursive runtime behavior and installation gates](Model-Definitions-and-Module-Tree#ricursive-ripple).
+Ricursive Ripple (`model_type="ricursive"`) uses the bundled model and tokenizer. The port uses Transformers 5.23 cache and mask APIs. Its model config controls MLP row chunking with `mlp_chunk_size` (default 2048, zero disables it), and `logits_to_keep` limits the projected positions during unlabeled generation. See [Ricursive runtime behavior](Model-Definitions-and-Module-Tree#ricursive-ripple).
 
 ### Tokenizer ownership
 
-`load_hf_tokenizer()` routes construction through `Tokenicer.load()` and returns the native tokenizer. `BaseQModel` wraps supplied native tokenizers through Tokenicer as well and stores the wrapper on `model.tokenizer`; the underlying wrapped model's `.tokenizer` is the **native tokenizer**, not the Tokenicer wrapper. Reusable tokenizer/chat-template normalization belongs to [Tokenicer](https://github.com/ModelCloud/Tokenicer), not ad-hoc per-loader patches.
+`load_hf_tokenizer()` selects the bundled tokenizer for ported checkpoints and uses Tokenicer for normalization. `BaseQModel` stores the Tokenicer wrapper on `model.tokenizer`. The underlying wrapped model's `.tokenizer` holds the tokenizer itself. See [tokenizer normalization](HuggingFace-Integration#tokenizer-normalization).
 
 | Setting | Behavior |
 |---|---|
 | Supplied tokenizer | `BaseQModel` construction accepts a native `PreTrainedTokenizerBase` and wraps it through Tokenicer; `quantize(tokenizer=...)` also has an explicit override. The standard source/quantized loaders construct their tokenizer from the checkpoint. Do not assume an arbitrary `load(tokenizer=...)` kwarg replaces that construction. |
-| `tokenizer_trust_remote_code` | Separate tokenizer custom-code override in `from_pretrained()` / `from_quantized()`. When omitted, the original model-trust request supplies the tokenizer default before model trust may be reduced for native support. `load()` supplies the original request explicitly; passing another copy through its kwargs collides. |
+| `tokenizer_trust_remote_code` | Separate tokenizer custom-code request in `from_pretrained()` or `from_quantized()`. It defaults to the original model-trust request, which `load()` passes explicitly. Executing checkpoint tokenizer Python also requires the [checkpoint Python permission](HuggingFace-Integration#transformers-523-ports-and-checkpoint-python). |
 | Pad/EOS metadata | Generation uses tokenizer padding metadata where available. Incorrect special-token IDs change masking/decoding and can look like a quantization failure. |
 | Chat template | Plain string `generate()` tokenizes text; it does not automatically turn it into a chat conversation. Apply the model's template explicitly. |
 
@@ -305,7 +305,7 @@ def load(
 | `device` | `None` | Requested device, forwarded to either loading path. Lists/tuples of one or more concrete accelerator ordinals constrain source quantization and default quantized layer-wise placement; singleton/duplicate sequences stay constrained, and integer ordinals use the active accelerator namespace. On the quantized path, a bare integer such as `device=1` maps the whole model to that accelerator; an ordinal without an active accelerator raises. Concrete/abstract mixed sequences raise `ValueError`. Automatic quantization compute filtering requires `quantize_config.device` and `compute_device_filter` to be unset. See [specific GPU selection](Memory-Offload-and-Multi-GPU#selecting-specific-gpus-at-load-time). |
 | `backend` | `BACKEND.AUTO` | String, `BACKEND` member, or concrete `BackendConfig` such as `MarlinConfig(fp32=False)`. Typed configurations select and tune a fixed backend. Explicit incompatible kernels/formats still fail validation. See [typed backend configurations](Inference-Backends#typed-backend-configurations). |
 | `profile` | `PROFILE.AUTO` | Normalized through `normalize_profile()`, passed to source loading. It is not passed to the normal `from_quantized()` dispatch. |
-| `trust_remote_code` | `False` | Model custom-code permission, resolved through `resolve_trust_remote_code()`. Native Transformers support normally reduces a caller's `True` to `False`; checkpoint `auto_map` declarations for a different model class, or a mapped `bailing_hybrid` MLA layout with `q_lora_rank`, preserve the explicit request. See [remote-layout resolution](HuggingFace-Integration#native-support-and-remote-model-layouts). This is separate from remote adapter download permission. |
+| `trust_remote_code` | `False` | Request to execute checkpoint Python where allowed. Package-owned ports take precedence. See the [loader selection and permission rules](HuggingFace-Integration#transformers-523-ports-and-checkpoint-python). |
 | `allow_remote_adapter` | `False` | Explicit opt-in for a caller-selected remote adapter on a quantized model. Requires an adapter path, pinned commit, and weights digest; it is not a global permission for checkpoint metadata to fetch adapters. |
 | `adapter_revision` | `None` | Immutable 40-hex-character Hub commit for an explicitly selected remote adapter. Branches and tags are not accepted as pins. |
 | `adapter_sha256` | `None` | 64-hex-character SHA-256 digest of the remote `adapter_model.safetensors`. |
@@ -417,7 +417,7 @@ A layer-wise map that resolves to one device can skip Accelerate hooks when the 
 
 **Asymmetric ROCm P2P:** successful multi-GPU quantization does not guarantee safe sharded inference. GPT-QModel's direction-aware quantization transfers do not replace Accelerate's `AlignDevicesHook` activation moves; those can still segfault inside `hipMemcpyPeerAsync` on an unsupported direction. Use single-device inference placement on affected topologies. See [P2P routing and limitations](Memory-Offload-and-Multi-GPU#gpu-peer-access-p2p).
 
-For source loading **with** a quantization configuration, setting `QuantizeConfig.device` together with either `device` or `device_map` raises `AttributeError`. The quantization device selects computation placement, not a request to eagerly load all source weights onto that accelerator.
+For source loading **with** a quantization configuration, setting `QuantizeConfig.device` together with either `device` or `device_map` raises `AttributeError`. The quantization device selects computation placement and, when dtype is automatic and the definition has no required dtype, supplies the device family for dtype selection. For example, `QuantizeConfig.device="cpu"` selects BF16 for automatic dtype even on an MPS host. Source weights can still be materialized on CPU and moved layer by layer. See the [source loader](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/loader.py) and [automatic dtype selection](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/model.py).
 
 ### Backend and profile selection
 
@@ -524,7 +524,7 @@ For sidecar-only legacy checkpoints, `GPTQModel.load()` looks inside the request
 
 `subfolder="nested/checkpoint"` selects one repo-relative checkpoint directory. Model-definition detection, configuration, quantization metadata, weights, tokenizer, and checkpoint-relative adapter manifests resolve against the same subfolder and requested `revision`. The wrapper also uses the nested directory as its `model_local_path`, so processor and auxiliary-file lookups use the selected checkpoint rather than the repository root. The vLLM and SGLang runtime paths receive that directory too. This applies to downloaded Hub snapshots and local directories. Absolute paths, drive prefixes, backslashes, traversal segments, and existing symlink escapes are rejected.
 
-`trust_remote_code=False` also gates compatibility preparation and imports from checkpoint Python files. An `auto_map` entry in untrusted configuration is not consent to execute that code, including during save/reconstruction. Enabling model code trust does not grant remote adapter permission.
+Package-owned ports take precedence over `auto_map` during model loading and reconstruction. Checkpoint Python requires explicit permission for supported fallback paths. Remote adapters use [separate controls](#loading-adapters-safely).
 
 Loader dtype aliases normalize `"bfloat16"` and `"torch.bfloat16"` to the same Torch dtype; invalid dtype names fail explicitly. Saved-model reconstruction and resaving use the checkpoint/model dtype, including quantized bias slots, rather than routing BF16/FP32 state through FP16 placeholders. This prevents range loss before weights or biases are copied. Explicit dtype conversion remains the caller's choice, subject to the selected kernel's supported dtypes.
 
@@ -546,7 +546,7 @@ The in-memory `dequantize_model(model, dtype=None)` helpers in `qlinear/torch.py
 | Repository also containing dense model weight artifacts | Single-GGUF inference is suppressed rather than silently replacing the dense checkpoint. |
 | Public non-`None` `gguf_file=...` kwarg | Rejected with `TypeError`; provide the artifact/model identifier through the supported input path instead. |
 
-The helper patches Transformers GGUF compatibility as needed. GGUF support, native execution, and HF GGUF import are separate paths; see [Packing Formats and Compatibility](Packing-Formats-and-Compatibility). The private internal filename kwarg is an implementation detail, not a user API.
+Dense GGUF import uses the stock Transformers loader. See [GGUF load controls](GGUF#runtime-controls-and-edge-cases) for native packed detection and internal conversion.
 
 ## RoPE configuration compatibility
 

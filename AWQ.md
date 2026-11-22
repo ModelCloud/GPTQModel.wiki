@@ -532,6 +532,10 @@ Architecture-specific repairs also disable unsafe sources or fix projection stag
 | `ricursive` | The input norm and sigmoid `g_proj` are not fold sources; lerped `v_proj` occupies its own stage. A width-compatible `v_proj` → `o_proj` fold remains allowed. |
 | `qwen4_exp`, `qwen4_exp_text` | `o_proj`, `in_proj_a`, and `out_proj` cannot supply folds across gated hyper-connections/DeltaNet boundaries; shared and routed MLP experts use plain quantization together. |
 | `inkling_mm_model` | Disable the norm fold with unhandled native 3-D shared-expert consumers; keep those shared weights dense. |
+| `inkling2_loop` | Scale search keeps same-expert `up_proj` → `down_proj` pairs. Other projections use plain quantization. |
+| `bailing_moe`, `bailing_hybrid` | Use the generic planner for dense, MLA, hybrid and legacy GQA layouts. The fold compensates the unquantized router when it consumes the scaled input. |
+| `nemotron_h` | Mamba, full-attention and dense MLP layers use the generic planner. The MoE mixer uses plain quantization without scale folds. |
+| `gpt_pangu` | Use the generic planner, excluding the last block's top-query `q_proj` from the input-norm group. Its K/V projections retain the fold. GELU prevents folding from `c_fc` into `c_proj`. |
 
 If no usable group exists, AWQ still pseudo-quantizes and packs the layer with `scales_list=[]`; it does not finalize an unquantized layer or leave missing `q_zeros`. See the source contracts for [scaling groups](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/awq-scaling-groups.md) and [calibration aggregation](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/awq-calibration-aggregation.md).
 
@@ -617,7 +621,7 @@ Scale and clip **searches** live in `AWQProcessor`; the AWQ package provides tra
 
 The predecessor is the last width-matching gain norm feeding the block, excluding definition leaves tagged `:postnorm`. In particular, LFM3 post-operator/post-FFN residual norms must not receive the input scale. If the remaining fallback is itself a declared post-norm, AWQ skips that block. See [normalization selection](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/awq-norm-selection.md).
 
-For LFM3, LFM3-VL, and LFM3-Omni, the per-head sigmoid gate `g_proj` shares the normalized Q/K/V input. AWQ keeps the gate in its source dtype but applies the corresponding input-channel compensation, so folding the norm scale does not change the gate's input logits. The output projection `o_proj` reads the gated attention output, so it is quantized separately without that fold. The depthwise `conv.conv` weight stays in its source dtype. See [AWQ scaling groups](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/awq-scaling-groups.md).
+Text LFM3 searches folds from `ffn_norm` on both layer types and from `operator_norm` on convolution layers. It leaves the attention layer's `operator_norm` alone to preserve the unquantized gate weights. LFM3-VL and LFM3-Omni have their own group definitions. LFM3-VL can also fold `v_proj` into `o_proj` when their widths match and the output projection has captured inputs. See the [LFM3 definition](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/definitions/lfm3.py) and [LFM3-VL definition](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/definitions/lfm3_vl.py).
 
 The standalone calibration helper has this source signature:
 

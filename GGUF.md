@@ -594,7 +594,6 @@ Exact transfer supports `Q1_0`/compatibility, `Q2_0`, `Q4_0`, `Q8_0`, `Q4_K`, `Q
 | `KernelConfig.gguf_fused_chunk_blocks` | `0`, must be non-negative; zero selects byte-budgeted chunks, positive values override the block count |
 | `KernelConfig.gguf_fused_chunk_bytes` | `33554432` bytes (32 MiB), must be positive; automatic chunk sizing still uses at least one complete block |
 | `gguf_native_quantized_loader` (`RuntimeConfig` / `KernelConfig`) | `True`; permit native packed-checkpoint detection |
-| `gguf_torch_dequant_loader` (`RuntimeConfig` / `KernelConfig`) | `None`; follow whether `gguf_dequant_device` is set. Explicit `True`/`False` enables/disables the eligible direct-to-Torch dense import |
 | `gguf_dequant_device` (`RuntimeConfig` / `KernelConfig`) | `None`; optional Torch `cpu` or `cuda[:INDEX]` conversion target. Invalid devices are rejected; unavailable accelerator targets raise when resolved |
 | `gguf_dequant_chunk_bytes` (`RuntimeConfig` / `KernelConfig`) | `268435456` bytes (256 MiB); positive integer FP32-output budget for a sign-only NumPy-facing conversion chunk, with at least one row. Not a total load-memory cap |
 
@@ -604,24 +603,9 @@ The former `gguf_fused_autotune_warmup`, `gguf_fused_autotune_iters`, and `gguf_
 
 All GGUF modules snapshot their policy at construction, including native-matmul and CPU thread choices. At execution the C++ bridge sets the selected module's thread count while holding its shared CPU-backend lock; loading another model does not overwrite the first module's settings. These are API settings, not environment variables; see [policy lifetime](QuantizeConfig-Reference#kernel-policy). None of these controls widens format or architecture coverage.
 
-Checkpoint loading uses the four shared `gguf_*` fields above through `runtime=RuntimeConfig(...)`, or legacy `kernel=KernelConfig(...)`/a field mapping. Typed `GGUFTorchConfig`/`GGUFCPPConfig` tune execution and do not expose these load-policy fields. For example, to disable native packed detection and request CPU Torch conversion on an eligible dense import:
+Pass the three load-policy fields above through `runtime=RuntimeConfig(...)` or the legacy `kernel=KernelConfig(...)` or mapping. Set `gguf_native_quantized_loader=False` to use Transformers' dense importer. The direct-to-Torch dense importer was removed. `gguf_dequant_device` and `gguf_dequant_chunk_bytes` control GPT-QModel's internal conversion, and Transformers' dense importer uses its own path.
 
-```python
-from gptqmodel import GPTQModel
-from gptqmodel.backend import RuntimeConfig
-
-model = GPTQModel.load(
-    "path/to/model.gguf",
-    runtime=RuntimeConfig(
-        gguf_native_quantized_loader=False,
-        gguf_dequant_device="cpu",
-    ),
-)
-```
-
-The direct Torch dense-import helper still requires Qwen3 and the ordinary Transformers `TensorProcessor`; other layouts delegate to the stock loader. An explicit `gguf_torch_dequant_loader=False` disables that helper even with a dequant device set. The device uses Torch's `cuda` spelling for NVIDIA CUDA and AMD ROCm execution. Load entry points install the call's resolved policy before the process-wide Transformers hook runs.
-
-The retired `GPTQMODEL_INTERNAL_GGUF_QUANTIZED_LOADER`, `GPTQMODEL_INTERNAL_GGUF_TORCH_LOADER`, `GPTQMODEL_INTERNAL_GGUF_DEQUANT_DEVICE`, and `GPTQMODEL_INTERNAL_GGUF_DEQUANT_MAX_BYTES` variables have no effect; each present name warns once and names its replacement. See the [checkpoint load policy](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/gguf-load-policy.md) and [HF import boundary](HuggingFace-Integration#gguf-artifacts-hosted-on-the-hub).
+The retired `GPTQMODEL_INTERNAL_GGUF_QUANTIZED_LOADER`, `GPTQMODEL_INTERNAL_GGUF_TORCH_LOADER`, `GPTQMODEL_INTERNAL_GGUF_DEQUANT_DEVICE`, and `GPTQMODEL_INTERNAL_GGUF_DEQUANT_MAX_BYTES` variables have no effect; each present name warns once with its replacement or removal. See the [checkpoint load policy](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/gguf-load-policy.md) and [HF import boundary](HuggingFace-Integration#gguf-artifacts-hosted-on-the-hub).
 
 Common mistakes:
 

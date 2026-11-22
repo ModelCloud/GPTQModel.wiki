@@ -486,21 +486,13 @@ GPTQ checkpoint repacking disables expensive tuning by default unless `BITBLAS_E
 
 Remote code executes code supplied by a model repository. Enable it only after reviewing and trusting that repository/revision; do not automatically retry every failure with trust enabled.
 
-The helper's exact signature is:
-
-```python
-def resolve_trust_remote_code(model_id_or_path: Optional[str], *, trust_remote_code: bool) -> bool:
-```
-
-`utils/hf.py` first performs Qwen Drive registration. If trust is false or no model path is supplied, it preserves the value. With trust enabled and native causal-LM support available, it checks the checkpoint's raw `config.json` before choosing the class. An `auto_map.AutoModelForCausalLM` naming a different class preserves `True`; so does a mapped `bailing_hybrid` checkpoint with a truthy `q_lora_rank`, even with the same class name. Otherwise it warns once per model/type/class and overrides trust to false. Without native support it preserves true. See [remote-layout resolution](HuggingFace-Integration#native-support-and-remote-model-layouts).
-
-Therefore an “overriding trust_remote_code=True to False” warning can be intentional: installed native support is preferred over stale repository code. It does not mean the caller's argument was forgotten. Native support detection is tied to the installed Transformers version, not just the model repository name.
+GPT-QModel model types resolve to their bundled implementation before any Transformers native-support probe. An “overriding trust_remote_code=True to False” warning means a native Transformers causal-LM implementation was found and selected. See [implementation selection](HuggingFace-Integration#transformers-523-ports-and-checkpoint-python).
 
 | Symptom | Action |
 | --- | --- |
 | Config/model type unknown to Transformers | Check the model's required Transformers version, actual installed version and remote-code requirements; include config model type and traceback. |
 | Remote code imports missing dependencies | Install the model's documented dependencies in the same environment, or use native support when available. |
-| Ling-2.6-flash loads the native `self_attn` layout instead of its checkpoint's `attention.*`/MLA layout | Use a revision containing the remote-layout resolver fix and explicitly pass `trust_remote_code=True` for the trusted checkpoint. The resolver preserves its different remote model class/MLA marker; the Bailing definition covers both layouts. |
+| Ling-2.6-flash loads the wrong layout | Use `GPTQModel.load()` with the Bailing port. The port selects its MLA or hybrid layout from the checkpoint configuration. See [supported Bailing layouts](Supported-Models#bailingmoeqmodel). |
 | Checkpoint remote code fails on Transformers 5.23 (for example, a missing legacy cache method) | GPT-QModel no longer installs Transformers 5.x compatibility shims. Supported models load through their package-owned port regardless of `trust_remote_code`. Unsupported checkpoint Python runs unmodified and needs both `trust_remote_code=True` and `GPTQ_BYPASS_SAFETY_CHECKS=1`; see [checkpoint Python](HuggingFace-Integration#transformers-523-ports-and-checkpoint-python). |
 | Wrapper attribute lookup raises `RecursionError` during initialization | Use a GPT-QModel revision containing the `BaseQModel.__getattr__` fix. It reads the optional `_modules` container directly from `__dict__`, so a wrapper without an initialized module container raises the original missing-attribute error instead of re-entering the hook. Wrapped-model attribute forwarding is preserved. |
 | Trust error on a local model directory | Local paths can still reference HF dynamic modules through config `auto_map`; local storage is not a guarantee of no custom code. |
@@ -694,7 +686,7 @@ Paro runtime tuning and launch choices use validated `KernelConfig.paro_*` field
 | Retired variable | API replacement | Behavior |
 | --- | --- | --- |
 | `GPTQMODEL_INTERNAL_GGUF_QUANTIZED_LOADER` | `gguf_native_quantized_loader=True` | No effect; warns once and names its replacement. Use `False` to disable native packed detection. |
-| `GPTQMODEL_INTERNAL_GGUF_TORCH_LOADER` | `gguf_torch_dequant_loader=None` | No effect; warns once. `None` follows whether a dequant device is set; explicit `False` disables the eligible direct Torch helper. |
+| `GPTQMODEL_INTERNAL_GGUF_TORCH_LOADER` | Direct-to-Torch dense import was removed | Dense import uses the Transformers GGUF loader. |
 | `GPTQMODEL_INTERNAL_GGUF_DEQUANT_DEVICE` | `gguf_dequant_device=None` | No effect; warns once. The API accepts Torch `cpu` / `cuda[:INDEX]`; invalid or unavailable requested targets raise instead of silently changing the conversion device. |
 | `GPTQMODEL_INTERNAL_GGUF_DEQUANT_MAX_BYTES` | `gguf_dequant_chunk_bytes=268435456` | No effect; warns once. The API requires an integer >=1; this sign-only conversion-chunk budget is not a general quantization VRAM cap. |
 

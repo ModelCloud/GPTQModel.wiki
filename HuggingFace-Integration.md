@@ -396,19 +396,17 @@ def normalize_hf_config_compat(config: Any, *, trust_remote_code: bool = False) 
 #### Native support and remote model layouts
 
 ```python
-def resolve_trust_remote_code(model_id_or_path: Optional[str], *, trust_remote_code: bool) -> bool:
+def resolve_trust_remote_code(
+        model_id_or_path: Optional[str], *, trust_remote_code: bool, **config_load_kwargs
+) -> bool:
     ...
 
 def has_native_transformers_causallm_support(model_id_or_path: Optional[str]) -> bool:
     ...
 
-def ensure_qwen_drive_registered(model_id_or_path: Optional[str] = None) -> bool:
-    ...
 ```
 
-The native-support probe loads `AutoConfig` with `trust_remote_code=False` and checks `AutoModelForCausalLM._model_mapping[type(config)]`. When native support exists, GPT-QModel reduces a caller's `trust_remote_code=True` to `False` and warns once per model/type/class tuple, unless the checkpoint declares a recognized remote-only layout. A differently spelled `auto_map` class name alone does not establish a different layout: native Transformers loaders can convert checkpoint key names. The current exception is `model_type="bailing_hybrid"` with a truthy `q_lora_rank` and `auto_map.AutoModelForCausalLM`; it preserves explicit trust for Ling-2.6-flash's remote MLA projections. Without that marker, natively supported checkpoints load through the native class. If native support cannot be established, the request remains enabled; `False` is never automatically elevated to `True`. See the [trust resolver](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/hf.py).
-
-Qwen-Drive is deliberately not bundled. A local config with `model_type="qwen_drive"` triggers import of the official `qwen_drive` package before `AutoConfig`; missing support produces an installation hint pointing to `https://github.com/QwenLM/Qwen-Drive-1.0`. Unrelated model loads do not eagerly import that optional stack.
+An explicit `False` returns immediately. For a `True` request, the resolver reads the selected config and checks GPT-QModel's package ports before probing Transformers' native mappings. Bailing/Ling's MLA layout and Qwen-Drive both use GPT-QModel's bundled implementations. If neither a local port nor a native implementation can resolve the checkpoint, the request goes through the [checkpoint Python gate](#transformers-523-ports-and-checkpoint-python). See the [trust resolver](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/hf.py).
 
 #### Tokenizer normalization
 
@@ -418,6 +416,7 @@ def load_hf_tokenizer(
         *,
         model_config: Any = None,
         trust_remote_code: bool = False,
+        return_tokenicer: bool = False,
         **kwargs,
 ):
     ...
@@ -426,7 +425,9 @@ def load_tokenizer(tokenizer_or_path, *, model_config: Any = None, **kwargs):
     ...
 ```
 
-Both delegate construction and compatibility normalization to `Tokenicer.load`. `load_hf_tokenizer` returns the underlying native tokenizer (`tokenicer.tokenizer`), while deprecated `load_tokenizer` returns the Tokenicer object and emits `DeprecationWarning`. The runtime wrapper is applied by `BaseQModel`; these return types are not interchangeable.
+`load_hf_tokenizer` selects a package-owned tokenizer for ported models and uses Tokenicer for normalization. It returns the underlying tokenizer by default or the Tokenicer wrapper with `return_tokenicer=True`. The deprecated `load_tokenizer` delegates to `Tokenicer.load`, returns the wrapper and emits `DeprecationWarning`.
+
+Yi (`yi`) and StableLM Epoch (`stablelm_epoch`) have checkpoint-specific tokenizer code. The tokenizer helper warns when it sees either model type. Executing that tokenizer code requires both tokenizer trust and the safety bypass described below. The model itself still uses its package-owned implementation.
 
 #### Transformers 5.23 ports and checkpoint Python
 
@@ -495,16 +496,15 @@ def get_hf_gguf_load_kwargs(kwargs: dict[str, Any]) -> dict[str, str]:
 
 Artifact discovery is `lru_cache`-cached. A repository's contents changing within one process is not guaranteed to trigger rediscovery.
 
-The compatibility path installs GPT-QModel's internal GGUF runtime and, if missing upstream, supplies the local Prism `Q1_0_g128` symbols/dequantizer to Transformers. A separate optional direct-to-Torch GGUF loading path avoids a NumPy tensor staging path only when all of its guards hold: tensor loading requested, a target model supplied, the internal loader enabled, `model_type` Qwen3, and the ordinary `TensorProcessor` rather than an architecture-specific processor. Other cases delegate to the original loader; exceptions also fall back.
+Dense GGUF import uses Transformers' own loader and requires the `gguf` package from the `gguf` extra. Its format coverage follows Transformers 5.23. The direct-to-Torch dense importer and the Prism compatibility shim were removed.
 
 | Shared load-policy field (`RuntimeConfig` / `KernelConfig`) | Default and effect |
 | --- | --- |
 | `gguf_native_quantized_loader` | `True`; permit native packed-checkpoint detection before dense import. |
-| `gguf_torch_dequant_loader` | `None`; follow whether `gguf_dequant_device` is set. Explicit `False` disables the direct Torch helper even with a device set. |
-| `gguf_dequant_device` | `None`; keep the NumPy reference path by default. Accepts Torch `cpu` / `cuda[:INDEX]` execution targets, including Torch's ROCm spelling. Invalid targets are rejected; unavailable accelerators raise when resolved. |
+| `gguf_dequant_device` | `None`; keep the NumPy reference path for GPT-QModel's internal GGUF conversion by default. Accepts Torch `cpu` / `cuda[:INDEX]` execution targets, including Torch's ROCm spelling. Invalid targets are rejected; unavailable accelerators raise when resolved. |
 | `gguf_dequant_chunk_bytes` | `268435456`; positive integer byte budget for a sign-only NumPy-facing conversion chunk, with at least one row. |
 
-Pass these through `runtime=RuntimeConfig(...)` or legacy `kernel=KernelConfig(...)`/a field mapping. Typed GGUF backend configurations tune execution and do not expose the load-policy fields. Before dense GGUF import, the loader installs the call's resolved policy for the process-wide Transformers hook under the existing model-load lock. The four former `GPTQMODEL_INTERNAL_GGUF_*` switches are retired: they warn once per present name and have no effect. These controls concern checkpoint loading, not native MLX GGUF packing or inference-kernel selection. See [GGUF load-policy examples](GGUF#runtime-controls-and-edge-cases), the [source contract](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/gguf-load-policy.md), and [MLX (Apple Silicon)](MLX-Apple-Silicon).
+Pass these through `runtime=RuntimeConfig(...)` or legacy `kernel=KernelConfig(...)`/a field mapping. Typed GGUF backend configurations tune execution and do not expose the load-policy fields. The four former `GPTQMODEL_INTERNAL_GGUF_*` switches are retired: they warn once per present name and have no effect. These controls concern checkpoint loading, not native MLX GGUF packing or inference-kernel selection. See [GGUF load-policy examples](GGUF#runtime-controls-and-edge-cases), the [source contract](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/gguf-load-policy.md), and [MLX (Apple Silicon)](MLX-Apple-Silicon).
 
 ### Hub download and ModelScope integration
 
