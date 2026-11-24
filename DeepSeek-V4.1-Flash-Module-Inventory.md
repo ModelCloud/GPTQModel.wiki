@@ -31,9 +31,9 @@ GPT-QModel loads the published DeepSeek V4.1 Flash and Flash-1017 checkpoints. U
 | Practical usage | [Load a checkpoint](#load-a-checkpoint) and [quantize selected projections](#quantize-selected-projections) | Placement, backend choices, and export |
 | Theory / advanced | [Decoder layer](#one-backbone-decoder-layer), [tags](#translating-evidence-into-definition-tags), [scale ownership](#saved-scales-versus-runtime-memory) | Source-to-runtime ownership |
 
-The registry maps `deepseek_v41` to `DeepSeekV41FlashQModel`. Its `LocalModelLoader` selects the bundled Flash config and model from `gptqmodel/models/ports/deepseek_v41_flash/` on the Transformers 5.23 ABI. [Registry](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/auto.py) · [Flash definition](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/definitions/deepseek_v41_flash.py)
+The registry maps `deepseek_v41` to `DeepSeekV41FlashQModel`. Its `LocalModelLoader` selects the bundled Flash config and model from `gptqmodel/models/ports/deepseek_v41_flash/` on the Transformers 5.23 ABI. [Registry](https://github.com/ModelCloud/GPTQModel/blob/fcccca65c9a77cb0e9d33eb0b5b151d7f873b0c6/gptqmodel/models/auto.py) · [Flash definition](https://github.com/ModelCloud/GPTQModel/blob/fcccca65c9a77cb0e9d33eb0b5b151d7f873b0c6/gptqmodel/models/definitions/deepseek_v41_flash.py)
 
-The V4.1 reference decoder in `gptqmodel/models/ports/deepseek_v41/` serves the explicit V4.1 calibration API. The [pinned inventory](#pinned-evidence) below describes the published Flash checkpoint. [V4.1 calibration source](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/v41-native-source.md)
+The V4.1 reference decoder in `gptqmodel/models/ports/deepseek_v41/` serves the explicit V4.1 calibration API. The [pinned inventory](#pinned-evidence) below describes the published Flash checkpoint. [V4.1 calibration source](https://github.com/ModelCloud/GPTQModel/blob/fcccca65c9a77cb0e9d33eb0b5b151d7f873b0c6/docs/v41-native-source.md)
 
 ## Load a checkpoint
 
@@ -84,6 +84,8 @@ reloaded = GPTQModel.load("deepseek-v41-flash-gptq", device_map="auto")
 
 Calibration runs Engram but disables dSpark. Saved projections use Torch GPTQ v2 kernels on reload; the writer streams unchanged source tensors into the indexed safetensors export. Keep the original shards available through the save and use an empty output directory.
 
+Selected-projection quantization leaves the installed kernels in evaluation mode, so a forward before saving uses the inference path. This applies to both GPTQ and Q4NX EXL3. See [projection quantization](https://github.com/ModelCloud/GPTQModel/blob/fcccca65c9a77cb0e9d33eb0b5b151d7f873b0c6/gptqmodel/models/ports/deepseek_v41_flash/gptq.py).
+
 ### Q4NX EXL3 for routed experts
 
 Use `EXL3Config` with `codebook="q4nx"` and a rate of 2.5, 3.0, or 3.5 bits per weight. This path quantizes the published FP4 expert projections `layers.N.ffn.experts.E.w1`, `w3`, and `w2` on NVIDIA CUDA, using the BF16 activations observed during calibration. Supply `CalibrationConfig(dataset=...)` with rows that exercise every selected projection.
@@ -107,9 +109,9 @@ model.save("deepseek-v41-flash-q4nx")
 
 The export records each replaced projection's rate and codebook under `gptqmodel_v41_projections` and saves its `trellis`, `suh`, `svh`, and `q4nx` marker in indexed safetensors. The loader rejects missing or unexpected Q4NX markers. The remaining weights use the published source format.
 
-Reload with `backend="auto"` for device-based dispatch, `backend="exl3_exllama_v3"` for native Q4NX projections on NVIDIA SM80+, or `backend="exl3_torch"` or `"torch"` for the Torch path. Native grouped routing requires BF16 input and a homogeneous bank of bias-free, unpadded Q4NX expert projections on NVIDIA SM80+. Gate and up share a rate, while down can use a different rate. Partially converted layers and other ineligible calls use the per-expert loop. [Grouped routing requirements](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/exl3-routed-decode.md#deepseek-v41-flash-q4nx)
+Reload with `backend="auto"` for device-based dispatch, `backend="exl3_exllama_v3"` for native Q4NX projections on NVIDIA SM80+, or `backend="exl3_torch"` or `"torch"` for the Torch path. Native grouped routing requires BF16 input and a homogeneous bank of bias-free, unpadded Q4NX expert projections on NVIDIA SM80+. Gate and up share a rate, while down can use a different rate. Partially converted layers and other ineligible calls use the per-expert loop. [Grouped routing requirements](https://github.com/ModelCloud/GPTQModel/blob/fcccca65c9a77cb0e9d33eb0b5b151d7f873b0c6/docs/exl3-routed-decode.md#deepseek-v41-flash-q4nx)
 
-See the [checkpoint loader](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/ports/deepseek_v41_flash/checkpoint.py), [model forward](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/ports/deepseek_v41_flash/modeling.py), [projection quantizer](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/ports/deepseek_v41_flash/gptq.py), [writer](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/ports/deepseek_v41_flash/writer.py), and [ownership and runtime flow](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/deepseek-v41-module-inventory.md).
+See the [checkpoint loader](https://github.com/ModelCloud/GPTQModel/blob/fcccca65c9a77cb0e9d33eb0b5b151d7f873b0c6/gptqmodel/models/ports/deepseek_v41_flash/checkpoint.py), [model forward](https://github.com/ModelCloud/GPTQModel/blob/fcccca65c9a77cb0e9d33eb0b5b151d7f873b0c6/gptqmodel/models/ports/deepseek_v41_flash/modeling.py), [projection quantizer](https://github.com/ModelCloud/GPTQModel/blob/fcccca65c9a77cb0e9d33eb0b5b151d7f873b0c6/gptqmodel/models/ports/deepseek_v41_flash/gptq.py), [writer](https://github.com/ModelCloud/GPTQModel/blob/fcccca65c9a77cb0e9d33eb0b5b151d7f873b0c6/gptqmodel/models/ports/deepseek_v41_flash/writer.py), and [ownership and runtime flow](https://github.com/ModelCloud/GPTQModel/blob/fcccca65c9a77cb0e9d33eb0b5b151d7f873b0c6/docs/deepseek-v41-module-inventory.md).
 
 ## Pinned evidence
 
@@ -237,7 +239,7 @@ and Engram even if all its attention and expert projections resolve.
 
 ## Translating evidence into definition tags
 
-The [registered module tree](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/models/definitions/deepseek_v41_flash.py) covers the backbone. `ffn:moe` owns the routed and shared expert projections `w1`, `w3`, and `w2`; `ffn.gate:!` is the preserved router, not the MLP gate projection. `attn:!` accounts for the attention sink without excluding its declared projections. The loader maps each layer's six `hc_*` parameters to the `attn_hc` and `ffn_hc` owners. Engram is marked for preservation, and `mtp.*` is loaded and saved outside the backbone projection plan.
+The [registered module tree](https://github.com/ModelCloud/GPTQModel/blob/fcccca65c9a77cb0e9d33eb0b5b151d7f873b0c6/gptqmodel/models/definitions/deepseek_v41_flash.py) covers the backbone. `ffn:moe` owns the routed and shared expert projections `w1`, `w3`, and `w2`; `ffn.gate:!` is the preserved router, not the MLP gate projection. `attn:!` accounts for the attention sink without excluding its declared projections. The loader maps each layer's six `hc_*` parameters to the `attn_hc` and `ffn_hc` owners. Engram is marked for preservation, and `mtp.*` is loaded and saved outside the backbone projection plan.
 
 ```mermaid
 flowchart TD
