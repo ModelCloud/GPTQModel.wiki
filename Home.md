@@ -101,6 +101,7 @@ GGUF is not one dtype. FP4, NF4, MXFP4 and NVFP4 are not interchangeable. See [D
 ## Using a quantized model
 
 - [Loading and Inference](Loading-and-Inference) — detection, placement, generation, and adapter loading.
+- [LeapQuant](LeapQuant) — opt-in recurrent-state compression for supported linear-attention models.
 - [Inference Backends](Inference-Backends) — AUTO selection and per-backend requirements.
 - [Kernel Backends Reference](Kernel-Backends-Reference) — packed operators, native constraints, and portable paths.
 - [Serving](Serving) — built-in OpenAI-compatible server and external engines.
@@ -131,8 +132,8 @@ For contributors and readers debugging the pipeline; you do not need these pages
 
 ## Documentation scope
 
-The main branch declares [GPT-QModel 7.12.4](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/version.py) at [source revision `8d42d0c29`](https://github.com/ModelCloud/GPTQModel/tree/8d42d0c291e3dd464fac0ef328bf934a656c8200). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
+The main branch declares [GPT-QModel 7.12.4](https://github.com/ModelCloud/GPTQModel/blob/cb6a2151be3c1b72394421ee9e0ca013b677c52c/gptqmodel/version.py) at [source revision `cb6a2151b`](https://github.com/ModelCloud/GPTQModel/tree/cb6a2151be3c1b72394421ee9e0ca013b677c52c). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
 
-For release history, see [Releases](https://github.com/ModelCloud/GPTQModel/releases), the [7.12.2 highlights in the pinned README](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/README.md), and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/changelog/recent.md).
+For release history, see [Releases](https://github.com/ModelCloud/GPTQModel/releases), the [7.12.2 highlights in the pinned README](https://github.com/ModelCloud/GPTQModel/blob/cb6a2151be3c1b72394421ee9e0ca013b677c52c/README.md), and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/cb6a2151be3c1b72394421ee9e0ca013b677c52c/docs/changelog/recent.md).
 
 Workflow SVGs have text alternatives. Their lanes describe alternatives, independent concerns, or nested loops; they complement rather than replace API validation rules.

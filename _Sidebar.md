@@ -9,6 +9,7 @@
 **🚀 2 · Use it**
 - [Installation and Quickstart](Installation-and-Quickstart)
 - [Loading and Inference](Loading-and-Inference)
+- [LeapQuant recurrent-state quantization](LeapQuant)
 - [Evaluation](Evaluation)
 - [Serving](Serving)
 - [Troubleshooting and FAQ](Troubleshooting-and-FAQ)

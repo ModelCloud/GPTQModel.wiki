@@ -1,0 +1,70 @@
+# LeapQuant recurrent-state quantization
+
+<!-- navigation:start -->
+[🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
+
+<details>
+<summary>On this page</summary>
+
+- [Enable LeapQuant](#enable-leapquant)
+- [Configuration](#configuration)
+- [Supported models and generation limits](#supported-models-and-generation-limits)
+- [State storage and performance](#state-storage-and-performance)
+
+</details>
+<!-- navigation:end -->
+
+LeapQuant compresses the fixed-size recurrent state of delta-rule linear attention during native GPT-QModel inference. Configure it on the loaded model independently of checkpoint weight quantization. It works with dense or weight-quantized checkpoints on supported ports.
+
+Source revision [`cb6a2151b`](https://github.com/ModelCloud/GPTQModel/tree/cb6a2151be3c1b72394421ee9e0ca013b677c52c).
+
+## Enable LeapQuant
+
+Pass `state_quant=LeapQuantConfig(...)` to `GPTQModel.load()` with a local path or Hub ID for a supported checkpoint. LeapQuant is off by default.
+
+```python
+from gptqmodel import GPTQModel, LeapQuantConfig
+
+model = GPTQModel.load(
+    "/path/to/supported-checkpoint",
+    state_quant=LeapQuantConfig(bits=8),
+)
+output_ids = model.generate("Explain linear attention.", use_cache=True, max_new_tokens=64)
+```
+
+For an already loaded model, call `model.enable_state_quant(LeapQuantConfig())` or `model.enable_state_quant(None)` before the first forward to select packed or dense state. Start generation with a fresh cache to apply the policy. A caller-provided `past_key_values` keeps the policy it was created with. With no supplied cache, `use_cache=False` skips cache creation. Passing a config to a model with no supported port raises `ValueError`. [Loader source](https://github.com/ModelCloud/GPTQModel/blob/cb6a2151be3c1b72394421ee9e0ca013b677c52c/gptqmodel/models/auto.py) · [Toggle source](https://github.com/ModelCloud/GPTQModel/blob/cb6a2151be3c1b72394421ee9e0ca013b677c52c/gptqmodel/models/base.py).
+
+## Configuration
+
+| `LeapQuantConfig` field | Default | Effect |
+| --- | --- | --- |
+| `bits` | `8` | Symmetric code width. Supported values are `4`, `6`, and `8`. Start with `8`. |
+| `window` | `16` | Positive number of decode-token updates between requantizations. `1` requantizes after every decode token. |
+| `rank` | `4` | Number of low-rank Compensator Tokens. `0` disables them. The rank must fit both head dimensions. |
+| `smooth` | `True` | Rescales key rows of the residual before quantization. |
+| `buffer_dtype` | `torch.bfloat16` | Dtype for buffered keys and updates. Accepts `torch.float16`, `torch.bfloat16`, or `torch.float32`. |
+| `lowrank_iters` | `2` | Nonnegative number of power iterations for the Compensator fit. |
+| `lowrank_oversample` | `4` | Nonnegative number of extra sketch columns for the fit. |
+| `seed` | `0` | Integer seed for the randomized Compensator fit. |
+
+See the [configuration and state implementation](https://github.com/ModelCloud/GPTQModel/blob/cb6a2151be3c1b72394421ee9e0ca013b677c52c/gptqmodel/utils/leapquant.py).
+
+## Supported models and generation limits
+
+| Native model port | Recurrent layers |
+| --- | --- |
+| [Kimi K3](Supported-Models#kimik3qmodel) | Kimi Delta Attention (KDA) |
+| Dense Qwen3.5 ([multimodal wrapper](Supported-Models#qwen3_5qmodel) or [text wrapper](Supported-Models#qwen3_5textqmodel)) | Gated DeltaNet (GDN) |
+| [GLM-5.3](Supported-Models#glm5nextqmodel) | KDA |
+
+LeapQuant applies to the listed ports' recurrent layers. Other attention layers keep their usual cache format. Use native GPT-QModel generation and leave `cache_implementation` at the port's default.
+
+- Use unpadded prompts with either no attention mask or a 2D all-ones mask. Packed sequence boundaries such as `cu_seqlens` are rejected.
+- Ordinary generation and cached continuation are supported. Live sequences can be reordered at the same batch size. Live batch expansion and cache cropping are unsupported, so use generation modes that can proceed without cache rollback.
+- Use the packed state for inference. Training and autograd are unsupported.
+
+## State storage and performance
+
+Prefill runs the port's existing recurrence and quantizes its final state. During decode, LeapQuant keeps a quantized state between window boundaries and buffers the per-token decay, key, and update records. At a boundary it fits a low-rank Compensator, smooths the remaining residual when enabled, and quantizes it again.
+
+Persistent storage includes int8 codes, FP32 scales, FP16 Compensator factors, and the window buffer. The `4`, `6`, and `8` modes all use the int8 container, so lowering `bits` leaves the code tensor the same size. The portable Torch path materializes a temporary FP32 recurrent state during decode and uses a dense transient state during prefill. It was slower than dense FP32 decode in the source's small synthetic fixture. Budget for the window buffers and transient state when comparing memory. [Storage and validation notes](https://github.com/ModelCloud/GPTQModel/blob/cb6a2151be3c1b72394421ee9e0ca013b677c52c/docs/leapquant.md).
