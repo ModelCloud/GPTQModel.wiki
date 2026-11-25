@@ -796,8 +796,8 @@
   },
   {
     "page": "GGUF",
-    "title": "GGUF blocks are not a GGUF file export",
-    "subtitle": "Separate weight-only checkpoint creation from model-file import.",
+    "title": "GGUF checkpoint and model-file workflows",
+    "subtitle": "Create a packed checkpoint, package it for llama.cpp, or import an existing GGUF file.",
     "lanes": [
       {
         "label": "Create a GPTQModel checkpoint",
@@ -813,6 +813,23 @@
           {
             "title": "Save checkpoint directory",
             "detail": "Store packed tensors and config, not a standalone .gguf file"
+          }
+        ]
+      },
+      {
+        "label": "Package a standalone .gguf file",
+        "steps": [
+          {
+            "title": "Read a saved GGUF checkpoint",
+            "detail": "Require GPT-QModel GGUF metadata and a compatible model layout"
+          },
+          {
+            "title": "Write model-file metadata and payloads",
+            "detail": "Map tensor names and copy packed blocks, with whole-row reorders where needed"
+          },
+          {
+            "title": "Verify and publish the file",
+            "detail": "Read back tensor names, types and logical shapes before publication"
           }
         ]
       },
@@ -851,13 +868,14 @@
         ]
       }
     ],
-    "note": "Lanes are separate routes. Packing needs no calibration; .gguf import depends on architecture, tensor type, processor and profile. Q1_0 auto/fast chooses dense import.",
+    "note": "Packing needs no calibration. Single-file packaging starts from a saved checkpoint. Import depends on architecture, tensor type, processor and profile. Q1_0 auto/fast chooses dense import.",
     "sources": [
       "gptqmodel/quantization/config.py",
       "gptqmodel/nn_modules/qlinear/gguf.py",
       "gptqmodel/utils/internal_gguf.py",
       "gptqmodel/models/loader.py",
-      "gptqmodel/models/writer.py"
+      "gptqmodel/models/writer.py",
+      "gptqmodel/packaging/gguf_package.py"
     ]
   },
   {

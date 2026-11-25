@@ -43,6 +43,7 @@ Each linked method page has a practical example first, followed by mathematical 
 | --- | --- | --- | --- |
 | **GPTQ** | Calibrated scalar low-bit weights with GPTQ-family checkpoint choices | Representative activations; group/shape/backend constraints depend on width and layout | [GPTQ](GPTQ) |
 | **GPTAQ** | GPTQ with native-reference information for accumulated-error correction | Additional capture/state; not a new storage dtype; routed-expert and zero-sample caveats matter | [GPTQ / GPTAQ](GPTQ) |
+| **G2PTQ** | GPTQ with first-order compensation from a block-level objective | Requires differentiable calibration replay. Uses standard GPTQ checkpoint layouts. | [G2PTQ](GPTQ#enable-g2ptq) |
 | **RTN** | A calibration-free scalar rounding baseline or packing path | No Hessian solve; useful baseline, not an accuracy-equivalent substitute for calibration | [GPTQ / RTN](GPTQ) |
 | **AWQ** | Activation-aware scaling/clipping before weight packing | Representative activations; native GEMM/GEMV paths are four-bit, while portable mixed-width paths have separate limits | [AWQ](AWQ) |
 | **QQQ** | INT4 weights with dynamic INT8 activation execution | Hessian-based calibration; native NVIDIA CUDA and portable/MLX paths have different gates; no automatic model rotation | [QQQ](QQQ) |
@@ -55,7 +56,7 @@ Each linked method page has a practical example first, followed by mathematical 
 | **NVFP4 / W4A streams** | Evaluate explicitly supported low-precision activation execution | At this pin, GPTQ W4A-NVFP4 stores GPTQ INT4 weights, not NVFP4 weights; native source FP4 loading is another path; NVIDIA-specific gates | [FP8 and NVFP4](FP8-and-NVFP4) |
 | **NF12** | Exact recovery of BF16 weight bits, or compressed calibration-source storage | No activation calibration; 12-bit main payload plus variable escapes/metadata; converting a non-BF16 source first can be lossy | [NF12](NF12) |
 | **Tenstorrent `bf8_b` / `bf4_b` / `bf2_b`** | Shared-exponent block-float experiments or compatible block-float deployment | Model checkpoint conversion/runtime and standalone tensor helper are separate; `bf2_b` CPU helper is not model-loader support | [Tenstorrent](Tenstorrent) |
-| **GGUF families** | Select named block layouts: classic Q types, K quants, IQ, TQ, MXFP4, and NVFP4 subtypes | Normal packing is calibration-free; type-specific support, conversion, and optional allocation have separate requirements; not a standalone `.gguf` export promise | [GGUF](GGUF#ggml-types-aliases-and-storage) |
+| **GGUF families** | Select named block layouts: classic Q types, K quants, IQ, TQ, MXFP4, and NVFP4 subtypes | Normal packing is calibration-free. Eligible checkpoints can be [packaged for llama.cpp](GGUF#export-a-standalone-gguf-file-for-llamacpp). | [GGUF](GGUF#ggml-types-aliases-and-storage) |
 | **bitsandbytes NF4 / FP4 / INT8** | Calibration-free codebook four-bit or rowwise eight-bit weights | Requires compatible library/state schema; GPT-QModel's four-bit default is FP4, so select NF4 explicitly | [BitsAndBytes](BitsAndBytes) |
 
 For exact public method/format identifiers and why “four-bit” is ambiguous, continue to [Dtypes and Formats](Dtypes-and-Formats).
@@ -73,7 +74,7 @@ These are **where to check**, not blanket compatibility claims.
 | **Tenstorrent cards** | [Vendor runtime and model route](Tenstorrent); distinguish XLA, TTNN, and native block-float execution | A standalone `ttbfp` CPU example proves card execution, or any Torch kernel accepts XLA |
 | **vLLM / SGLang / other engines** | Exact engine version, model support, serialized format, and [Serving](Serving) | A checkpoint GPT-QModel loads is automatically accepted by another engine |
 
-In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/.agents/skills/gptqmodel-device-families/SKILL.md).
+In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/8f7d26e5f071891020741cdb523a71a909c0d6f4/.agents/skills/gptqmodel-device-families/SKILL.md).
 
 ### Calibration-aware choices
 
@@ -158,6 +159,6 @@ A lower layer-reconstruction loss on calibration inputs does not guarantee bette
 
 ### Public source and next steps
 
-This guide is scoped to [source `8d42d0c29`](https://github.com/ModelCloud/GPTQModel/tree/8d42d0c291e3dd464fac0ef328bf934a656c8200), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/version.py) is 7.12.4. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/backend.py).
+This guide is scoped to [source `8f7d26e5f`](https://github.com/ModelCloud/GPTQModel/tree/8f7d26e5f071891020741cdb523a71a909c0d6f4), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/8f7d26e5f071891020741cdb523a71a909c0d6f4/gptqmodel/version.py) is 7.12.4. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/8f7d26e5f071891020741cdb523a71a909c0d6f4/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/8f7d26e5f071891020741cdb523a71a909c0d6f4/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/8f7d26e5f071891020741cdb523a71a909c0d6f4/gptqmodel/utils/backend.py).
 
 **Next:** understand [Dtypes and Formats](Dtypes-and-Formats), run the [Quickstart](Installation-and-Quickstart), or open the chosen method's full guide above.
