@@ -22,7 +22,7 @@
 **🎛️ Methods and representations**
 
 *Each guide: choose → examples → math / advanced*
-- [GPTQ / GPTAQ / RTN](GPTQ)
+- [GPTQ / GPTAQ / G2PTQ / ADMM-Q / RTN](GPTQ)
 - [AWQ](AWQ)
 - [QQQ](QQQ)
 - [MACaQ / MXFP4](MACaQ)
