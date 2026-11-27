@@ -16,9 +16,9 @@
 
 LeapQuant compresses the fixed-size recurrent state of delta-rule linear attention during native GPT-QModel inference. It works with dense or weight-quantized checkpoints on supported ports without changing the weights, checkpoint format, or `quant_method`.
 
-LeapQuant was introduced by Yi Pan et al. in [*LeapQuant: Efficient Linear Attention with Accurate Recurrent State Quantization*](https://arxiv.org/abs/2609.38166). See the [official implementation](https://github.com/leapquant/LeapQuant) and [BibTeX citation](https://github.com/ModelCloud/GPTQModel/blob/ccc7868a12043be67de16e7b06eb1d9954a6d9e9/docs/citations.md#citations).
+LeapQuant was introduced by Yi Pan et al. in [*LeapQuant: Efficient Linear Attention with Accurate Recurrent State Quantization*](https://arxiv.org/abs/2609.38166). See the [official implementation](https://github.com/leapquant/LeapQuant) and [BibTeX citation](https://github.com/ModelCloud/GPTQModel/blob/9ec8da22ad2fadf8d067ca77c8ecbec0e5c9aba4/docs/citations.md#citations).
 
-Source revision [`ccc7868a1`](https://github.com/ModelCloud/GPTQModel/tree/ccc7868a12043be67de16e7b06eb1d9954a6d9e9).
+Source revision [`9ec8da22a`](https://github.com/ModelCloud/GPTQModel/tree/9ec8da22ad2fadf8d067ca77c8ecbec0e5c9aba4).
 
 ## Enable LeapQuant
 
@@ -34,7 +34,7 @@ model = GPTQModel.load(
 output_ids = model.generate("Explain linear attention.", use_cache=True, max_new_tokens=64)
 ```
 
-For an already loaded model, call `model.enable_state_quant(LeapQuantConfig())` or `model.enable_state_quant(None)` before the first forward to select packed or dense state. Start generation with a fresh cache to apply the policy. A caller-provided `past_key_values` keeps the policy it was created with. With no supplied cache, `use_cache=False` skips cache creation. Passing a config to a model with no supported port raises `ValueError`. [Loader source](https://github.com/ModelCloud/GPTQModel/blob/ccc7868a12043be67de16e7b06eb1d9954a6d9e9/gptqmodel/models/auto.py) · [Toggle source](https://github.com/ModelCloud/GPTQModel/blob/ccc7868a12043be67de16e7b06eb1d9954a6d9e9/gptqmodel/models/base.py).
+For an already loaded model, call `model.enable_state_quant(LeapQuantConfig())` or `model.enable_state_quant(None)` before the first forward to select packed or dense state. Start generation with a fresh cache to apply the policy. A caller-provided `past_key_values` keeps the policy it was created with. With no supplied cache, `use_cache=False` skips cache creation. Passing a config to a model with no supported port raises `ValueError`. [Loader source](https://github.com/ModelCloud/GPTQModel/blob/9ec8da22ad2fadf8d067ca77c8ecbec0e5c9aba4/gptqmodel/models/auto.py) · [Toggle source](https://github.com/ModelCloud/GPTQModel/blob/9ec8da22ad2fadf8d067ca77c8ecbec0e5c9aba4/gptqmodel/models/base.py).
 
 ## Configuration
 
@@ -49,7 +49,7 @@ For an already loaded model, call `model.enable_state_quant(LeapQuantConfig())` 
 | `lowrank_oversample` | `4` | Nonnegative number of extra sketch columns for the fit. |
 | `seed` | `0` | Integer seed for the randomized Compensator fit. |
 
-See the [configuration and state implementation](https://github.com/ModelCloud/GPTQModel/blob/ccc7868a12043be67de16e7b06eb1d9954a6d9e9/gptqmodel/utils/leapquant.py).
+See the [configuration and state implementation](https://github.com/ModelCloud/GPTQModel/blob/9ec8da22ad2fadf8d067ca77c8ecbec0e5c9aba4/gptqmodel/utils/leapquant.py).
 
 ## Supported models and generation limits
 
@@ -57,6 +57,8 @@ See the [configuration and state implementation](https://github.com/ModelCloud/G
 | --- | --- |
 | [Kimi K3](Supported-Models#kimik3qmodel) | Kimi Delta Attention (KDA) |
 | Dense Qwen3.5 ([multimodal wrapper](Supported-Models#qwen3_5qmodel) or [text wrapper](Supported-Models#qwen3_5textqmodel)) | Gated DeltaNet (GDN) |
+| Qwen3.5-MoE ([multimodal wrapper](Supported-Models#qwen3_5_moeqmodel) or [text wrapper](Supported-Models#qwen3_5_moetextqmodel)) | GDN |
+| [Qwen3-Next](Supported-Models#qwen3nextgptq) | GDN |
 | [GLM-5.3](Supported-Models#glm5nextqmodel) | KDA |
 
 LeapQuant applies to the listed ports' recurrent layers. Other attention layers keep their usual cache format. Use native GPT-QModel generation and leave `cache_implementation` at the port's default.
@@ -81,11 +83,11 @@ Packing reduces the code tensor. Scales, Compensator factors, and window buffers
 
 `LeapQuantState.packed_state()` returns a version 2 snapshot with `code_container` set to `"packed4"`, `"packed6"`, or `"int8"`. `load_packed_state()` checks the format version, container, and state configuration. Version 1 snapshots are rejected. Use a fresh cache when upgrading.
 
-The randomized Compensator fit uses a Cholesky factor and a small Gram-matrix eigendecomposition. Decode checks the output and both buffer casts for finite values together before updating the state. [State implementation](https://github.com/ModelCloud/GPTQModel/blob/ccc7868a12043be67de16e7b06eb1d9954a6d9e9/gptqmodel/utils/leapquant.py).
+The randomized Compensator fit uses a Cholesky factor and a small Gram-matrix eigendecomposition. Decode checks the output and both buffer casts for finite values together before updating the state. [State implementation](https://github.com/ModelCloud/GPTQModel/blob/9ec8da22ad2fadf8d067ca77c8ecbec0e5c9aba4/gptqmodel/utils/leapquant.py).
 
-With 8 heads, key and value dimensions of 128, and the default `bits=8`, `window=16`, and `rank=4`, the repository's benchmark measured 724 µs per LeapQuant decode token and 64–70 µs for a dense FP32 step on one accelerator. The Compensator fit took 1175 µs per window and is included in the average LeapQuant decode time. [Benchmark results](https://github.com/ModelCloud/GPTQModel/blob/ccc7868a12043be67de16e7b06eb1d9954a6d9e9/docs/leapquant.md#validation).
+With 8 heads, key and value dimensions of 128, and the default `bits=8`, `window=16`, and `rank=4`, the repository's benchmark measured 724 µs per LeapQuant decode token and 64–70 µs for a dense FP32 step on one accelerator. The Compensator fit took 1175 µs per window and is included in the average LeapQuant decode time. [Benchmark results](https://github.com/ModelCloud/GPTQModel/blob/9ec8da22ad2fadf8d067ca77c8ecbec0e5c9aba4/docs/leapquant.md#validation).
 
-Run the benchmark from the source checkout with GPT-QModel installed. Set `--bits` to `4`, `6`, or `8` (the default) to compare checkpoint storage and decode timings. [Benchmark script](https://github.com/ModelCloud/GPTQModel/blob/ccc7868a12043be67de16e7b06eb1d9954a6d9e9/scripts/benchmark_leapquant_state.py).
+Run the benchmark from the source checkout with GPT-QModel installed. Set `--bits` to `4`, `6`, or `8` (the default) to compare checkpoint storage and decode timings. [Benchmark script](https://github.com/ModelCloud/GPTQModel/blob/9ec8da22ad2fadf8d067ca77c8ecbec0e5c9aba4/scripts/benchmark_leapquant_state.py).
 
 ```bash
 python scripts/benchmark_leapquant_state.py --device cuda --bits 4
