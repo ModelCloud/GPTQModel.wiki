@@ -64,7 +64,7 @@ See [FP8/NVFP4](FP8-and-NVFP4), [QQQ](QQQ), [MACaQ](MACaQ), and [NF12 source sto
 | **GGUF / GGML families** | Q, K, IQ, TQ and supported MXFP4/NVFP4 block layouts; each defines scales/subblocks/codebooks | GGUF is a container/family label, not one dtype; [GGUF](GGUF#ggml-types-aliases-and-storage) lists supported aliases and import/export boundaries |
 | **bitsandbytes NF4 / FP4 / INT8** | Nonuniform NF4 or FP4 code indices with block maxima/nested stats; rowwise INT8 with scales | NF4 is neither NF12 nor MXFP4/NVFP4; BNB state must travel with the codes; [BitsAndBytes](BitsAndBytes) |
 
-E8M0 scale decoding computes powers of two in FP32 regardless of PyTorch's process-wide default dtype. This preserves the finite E8M0 range when the default is FP16. The shared decoder accepts `uint8` bytes or `torch.float8_e8m0fnu` when available, and maps byte `0xFF` to NaN. The Kimi K3 MXFP4 source decoder also computes its scale powers in FP32 before casting the decoded weights. See the [shared scale decoder](https://github.com/ModelCloud/GPTQModel/blob/8f7d26e5f071891020741cdb523a71a909c0d6f4/gptqmodel/quantization/dtype.py) and [Kimi K3 source decoder](https://github.com/ModelCloud/GPTQModel/blob/8f7d26e5f071891020741cdb523a71a909c0d6f4/gptqmodel/utils/kimi_k3.py).
+E8M0 scale decoding computes powers of two in FP32 regardless of PyTorch's process-wide default dtype. This preserves the finite E8M0 range when the default is FP16. The shared decoder accepts `uint8` bytes or `torch.float8_e8m0fnu` when available, and maps byte `0xFF` to NaN. See the [shared scale decoder](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/quantization/dtype.py).
 
 ### Nominal payload is not checkpoint size
 
@@ -124,7 +124,7 @@ Both examples use calibration-free weight conversion with distinct checkpoint la
 
 The same spelling can appear in more than one registry without making the concepts identical. Some families have subtype fields rather than one `FORMAT` member per numeric encoding. For example, selecting NF4 uses the bitsandbytes config subtype, while `FORMAT.BITSANDBYTES` identifies the checkpoint family.
 
-GPT-QModel defaults to safetensors checkpoints, including non-quantized tensors. To turn an eligible GPT-QModel GGUF checkpoint directory into the standalone container used by llama.cpp, use [`package(GGUFPackageConfig(...))`](GGUF#export-a-standalone-gguf-file-for-llamacpp). See the [public serialization rule](https://github.com/ModelCloud/GPTQModel/blob/8f7d26e5f071891020741cdb523a71a909c0d6f4/.agents/skills/gptqmodel-checkpoint-serialization/SKILL.md) for safetensors defaults.
+GPT-QModel defaults to safetensors checkpoints, including non-quantized tensors. To turn an eligible GPT-QModel GGUF checkpoint directory into the standalone container used by llama.cpp, use [`package(GGUFPackageConfig(...))`](GGUF#export-a-standalone-gguf-file-for-llamacpp). See the [public serialization rule](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/.agents/skills/gptqmodel-checkpoint-serialization/SKILL.md) for safetensors defaults.
 
 ## 🧠 Go deeper
 
@@ -147,7 +147,7 @@ For block floating point, the exponent is shared rather than stored independentl
 
 VPTQ reconstructs a vector from a centroid selected by an index, optionally adding a residual centroid. This changes the unit of quantization from a scalar to a vector, so an index-width label alone cannot predict total memory. The [VPTQ math](VPTQ) defines shapes, weighting and residual state.
 
-NF12 instead preserves eligible BF16 bits through a compact exponent window plus escaped groups. It does not solve the scalar integer objective above. Compression depends on the exponent distribution; the [NF12 specification](https://github.com/ModelCloud/GPTQModel/blob/8f7d26e5f071891020741cdb523a71a909c0d6f4/gptqmodel_ext/nf12/docs/SPEC.md) defines the actual tiled layout. Exact restored weights do not guarantee identical outputs across kernels with different accumulation/output rounding.
+NF12 instead preserves eligible BF16 bits through a compact exponent window plus escaped groups. It does not solve the scalar integer objective above. Compression depends on the exponent distribution; the [NF12 specification](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel_ext/nf12/docs/SPEC.md) defines the actual tiled layout. Exact restored weights do not guarantee identical outputs across kernels with different accumulation/output rounding.
 
 ### Advanced controls and common traps
 
@@ -160,6 +160,6 @@ NF12 instead preserves eligible BF16 bits through a compact exponent window plus
 
 ### Public source and next steps
 
-Scoped to [source `8f7d26e5f`](https://github.com/ModelCloud/GPTQModel/tree/8f7d26e5f071891020741cdb523a71a909c0d6f4). Registry/config definitions: [config.py](https://github.com/ModelCloud/GPTQModel/blob/8f7d26e5f071891020741cdb523a71a909c0d6f4/gptqmodel/quantization/config.py). Float source dtype/decode helpers: [dtype.py](https://github.com/ModelCloud/GPTQModel/blob/8f7d26e5f071891020741cdb523a71a909c0d6f4/gptqmodel/quantization/dtype.py). Runtime registry: [backend.py](https://github.com/ModelCloud/GPTQModel/blob/8f7d26e5f071891020741cdb523a71a909c0d6f4/gptqmodel/utils/backend.py).
+Scoped to [source `407298ad2`](https://github.com/ModelCloud/GPTQModel/tree/407298ad2255a3161ffcbd94c48abe2b81d0e34a). Registry/config definitions: [config.py](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/quantization/config.py). Float source dtype/decode helpers: [dtype.py](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/quantization/dtype.py). Runtime registry: [backend.py](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/utils/backend.py).
 
 **Next:** [choose a method](Choosing-a-Method-and-Dtype), inspect [packing compatibility](Packing-Formats-and-Compatibility), or [load a checkpoint](Loading-and-Inference).
