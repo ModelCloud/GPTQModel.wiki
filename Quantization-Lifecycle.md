@@ -487,7 +487,7 @@ For each processor it:
 
 All consumers that need a dense/reconstructed module run before its base quantizer packs it. Per-module finalization follows the processor chain in reverse, allowing EoRA to preserve its adapter before the quantizer restores the base reconstructed weights and replaces the dense module.
 
-Embedding and `lm_head` steps have their own eligibility checks. When `lm_head=True`, both loopers reject a tied output head. They check actual parameter ties and, for a lazy head on `meta`, use checkpoint tensor availability and resolved tied-weight metadata. A materialized head with independent weights remains eligible even if a nested text config advertises tying. See [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree).
+Embedding and `lm_head` steps have their own eligibility checks. An explicit `lm_head=True` raises `NotImplementedError` on a tied output head. When `EXL3Config(head_bits=...)` requests head quantization implicitly, a tied head triggers a warning before calibration and stays shared. Tying is checked using actual parameters or, for a lazy head on `meta`, checkpoint tensor availability and resolved tied-weight metadata. A materialized head with independent weights remains eligible even if a nested text config advertises tying. See [EXL3 output-head selection](EXL3#per-module-overrides-and-the-language-model-head) and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree).
 
 ## 5. Subset planning, coverage, and processing: `stage_subset.py`
 
