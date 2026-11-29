@@ -160,10 +160,12 @@
 - [`PhiQModel`](#phiqmodel)
 - [`Qwen2_5_OmniGPTQ`](#qwen2_5_omnigptq)
 - [`Qwen2_5_VLQModel`](#qwen2_5_vlqmodel)
+- [`Qwen2_5_VLTextQModel`](#qwen2_5_vltextqmodel)
 - [`Qwen2AudioGPTQ`](#qwen2audiogptq)
 - [`Qwen2MoeQModel`](#qwen2moeqmodel)
 - [`Qwen2QModel`](#qwen2qmodel)
 - [`Qwen2VLQModel`](#qwen2vlqmodel)
+- [`Qwen2VLTextQModel`](#qwen2vltextqmodel)
 - [`Qwen3_5_MoeQModel`](#qwen3_5_moeqmodel)
 - [`Qwen3_5_MoeTextQModel`](#qwen3_5_moetextqmodel)
 - [`Qwen3_5QModel`](#qwen3_5qmodel)
@@ -211,15 +213,15 @@ Find the model definition that matches your checkpoint **before** choosing a qua
 | Choose a compatible recipe | [Method and dtype guide](Choosing-a-Method-and-Dtype) | [Backends](Inference-Backends) · [Multimodal/MoE](Multimodal-and-MoE-Models) |
 | Add missing coverage | [Developer Guide](Developer-Guide) | [Module-plan requirements](Module-Plan-Guide) |
 
-**Support has layers:** registry lookup, successful loading, quantization method, packed layout, and runtime hardware each have their own gates. A listed definition is not proof of every combination or measured quality/speed. The reference below states its source baseline; check the [target revision's registry](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/auto.py) for version-sensitive choices.
+**Support has layers:** registry lookup, successful loading, quantization method, packed layout, and runtime hardware each have their own gates. A listed definition is not proof of every combination or measured quality/speed. The reference below states its source baseline; check the [target revision's registry](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/auto.py) for version-sensitive choices.
 
 **Declaration excerpts are not runnable programs.** The `class Foo(Base):` listings below identify class signatures; text fences intentionally distinguish them from complete Python examples. Do not paste them into a script as class implementations.
 
 **Next:** find your definition below, then use the [Quickstart](Installation-and-Quickstart) or [Loading and Inference](Loading-and-Inference).
 
-> Source baseline: revision [`407298ad2`](https://github.com/ModelCloud/GPTQModel/tree/407298ad2255a3161ffcbd94c48abe2b81d0e34a) of `ModelCloud/GPTQModel` (main reports GPT-QModel 7.12.4). This version marker is not a release or runtime-qualification claim.
+> Source baseline: revision [`452550d29`](https://github.com/ModelCloud/GPTQModel/tree/452550d290dfb87fbe34cf69343b78f1636210ac) of `ModelCloud/GPTQModel` (main reports GPT-QModel 7.12.4). This version marker is not a release or runtime-qualification claim.
 
-GPT-QModel resolves a checkpoint's `config.json` `model_type` string to a `BaseQModel` definition through the `MODEL_MAP` registry in [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/auto.py). Kimi-Linear selection also reads the checkpoint config. Lookup is case-insensitive, including legacy `RefinedWeb`/`RefinedWebModel` spellings. This page lists supported definitions: registry presence does not imply that every model supports the ordinary quantization looper. Creator, official base weights where listed, summaries, and declaration excerpts are drawn from [`gptqmodel/models/definitions/`](https://github.com/ModelCloud/GPTQModel/tree/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions).
+GPT-QModel resolves a checkpoint's `config.json` `model_type` string to a `BaseQModel` definition through the `MODEL_MAP` registry in [`gptqmodel/models/auto.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/auto.py). Kimi-Linear selection also reads the checkpoint config. Lookup is case-insensitive, including legacy `RefinedWeb`/`RefinedWebModel` spellings. This page lists supported definitions: registry presence does not imply that every model supports the ordinary quantization looper. Creator, official base weights where listed, summaries, and declaration excerpts are drawn from [`gptqmodel/models/definitions/`](https://github.com/ModelCloud/GPTQModel/tree/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions).
 
 **Tags used below:** `MoE` = mixture-of-experts architecture; `dynamic experts` = expert count read from each checkpoint's config (`dynamic_expert_index`); `multimodal` = vision/audio/omni checkpoint.
 
@@ -377,11 +379,13 @@ GPT-QModel resolves a checkpoint's `config.json` `model_type` string to a `BaseQ
 | `phimoe` | [`PhiMoEGPTQForCausalLM`](#phimoegptqforcausallm) | Microsoft | [`microsoft/Phi-3.5-MoE-instruct`](https://huggingface.co/microsoft/Phi-3.5-MoE-instruct) |
 | `phi` | [`PhiQModel`](#phiqmodel) | Microsoft | [`microsoft/phi-2`](https://huggingface.co/microsoft/phi-2) |
 | `qwen2_5_omni` | [`Qwen2_5_OmniGPTQ`](#qwen2_5_omnigptq) | Alibaba Qwen | [`Qwen/Qwen2.5-Omni-7B`](https://huggingface.co/Qwen/Qwen2.5-Omni-7B) |
-| `qwen2_5_vl`, `qwen2_5_vl_text` | [`Qwen2_5_VLQModel`](#qwen2_5_vlqmodel) | Alibaba Qwen | [`Qwen/Qwen2.5-VL-7B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct) |
+| `qwen2_5_vl` | [`Qwen2_5_VLQModel`](#qwen2_5_vlqmodel) | Alibaba Qwen | [`Qwen/Qwen2.5-VL-7B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct) |
+| `qwen2_5_vl_text` | [`Qwen2_5_VLTextQModel`](#qwen2_5_vltextqmodel) | Alibaba Qwen | — |
 | `qwen2_audio` | [`Qwen2AudioGPTQ`](#qwen2audiogptq) | Alibaba Qwen | [`Qwen/Qwen2-Audio-7B-Instruct`](https://huggingface.co/Qwen/Qwen2-Audio-7B-Instruct) |
 | `qwen2_moe` | [`Qwen2MoeQModel`](#qwen2moeqmodel) | Alibaba Qwen | [`Qwen/Qwen2-57B-A14B`](https://huggingface.co/Qwen/Qwen2-57B-A14B) |
 | `qwen2` | [`Qwen2QModel`](#qwen2qmodel) | Alibaba Qwen | [`Qwen/Qwen2-72B`](https://huggingface.co/Qwen/Qwen2-72B) |
-| `qwen2_vl`, `qwen2_vl_text` | [`Qwen2VLQModel`](#qwen2vlqmodel) | Alibaba Qwen | [`Qwen/Qwen2-VL-7B-Instruct`](https://huggingface.co/Qwen/Qwen2-VL-7B-Instruct) |
+| `qwen2_vl` | [`Qwen2VLQModel`](#qwen2vlqmodel) | Alibaba Qwen | [`Qwen/Qwen2-VL-7B-Instruct`](https://huggingface.co/Qwen/Qwen2-VL-7B-Instruct) |
+| `qwen2_vl_text` | [`Qwen2VLTextQModel`](#qwen2vltextqmodel) | Alibaba Qwen | — |
 | `qwen3_5_moe` | [`Qwen3_5_MoeQModel`](#qwen3_5_moeqmodel) | Alibaba Qwen | [`Qwen/Qwen3.6-35B-A3B`](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) |
 | `qwen3_5_moe_text` | [`Qwen3_5_MoeTextQModel`](#qwen3_5_moetextqmodel) | Alibaba Qwen | [`Qwen/Qwen3.6-35B-A3B`](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) |
 | `qwen3_5` | [`Qwen3_5QModel`](#qwen3_5qmodel) | Alibaba Qwen | [`Qwen/Qwen3.5-397B-A17B`](https://huggingface.co/Qwen/Qwen3.5-397B-A17B) |
@@ -421,7 +425,7 @@ GPT-QModel resolves a checkpoint's `config.json` `model_type` string to a `BaseQ
 - **`model_type` key(s):** `afmoe`
 - **Base weights (Hugging Face):** _no public checkpoint located — partner/internal checkpoints only_
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/afmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/afmoe.py)
+- **Definition:** [`gptqmodel/models/definitions/afmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/afmoe.py)
 - **Summary:** Sparse mixture-of-experts (`afmoe`) architecture; no public Hugging Face base-weights checkpoint located.
 
 ```text
@@ -433,7 +437,7 @@ class AfMoeQModel(BaseQModel):
 - **`model_type` key(s):** `agnes`
 - **Creator:** Agnes AI
 - **Base weights (Hugging Face):** [`Agnes-AI/Agnes-2.5-Flash-Base`](https://huggingface.co/Agnes-AI/Agnes-2.5-Flash-Base), [`Agnes-AI/Agnes-3.0-Flash`](https://huggingface.co/Agnes-AI/Agnes-3.0-Flash)
-- **Definition:** [`gptqmodel/models/definitions/agnes.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/agnes.py)
+- **Definition:** [`gptqmodel/models/definitions/agnes.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/agnes.py)
 - **Summary:** Quantization layout for the multimodal Agnes 3.0 Flash decoder.
 
 ```python
@@ -446,7 +450,7 @@ class AgnesQModel(BaseQModel):
 - **`model_type` key(s):** `apertus1p5`
 - **Creator:** Swiss AI Initiative (EPFL/ETH)
 - **Base weights (Hugging Face):** [`swiss-ai/Apertus-8B-Instruct-2509`](https://huggingface.co/swiss-ai/Apertus-8B-Instruct-2509), [`swiss-ai/Apertus-70B-Instruct-2509`](https://huggingface.co/swiss-ai/Apertus-70B-Instruct-2509)
-- **Definition:** [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/apertus.py)
+- **Definition:** [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/apertus.py)
 - **Summary:** Apertus 1.5 multimodal wrapper with an Apertus language backbone.
 
 ```python
@@ -459,7 +463,7 @@ class Apertus1p5QModel(BaseQModel):
 - **`model_type` key(s):** `apertus1p5_text`
 - **Creator:** Swiss AI Initiative (EPFL/ETH)
 - **Base weights (Hugging Face):** [`swiss-ai/Apertus-8B-Instruct-2509`](https://huggingface.co/swiss-ai/Apertus-8B-Instruct-2509), [`swiss-ai/Apertus-70B-Instruct-2509`](https://huggingface.co/swiss-ai/Apertus-70B-Instruct-2509)
-- **Definition:** [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/apertus.py)
+- **Definition:** [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/apertus.py)
 - **Summary:** Text backbone of the Apertus 1.5 multimodal stack.
 
 ```python
@@ -472,7 +476,7 @@ class Apertus1p5TextQModel(ApertusQModel):
 - **`model_type` key(s):** `apertus`
 - **Creator:** Swiss AI Initiative (EPFL/ETH)
 - **Base weights (Hugging Face):** [`swiss-ai/Apertus-8B-Instruct-2509`](https://huggingface.co/swiss-ai/Apertus-8B-Instruct-2509), [`swiss-ai/Apertus-70B-Instruct-2509`](https://huggingface.co/swiss-ai/Apertus-70B-Instruct-2509)
-- **Definition:** [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/apertus.py)
+- **Definition:** [`gptqmodel/models/definitions/apertus.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/apertus.py)
 - **Summary:** Apertus open-weight multilingual decoder.
 
 ```text
@@ -485,7 +489,7 @@ class ApertusQModel(BaseQModel):
 - **Creator:** SK Telecom (A.X)
 - **Base weights (Hugging Face):** [`skt/A.X-K2`](https://huggingface.co/skt/A.X-K2)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/axk2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/axk2.py)
+- **Definition:** [`gptqmodel/models/definitions/axk2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/axk2.py)
 - **Summary:** A.X-K2 sparse MoE/MLA model family.
 
 ```python
@@ -498,7 +502,7 @@ class AXK2QModel(BaseQModel):
 - **`model_type` key(s):** `baichuan`
 - **Creator:** Baichuan
 - **Base weights (Hugging Face):** [`baichuan-inc/Baichuan2-13B-Chat`](https://huggingface.co/baichuan-inc/Baichuan2-13B-Chat)
-- **Definition:** [`gptqmodel/models/definitions/baichuan.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/baichuan.py)
+- **Definition:** [`gptqmodel/models/definitions/baichuan.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/baichuan.py)
 - **Summary:** Baichuan/Baichuan2 dense decoder family.
 
 ```text
@@ -511,7 +515,7 @@ class BaiChuanQModel(BaseQModel):
 - **Creator:** inclusionAI (Ant Group)
 - **Base weights (Hugging Face):** [`inclusionAI/Ling-2.6-flash`](https://huggingface.co/inclusionAI/Ling-2.6-flash)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/bailing_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/bailing_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/bailing_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/bailing_moe.py)
 - **Summary:** Bailing/Ling sparse MoE decoders. The bundled Bailing port selects the hybrid `self_attn` or `attention` layout from the checkpoint config, including Ling-2.6-flash’s low-rank MLA Q/KV projections. See [decoder layout repairs](Model-Definitions-and-Module-Tree#decoder-leaf-coverage-and-layout-repairs).
 
 ```text
@@ -523,7 +527,7 @@ class BailingMoeQModel(BaseQModel):
 - **`model_type` key(s):** `bloom`
 - **Creator:** BigScience
 - **Base weights (Hugging Face):** [`bigscience/bloom`](https://huggingface.co/bigscience/bloom)
-- **Definition:** [`gptqmodel/models/definitions/bloom.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/bloom.py)
+- **Definition:** [`gptqmodel/models/definitions/bloom.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/bloom.py)
 - **Summary:** BLOOM multilingual dense model family.
 
 ```text
@@ -535,7 +539,7 @@ class BloomQModel(BaseQModel):
 - **`model_type` key(s):** `brumby`
 - **Creator:** Manifest AI
 - **Base weights (Hugging Face):** [`manifestai/Brumby-14B-Base`](https://huggingface.co/manifestai/Brumby-14B-Base), [`manifestai/Brumby-4B-Base`](https://huggingface.co/manifestai/Brumby-4B-Base)
-- **Definition:** [`gptqmodel/models/definitions/brumby.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/brumby.py)
+- **Definition:** [`gptqmodel/models/definitions/brumby.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/brumby.py)
 - **Summary:** Brumby retentive/attention-hybrid decoder.
 
 ```text
@@ -547,8 +551,8 @@ class BrumbyQModel(BaseQModel):
 - **`model_type` key(s):** `chatglm`
 - **Creator:** Zhipu AI / THUDM
 - **Base weights (Hugging Face):** [`THUDM/chatglm3-6b`](https://huggingface.co/THUDM/chatglm3-6b), [`THUDM/glm-4-9b`](https://huggingface.co/THUDM/glm-4-9b)
-- **Definition:** [`gptqmodel/models/definitions/chatglm.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/chatglm.py)
-- **Summary:** Text-only ChatGLM2/3 and GLM-4 dense chat models. The `chatglm` port rejects GLM-4V checkpoints that declare a vision tower. [ChatGLM config](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/ports/chatglm/configuration_chatglm.py)
+- **Definition:** [`gptqmodel/models/definitions/chatglm.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/chatglm.py)
+- **Summary:** Text-only ChatGLM2/3 and GLM-4 dense chat models. The `chatglm` port rejects GLM-4V checkpoints that declare a vision tower. [ChatGLM config](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/ports/chatglm/configuration_chatglm.py)
 
 ```text
 class ChatGLMQModel(BaseQModel):
@@ -559,7 +563,7 @@ class ChatGLMQModel(BaseQModel):
 - **`model_type` key(s):** `codegen`
 - **Creator:** Salesforce
 - **Base weights (Hugging Face):** [`Salesforce/codegen-2B-multi`](https://huggingface.co/Salesforce/codegen-2B-multi)
-- **Definition:** [`gptqmodel/models/definitions/codegen.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/codegen.py)
+- **Definition:** [`gptqmodel/models/definitions/codegen.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/codegen.py)
 - **Summary:** CodeGen code-generation decoder family.
 
 ```text
@@ -572,7 +576,7 @@ class CodeGenQModel(BaseQModel):
 - **Creator:** Cohere
 - **Base weights (Hugging Face):** [`CohereLabs/c4ai-command-a-03-2025`](https://huggingface.co/CohereLabs/c4ai-command-a-03-2025), [`CohereLabs/command-a-vision-07-2025`](https://huggingface.co/CohereLabs/command-a-vision-07-2025)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/cohere2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/cohere2_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/cohere2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/cohere2_moe.py)
 - **Summary:** Cohere Command A mixture-of-experts models.
 
 ```text
@@ -584,7 +588,7 @@ class Cohere2MoeQModel(BaseQModel):
 - **`model_type` key(s):** `cohere_compass`
 - **Creator:** Cohere
 - **Base weights (Hugging Face):** _no public checkpoint located — partner/internal checkpoints only_
-- **Definition:** [`gptqmodel/models/definitions/cohere_compass.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/cohere_compass.py)
+- **Definition:** [`gptqmodel/models/definitions/cohere_compass.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/cohere_compass.py)
 - **Summary:** Cohere Compass VLM adapter (North Micro Vision); partner checkpoint, no public HF base weights located.
 
 ```python
@@ -597,7 +601,7 @@ class CohereCompassQModel(BaseQModel):
 - **`model_type` key(s):** `dbrx_converted`
 - **Creator:** Databricks
 - **Base weights (Hugging Face):** [`alpindale/dbrx-instruct`](https://huggingface.co/alpindale/dbrx-instruct)
-- **Definition:** [`gptqmodel/models/definitions/dbrx_converted.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/dbrx_converted.py)
+- **Definition:** [`gptqmodel/models/definitions/dbrx_converted.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/dbrx_converted.py)
 - **Summary:** DBRX in the converted (transformers-native) layout. Routed experts expand from `ffn_config.moe_num_experts`; attention norms and router weights remain dense. The original `databricks/*` repos were removed; the link is a community mirror.
 
 ```text
@@ -609,7 +613,7 @@ class DbrxConvertedQModel(BaseQModel):
 - **`model_type` key(s):** `dbrx`
 - **Creator:** Databricks
 - **Base weights (Hugging Face):** [`alpindale/dbrx-instruct`](https://huggingface.co/alpindale/dbrx-instruct)
-- **Definition:** [`gptqmodel/models/definitions/dbrx.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/dbrx.py)
+- **Definition:** [`gptqmodel/models/definitions/dbrx.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/dbrx.py)
 - **Summary:** DBRX original MoE layout. The original `databricks/*` repos were removed; the link is a community mirror.
 
 ```text
@@ -621,7 +625,7 @@ class DbrxQModel(BaseQModel):
 - **`model_type` key(s):** `deci`, `nemotron-nas`
 - **Creator:** Deci / NVIDIA
 - **Base weights (Hugging Face):** [`Deci/DeciLM-7B`](https://huggingface.co/Deci/DeciLM-7B), [`Deci/DeciLM-6b-instruct`](https://huggingface.co/Deci/DeciLM-6b-instruct), [`nvidia/Llama-3_1-Nemotron-Ultra-253B-v1`](https://huggingface.co/nvidia/Llama-3_1-Nemotron-Ultra-253B-v1)
-- **Definition:** [`gptqmodel/models/definitions/decilm.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/decilm.py)
+- **Definition:** [`gptqmodel/models/definitions/decilm.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/decilm.py)
 - **Summary:** DeciLM and NVIDIA Nemotron-NAS variable-depth decoders sharing this layout.
 
 ```text
@@ -631,7 +635,7 @@ class DeciLMQModel(LlamaQModel):
 ## `DecisionTransformerQModel`
 
 - **`model_type` key(s):** `decision_transformer`
-- **Definition:** [`gptqmodel/models/definitions/decision_transformer.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/decision_transformer.py)
+- **Definition:** [`gptqmodel/models/definitions/decision_transformer.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/decision_transformer.py)
 - **Summary:** Offline-RL Decision Transformer loaded through `AutoModel`, not a causal-LM loader. Source and quantized loads skip tokenizer construction. GPTQ targets attention/MLP projections in `encoder.h.#`; `embed_*`/`predict_*` heads and norms remain native. Supply already-batched named tensor rows, not text or token IDs; see [tensor calibration](Quantization-Lifecycle#tensor-input-models-decision-transformer). AWQ and projection fusion are not qualified by this support addition.
 
 ```text
@@ -644,7 +648,7 @@ class DecisionTransformerQModel(BaseQModel):
 - **Creator:** DeepSeek
 - **Base weights (Hugging Face):** [`deepseek-ai/DeepSeek-OCR-2`](https://huggingface.co/deepseek-ai/DeepSeek-OCR-2)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/deepseek_ocr2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/deepseek_ocr2.py)
+- **Definition:** [`gptqmodel/models/definitions/deepseek_ocr2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/deepseek_ocr2.py)
 - **Summary:** DeepSeek-OCR-2 document/OCR model.
 
 ```text
@@ -657,8 +661,8 @@ class DeepSeekOCR2QModel(BaseQModel):
 - **Creator:** DeepSeek
 - **Base weights (Hugging Face):** [`deepseek-ai/DeepSeek-V2`](https://huggingface.co/deepseek-ai/DeepSeek-V2), [`deepseek-ai/DeepSeek-V2-Lite`](https://huggingface.co/deepseek-ai/DeepSeek-V2-Lite)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/deepseek_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/deepseek_v2.py)
-- **Summary:** DeepSeek-V2 MLA + MoE models. When the checkpoint enables `norm_topk_prob` and selects more than one expert per token, the bundled router normalizes the selected probabilities before multiplying by `routed_scaling_factor`. See the [DeepSeek-V2 port](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/ports/deepseek_v2/modeling_deepseek_v2.py#L46-L71).
+- **Definition:** [`gptqmodel/models/definitions/deepseek_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/deepseek_v2.py)
+- **Summary:** DeepSeek-V2 MLA + MoE models. When the checkpoint enables `norm_topk_prob` and selects more than one expert per token, the bundled router normalizes the selected probabilities before multiplying by `routed_scaling_factor`. See the [DeepSeek-V2 port](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/ports/deepseek_v2/modeling_deepseek_v2.py#L46-L71).
 
 ```text
 class DeepSeekV2QModel(BaseQModel):
@@ -670,7 +674,7 @@ class DeepSeekV2QModel(BaseQModel):
 - **Creator:** DeepSeek
 - **Base weights (Hugging Face):** [`deepseek-ai/DeepSeek-V3.2-Exp`](https://huggingface.co/deepseek-ai/DeepSeek-V3.2-Exp)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/deepseek_v32.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/deepseek_v32.py)
+- **Definition:** [`gptqmodel/models/definitions/deepseek_v32.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/deepseek_v32.py)
 - **Summary:** DeepSeek-V3.2 MLA/DSA model with dense and routed/shared-MoE layers.
 
 ```python
@@ -684,7 +688,7 @@ class DeepSeekV32QModel(BaseQModel):
 - **Creator:** DeepSeek
 - **Base weights (Hugging Face):** [`deepseek-ai/DeepSeek-V3-0324`](https://huggingface.co/deepseek-ai/DeepSeek-V3-0324), [`deepseek-ai/DeepSeek-V3.1`](https://huggingface.co/deepseek-ai/DeepSeek-V3.1)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/deepseek_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/deepseek_v3.py)
+- **Definition:** [`gptqmodel/models/definitions/deepseek_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/deepseek_v3.py)
 - **Summary:** DeepSeek-V3.x MLA + MoE models; `kimi_k2` (Kimi K2) reuses the DeepSeek-V3 layout.
 
 ```text
@@ -697,7 +701,7 @@ class DeepSeekV3QModel(BaseQModel):
 - **Creator:** DeepSeek
 - **Base weights (Hugging Face):** [`deepseek-ai/DeepSeek-V4-Flash`](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash), [`deepseek-ai/DeepSeek-V4-Pro`](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro)
 - **Traits:** dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/deepseek_v4.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/deepseek_v4.py)
+- **Definition:** [`gptqmodel/models/definitions/deepseek_v4.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/deepseek_v4.py)
 - **Summary:** DeepSeek-V4 generation MLA models.
 
 ```text
@@ -709,7 +713,7 @@ class DeepSeekV4QModel(DeepSeekV3QModel):
 - **`model_type` key(s):** `deepseek_v41`
 - **Creator:** DeepSeek
 - **Base weights (Hugging Face):** [DeepSeek-V4.1-Flash](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash), [DeepSeek-V4.1-Flash-1017](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017)
-- **Definition:** [`gptqmodel/models/definitions/deepseek_v41_flash.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/deepseek_v41_flash.py)
+- **Definition:** [`gptqmodel/models/definitions/deepseek_v41_flash.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/deepseek_v41_flash.py)
 - **Summary:** Published block-32 FP8/FP4 text and image-to-text checkpoints, separate dSpark execution, and selected-projection GPTQ or routed-expert Q4NX EXL3. See [the loading guide and inventory](DeepSeek-V4.1-Flash-Module-Inventory).
 
 ## `DeepSeekVLQModel`
@@ -717,7 +721,7 @@ class DeepSeekV4QModel(DeepSeekV3QModel):
 - **`model_type` key(s):** `deepseek_vl`
 - **Creator:** DeepSeek
 - **Base weights (Hugging Face):** [`deepseek-ai/deepseek-vl-1.3b-base`](https://huggingface.co/deepseek-ai/deepseek-vl-1.3b-base)
-- **Definition:** [`gptqmodel/models/definitions/deepseek_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/deepseek_vl.py)
+- **Definition:** [`gptqmodel/models/definitions/deepseek_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/deepseek_vl.py)
 - **Summary:** DeepSeek-VL vision-language model.
 
 ```text
@@ -730,7 +734,7 @@ class DeepSeekVLQModel(BaseQModel):
 - **Creator:** DeepSeek
 - **Base weights (Hugging Face):** [`deepseek-ai/deepseek-vl2`](https://huggingface.co/deepseek-ai/deepseek-vl2)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/deepseek_vl_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/deepseek_vl_v2.py)
+- **Definition:** [`gptqmodel/models/definitions/deepseek_vl_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/deepseek_vl_v2.py)
 - **Summary:** DeepSeek-VL2 MoE vision-language model.
 
 ```text
@@ -743,7 +747,7 @@ class DeepSeekVLV2QModel(BaseQModel):
 - **Creator:** Google DeepMind
 - **Base weights (Hugging Face):** _no public checkpoint located — partner/internal checkpoints only_
 - **Traits:** dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/diffusion_gemma.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/diffusion_gemma.py)
+- **Definition:** [`gptqmodel/models/definitions/diffusion_gemma.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/diffusion_gemma.py)
 - **Summary:** Quantization requires tied encoder/decoder text weights. GPT-QModel quantizes the encoder and shares those modules with the decoder. A saved quantized checkpoint stores the encoder-owned weights; on reload, the decoder's shared modules and dense parameter aliases are reattached before checkpoint validation and loading. A checkpoint declaring `tie_word_embeddings=False` can be loaded without quantizing; the independent stacks remain separate, and quantization raises `NotImplementedError`.
 
 ```python
@@ -754,7 +758,7 @@ class DiffusionGemmaQModel(BaseQModel):
 ## `Dots3NoteQModel`
 
 - **`model_type` key:** `dots3_note`
-- **Definition:** [`gptqmodel/models/definitions/dots3_note.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/dots3_note.py)
+- **Definition:** [`gptqmodel/models/definitions/dots3_note.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/dots3_note.py)
 - **Summary:** Separate routed gate/up/down expert modules preserve native checkpoint names and weighted top-k dispatch for EXL3 capture. Handles the dense-first-layer/shared-expert alternatives; routers remain non-quantized. Audio/vision and declared MTP state are native passthrough, not quantized by the text-only shell. Requires Transformers' `dots3_note` implementation.
 
 ```python
@@ -772,7 +776,7 @@ class Dots3NoteQModel(BaseQModel):
 - **Creator:** dots studio (Xiaohongshu)
 - **Base weights (Hugging Face):** [`dots-studio/dots.llm1.base`](https://huggingface.co/dots-studio/dots.llm1.base), [`dots-studio/dots.llm1.inst`](https://huggingface.co/dots-studio/dots.llm1.inst)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/dots1.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/dots1.py)
+- **Definition:** [`gptqmodel/models/definitions/dots1.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/dots1.py)
 - **Summary:** dots.llm1 dense decoder.
 
 ```text
@@ -784,7 +788,7 @@ class Dots1QModel(BaseQModel):
 - **`model_type` key(s):** `dream`
 - **Creator:** Dream team (HKU / Huawei Noah)
 - **Base weights (Hugging Face):** [`Dream-org/Dream-v0-Instruct-7B`](https://huggingface.co/Dream-org/Dream-v0-Instruct-7B)
-- **Definition:** [`gptqmodel/models/definitions/dream.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/dream.py)
+- **Definition:** [`gptqmodel/models/definitions/dream.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/dream.py)
 - **Summary:** Dream diffusion language model.
 
 ```text
@@ -797,7 +801,7 @@ class DreamQModel(LlamaQModel):
 - **Creator:** Baidu
 - **Base weights (Hugging Face):** [`baidu/ERNIE-4.5-21B-A3B-PT`](https://huggingface.co/baidu/ERNIE-4.5-21B-A3B-PT)
 - **Traits:** dynamic experts (`moe_num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/ernie4_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/ernie4_5_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/ernie4_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/ernie4_5_moe.py)
 - **Summary:** ERNIE 4.5 text MoE.
 
 ```text
@@ -809,7 +813,7 @@ class Ernie4_5_MoeQModel(BaseQModel):
 - **`model_type` key(s):** `ernie4_5_moe_vl`, `ernie4_5_vl_moe`
 - **Creator:** Baidu
 - **Base weights (Hugging Face):** [`baidu/ERNIE-4.5-VL-28B-A3B-PT`](https://huggingface.co/baidu/ERNIE-4.5-VL-28B-A3B-PT)
-- **Definition:** [`gptqmodel/models/definitions/ernie4_5_vl_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/ernie4_5_vl_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/ernie4_5_vl_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/ernie4_5_vl_moe.py)
 - **Summary:** ERNIE 4.5 VL multimodal MoE. Both text and vision routed-expert families expand from `moe_num_experts`; modality routers and score-correction bias remain dense. See [expert coverage](Multimodal-and-MoE-Models#definition-side-expert-metadata).
 
 ```text
@@ -821,7 +825,7 @@ class Ernie4_5_VLMoeQModel(BaseQModel):
 - **`model_type` key(s):** `ernie4_5`
 - **Creator:** Baidu
 - **Base weights (Hugging Face):** [`baidu/ERNIE-4.5-0.3B-Base-PT`](https://huggingface.co/baidu/ERNIE-4.5-0.3B-Base-PT)
-- **Definition:** [`gptqmodel/models/definitions/ernie4_5.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/ernie4_5.py)
+- **Definition:** [`gptqmodel/models/definitions/ernie4_5.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/ernie4_5.py)
 - **Summary:** ERNIE 4.5 dense decoder.
 
 ```text
@@ -833,7 +837,7 @@ class Ernie4_5QModel(LlamaQModel):
 - **`model_type` key(s):** `exaone4_5`
 - **Creator:** LG AI Research
 - **Base weights (Hugging Face):** [`LGAI-EXAONE/EXAONE-4.5-33B`](https://huggingface.co/LGAI-EXAONE/EXAONE-4.5-33B)
-- **Definition:** [`gptqmodel/models/definitions/exaone4.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/exaone4.py)
+- **Definition:** [`gptqmodel/models/definitions/exaone4.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/exaone4.py)
 - **Summary:** EXAONE 4.5 decoder.
 
 ```python
@@ -846,7 +850,7 @@ class Exaone4_5QModel(BaseQwen3VLGPTQ):
 - **`model_type` key(s):** `exaone4`, `exaone4_5_text`
 - **Creator:** LG AI Research
 - **Base weights (Hugging Face):** [`LGAI-EXAONE/EXAONE-4.0-32B`](https://huggingface.co/LGAI-EXAONE/EXAONE-4.0-32B)
-- **Definition:** [`gptqmodel/models/definitions/exaone4.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/exaone4.py)
+- **Definition:** [`gptqmodel/models/definitions/exaone4.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/exaone4.py)
 - **Summary:** EXAONE 4.x hybrid-attention decoder.
 
 ```text
@@ -858,7 +862,7 @@ class Exaone4QModel(BaseQModel):
 - **`model_type` key(s):** `exaone`
 - **Creator:** LG AI Research
 - **Base weights (Hugging Face):** [`LGAI-EXAONE/EXAONE-3.5-7.8B-Instruct`](https://huggingface.co/LGAI-EXAONE/EXAONE-3.5-7.8B-Instruct)
-- **Definition:** [`gptqmodel/models/definitions/exaone.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/exaone.py)
+- **Definition:** [`gptqmodel/models/definitions/exaone.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/exaone.py)
 - **Summary:** EXAONE 3.x dense decoder.
 
 ```text
@@ -870,7 +874,7 @@ class ExaOneQModel(BaseQModel):
 - **`model_type` key(s):** `falcon_h1`
 - **Creator:** Technology Innovation Institute (TII)
 - **Base weights (Hugging Face):** [`tiiuae/falcon-h1-7b-base`](https://huggingface.co/tiiuae/falcon-h1-7b-base)
-- **Definition:** [`gptqmodel/models/definitions/falcon_h1.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/falcon_h1.py)
+- **Definition:** [`gptqmodel/models/definitions/falcon_h1.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/falcon_h1.py)
 - **Summary:** Falcon-H1 hybrid attention/SSM decoder.
 
 ```text
@@ -882,7 +886,7 @@ class FalconH1QModel(BaseQModel):
 - **`model_type` key(s):** `falcon_mamba`
 - **Creator:** Technology Innovation Institute (TII)
 - **Base weights (Hugging Face):** [`tiiuae/falcon-mamba-7b`](https://huggingface.co/tiiuae/falcon-mamba-7b)
-- **Definition:** [`gptqmodel/models/definitions/falcon_mamba.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/falcon_mamba.py)
+- **Definition:** [`gptqmodel/models/definitions/falcon_mamba.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/falcon_mamba.py)
 - **Summary:** Falcon-Mamba state-space decoder, distinct from the dense Falcon decoder.
 
 ```text
@@ -894,7 +898,7 @@ class FalconMambaQModel(BaseQModel):
 - **`model_type` key(s):** `falcon`
 - **Creator:** Technology Innovation Institute (TII)
 - **Base weights (Hugging Face):** [`tiiuae/falcon-40b`](https://huggingface.co/tiiuae/falcon-40b)
-- **Definition:** [`gptqmodel/models/definitions/rw.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/rw.py)
+- **Definition:** [`gptqmodel/models/definitions/rw.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/rw.py)
 - **Summary:** Selects the two-norm decoder tree when `parallel_attn` is true and `num_ln_in_parallel_attn=2`, or when the count is unset and `new_decoder_architecture=True` in parallel mode. AWQ uses separate `ln_attn` and `ln_mlp` scale sources for the two branches. The single-norm parallel variant still shares `input_layernorm`.
 
 ```text
@@ -907,7 +911,7 @@ class FalconQModel(RwgQModel):
 - **Creator:** RecursiveSI
 - **Base weights (Hugging Face):** [`RecursiveSI/flint`](https://huggingface.co/RecursiveSI/flint)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/flint.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/flint.py)
+- **Definition:** [`gptqmodel/models/definitions/flint.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/flint.py)
 - **Summary:** RecursiveSI Flint hybrid-attention MoE model.
 
 ```python
@@ -920,7 +924,7 @@ class FlintQModel(BaseQModel):
 - **`model_type` key(s):** `gemma2`
 - **Creator:** Google
 - **Base weights (Hugging Face):** [`google/gemma-2-27b-it`](https://huggingface.co/google/gemma-2-27b-it)
-- **Definition:** [`gptqmodel/models/definitions/gemma2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gemma2.py)
+- **Definition:** [`gptqmodel/models/definitions/gemma2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gemma2.py)
 - **Summary:** Gemma 2 dense decoder. Its explicit module tree keeps pre/post-feed-forward norms unquantized. Quantized models with more than 42 decoder layers (the 27B layout) require vLLM/SGLang with FlashInfer; an unsupported wrapper raises the documented `ValueError`, while an unquantized wrapper warns.
 
 ```text
@@ -932,7 +936,7 @@ class Gemma2QModel(LlamaQModel):
 - **`model_type` key(s):** `gemma3`
 - **Creator:** Google
 - **Base weights (Hugging Face):** [`google/gemma-3-27b-it`](https://huggingface.co/google/gemma-3-27b-it)
-- **Definition:** [`gptqmodel/models/definitions/gemma3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gemma3.py)
+- **Definition:** [`gptqmodel/models/definitions/gemma3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gemma3.py)
 - **Summary:** Gemma 3 multimodal checkpoints (vision + text). The decoder tree preserves Q/K and pre/post-feed-forward norm weights as non-quantized leaves, using the same decoder declarations as the text model.
 
 ```text
@@ -944,7 +948,7 @@ class Gemma3ForConditionalGenerationGPTQ(BaseQModel):
 - **`model_type` key(s):** `gemma3n`
 - **Creator:** Google
 - **Base weights (Hugging Face):** [`google/gemma-3n-E4B-it`](https://huggingface.co/google/gemma-3n-E4B-it)
-- **Definition:** [`gptqmodel/models/definitions/gemma3n.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gemma3n.py)
+- **Definition:** [`gptqmodel/models/definitions/gemma3n.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gemma3n.py)
 - **Summary:** Gemma 3n multimodal checkpoints.
 
 ```text
@@ -956,7 +960,7 @@ class Gemma3nForConditionalGenerationGPTQ(BaseQModel):
 - **`model_type` key(s):** `gemma3n_text`
 - **Creator:** Google
 - **Base weights (Hugging Face):** [`google/gemma-3n-E4B-it`](https://huggingface.co/google/gemma-3n-E4B-it)
-- **Definition:** [`gptqmodel/models/definitions/gemma3n.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gemma3n.py)
+- **Definition:** [`gptqmodel/models/definitions/gemma3n.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gemma3n.py)
 - **Summary:** Gemma 3n text decoder (MatFormer).
 
 ```text
@@ -968,7 +972,7 @@ class Gemma3nTextQModel(LlamaQModel):
 - **`model_type` key(s):** `gemma3_text`
 - **Creator:** Google
 - **Base weights (Hugging Face):** [`google/gemma-3-27b-it`](https://huggingface.co/google/gemma-3-27b-it)
-- **Definition:** [`gptqmodel/models/definitions/gemma3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gemma3.py)
+- **Definition:** [`gptqmodel/models/definitions/gemma3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gemma3.py)
 - **Summary:** Gemma 3 text decoder. Its explicit module tree preserves per-head `self_attn.q_norm`/`k_norm` and pre/post-feed-forward norm weights as non-quantized leaves.
 
 ```text
@@ -980,7 +984,7 @@ class Gemma3QModel(LlamaQModel):
 - **`model_type` key(s):** `gemma4`
 - **Creator:** Google
 - **Base weights (Hugging Face):** [`google/gemma-4-e2b-it`](https://huggingface.co/google/gemma-4-e2b-it)
-- **Definition:** [`gptqmodel/models/definitions/gemma4.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gemma4.py)
+- **Definition:** [`gptqmodel/models/definitions/gemma4.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gemma4.py)
 - **Summary:** Quantization definition for composite Gemma 4 checkpoints.
 
 ```python
@@ -993,7 +997,7 @@ class Gemma4ForConditionalGenerationGPTQ(BaseQModel):
 - **`model_type` key(s):** `gemma4_text`
 - **Creator:** Google
 - **Base weights (Hugging Face):** [`google/gemma-4-e2b-it`](https://huggingface.co/google/gemma-4-e2b-it)
-- **Definition:** [`gptqmodel/models/definitions/gemma4.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gemma4.py)
+- **Definition:** [`gptqmodel/models/definitions/gemma4.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gemma4.py)
 - **Summary:** Gemma 4 text decoder.
 
 ```python
@@ -1006,7 +1010,7 @@ class Gemma4TextQModel(LlamaQModel):
 - **`model_type` key(s):** `gemma4_unified`
 - **Creator:** Google
 - **Base weights (Hugging Face):** [`google/gemma-4-e4b-it`](https://huggingface.co/google/gemma-4-e4b-it)
-- **Definition:** [`gptqmodel/models/definitions/gemma4_unified.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gemma4_unified.py)
+- **Definition:** [`gptqmodel/models/definitions/gemma4_unified.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gemma4_unified.py)
 - **Summary:** Quantization definition for Gemma 4 unified (multimodal) checkpoints.
 
 ```python
@@ -1019,7 +1023,7 @@ class Gemma4UnifiedForConditionalGenerationGPTQ(BaseQModel):
 - **`model_type` key(s):** `gemma4_unified_text`
 - **Creator:** Google
 - **Base weights (Hugging Face):** [`google/gemma-4-e4b-it`](https://huggingface.co/google/gemma-4-e4b-it)
-- **Definition:** [`gptqmodel/models/definitions/gemma4_unified.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gemma4_unified.py)
+- **Definition:** [`gptqmodel/models/definitions/gemma4_unified.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gemma4_unified.py)
 - **Summary:** Gemma 4 unified text decoder.
 
 ```python
@@ -1033,7 +1037,7 @@ class Gemma4UnifiedTextQModel(BaseQModel):
 - **Creator:** Z.ai (Zhipu)
 - **Base weights (Hugging Face):** [`zai-org/GLM-4.5-Air`](https://huggingface.co/zai-org/GLM-4.5-Air), [`zai-org/GLM-4.7-Flash`](https://huggingface.co/zai-org/GLM-4.7-Flash)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/glm4_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/glm4_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/glm4_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/glm4_moe.py)
 - **Summary:** GLM-4.x text MoE models.
 
 ```text
@@ -1046,7 +1050,7 @@ class GLM4MoEGPTQ(BaseQModel):
 - **Creator:** Z.ai (Zhipu)
 - **Base weights (Hugging Face):** [`zai-org/GLM-4.5-Air`](https://huggingface.co/zai-org/GLM-4.5-Air)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/glm4_moe_lite.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/glm4_moe_lite.py)
+- **Definition:** [`gptqmodel/models/definitions/glm4_moe_lite.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/glm4_moe_lite.py)
 - **Summary:** GLM-4 MoE lite variant.
 
 ```text
@@ -1058,7 +1062,7 @@ class Glm4MoeLiteQModel(BaseQModel):
 - **`model_type` key(s):** `glm4v`
 - **Creator:** Z.ai (Zhipu)
 - **Base weights (Hugging Face):** [`zai-org/GLM-4.6V-Flash`](https://huggingface.co/zai-org/GLM-4.6V-Flash)
-- **Definition:** [`gptqmodel/models/definitions/glm4v.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/glm4v.py)
+- **Definition:** [`gptqmodel/models/definitions/glm4v.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/glm4v.py)
 - **Summary:** GLM-4.xV multimodal decoder.
 
 ```text
@@ -1071,7 +1075,7 @@ class Glm4vGPTQ(BaseQModel):
 - **Creator:** Z.ai (Zhipu)
 - **Base weights (Hugging Face):** [`zai-org/GLM-4.5V`](https://huggingface.co/zai-org/GLM-4.5V)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/glm4v_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/glm4v_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/glm4v_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/glm4v_moe.py)
 - **Summary:** GLM-4V / GLM-4.5V multimodal MoE.
 
 ```text
@@ -1083,7 +1087,7 @@ class Glm4vMoeQModel(Glm4vGPTQ):
 - **`model_type` key(s):** `glm4v_moe_text`
 - **Creator:** Z.ai (Zhipu)
 - **Base weights (Hugging Face):** [`zai-org/GLM-4.5V`](https://huggingface.co/zai-org/GLM-4.5V)
-- **Definition:** [`gptqmodel/models/definitions/glm4v_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/glm4v_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/glm4v_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/glm4v_moe.py)
 - **Summary:** Text decoder of GLM-4V MoE checkpoints.
 
 ```text
@@ -1096,7 +1100,7 @@ class Glm4vMoeTextQModel(Glm4vMoeQModel):
 - **Creator:** Z.ai (Zhipu)
 - **Base weights (Hugging Face):** [`zai-org/GLM-5.3-Flash`](https://huggingface.co/zai-org/GLM-5.3-Flash)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/glm5_next.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/glm5_next.py)
+- **Definition:** [`gptqmodel/models/definitions/glm5_next.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/glm5_next.py)
 - **Summary:** GLM-5.3-Flash hybrid KDA/DSA multimodal MoE model.
 
 ```python
@@ -1109,7 +1113,7 @@ class Glm5NextQModel(BaseQModel):
 - **`model_type` key(s):** `glmasr`
 - **Creator:** Z.ai (Zhipu)
 - **Base weights (Hugging Face):** [`zai-org/GLM-ASR-Nano-2512`](https://huggingface.co/zai-org/GLM-ASR-Nano-2512)
-- **Definition:** [`gptqmodel/models/definitions/glmasr.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/glmasr.py)
+- **Definition:** [`gptqmodel/models/definitions/glmasr.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/glmasr.py)
 - **Summary:** GLM-ASR speech model. Uses `AutoModelForMultimodalLM` for the complete conditional-generation wrapper, with decoder `model.language_model.layers`, rotary state `model.language_model.rotary_emb`, and top-level `lm_head`.
 
 ```text
@@ -1122,7 +1126,7 @@ class GlmASRGPTQ(BaseQModel):
 - **Creator:** Z.ai (Zhipu)
 - **Base weights (Hugging Face):** [`zai-org/GLM-4.7-Flash`](https://huggingface.co/zai-org/GLM-4.7-Flash)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/glm_moe_dsa.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/glm_moe_dsa.py)
+- **Definition:** [`gptqmodel/models/definitions/glm_moe_dsa.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/glm_moe_dsa.py)
 - **Summary:** GLM MoE variants with deep sparse attention (DSA).
 
 ```text
@@ -1134,7 +1138,7 @@ class GlmMoeDsaQModel(BaseQModel):
 - **`model_type` key(s):** `glm_ocr`
 - **Creator:** Z.ai (Zhipu)
 - **Base weights (Hugging Face):** [`zai-org/GLM-OCR`](https://huggingface.co/zai-org/GLM-OCR)
-- **Definition:** [`gptqmodel/models/definitions/glm_ocr.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/glm_ocr.py)
+- **Definition:** [`gptqmodel/models/definitions/glm_ocr.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/glm_ocr.py)
 - **Summary:** GLM-OCR document model with Qwen3-VL image+text calibration/capture. Image batches require processor-produced `mm_token_type_ids` for multimodal RoPE; the vision tower remains dense. See [multimodal calibration](Multimodal-and-MoE-Models#glm-ocr-minimax-m3-vl-qwen3-omni-and-nemotron-omni-calibration).
 
 ```text
@@ -1146,7 +1150,7 @@ class GlmOCRGPTQ(BaseQwen3VLGPTQ):
 - **`model_type` key(s):** `glm`, `glm4`
 - **Creator:** Zhipu AI
 - **Base weights (Hugging Face):** [`THUDM/glm-4-9b`](https://huggingface.co/THUDM/glm-4-9b)
-- **Definition:** [`gptqmodel/models/definitions/glm.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/glm.py)
+- **Definition:** [`gptqmodel/models/definitions/glm.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/glm.py)
 - **Summary:** GLM-4 dense decoder.
 
 ```text
@@ -1158,7 +1162,7 @@ class GlmQModel(BaseQModel):
 - **`model_type` key(s):** `gpt2`
 - **Creator:** OpenAI
 - **Base weights (Hugging Face):** [`openai-community/gpt2`](https://huggingface.co/openai-community/gpt2)
-- **Definition:** [`gptqmodel/models/definitions/gpt2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gpt2.py)
+- **Definition:** [`gptqmodel/models/definitions/gpt2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gpt2.py)
 - **Summary:** GPT-2 dense decoder.
 
 ```text
@@ -1170,7 +1174,7 @@ class GPT2QModel(BaseQModel):
 - **`model_type` key(s):** `gpt_bigcode`
 - **Creator:** BigCode
 - **Base weights (Hugging Face):** [`bigcode/starcoder`](https://huggingface.co/bigcode/starcoder)
-- **Definition:** [`gptqmodel/models/definitions/gpt_bigcode.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gpt_bigcode.py)
+- **Definition:** [`gptqmodel/models/definitions/gpt_bigcode.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gpt_bigcode.py)
 - **Summary:** StarCoder (first generation) code model.
 
 ```text
@@ -1182,7 +1186,7 @@ class GptBigCodeQModel(BaseQModel):
 - **`model_type` key(s):** `gptj`
 - **Creator:** EleutherAI
 - **Base weights (Hugging Face):** [`EleutherAI/gpt-j-6b`](https://huggingface.co/EleutherAI/gpt-j-6b)
-- **Definition:** [`gptqmodel/models/definitions/gptj.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gptj.py)
+- **Definition:** [`gptqmodel/models/definitions/gptj.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gptj.py)
 - **Summary:** GPT-J dense decoder.
 
 ```text
@@ -1194,7 +1198,7 @@ class GptJQModel(BaseQModel):
 - **`model_type` key(s):** `gpt_neo`
 - **Creator:** EleutherAI
 - **Base weights (Hugging Face):** [`EleutherAI/gpt-neo-1.3B`](https://huggingface.co/EleutherAI/gpt-neo-1.3B)
-- **Definition:** [`gptqmodel/models/definitions/gpt_neo.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gpt_neo.py)
+- **Definition:** [`gptqmodel/models/definitions/gpt_neo.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gpt_neo.py)
 - **Summary:** GPT-Neo dense decoder.
 
 ```text
@@ -1206,7 +1210,7 @@ class GptNeoQModel(BaseQModel):
 - **`model_type` key(s):** `gpt_neox`
 - **Creator:** EleutherAI
 - **Base weights (Hugging Face):** [`EleutherAI/gpt-neox-20b`](https://huggingface.co/EleutherAI/gpt-neox-20b), [`EleutherAI/pythia-12b`](https://huggingface.co/EleutherAI/pythia-12b)
-- **Definition:** [`gptqmodel/models/definitions/gpt_neox.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gpt_neox.py)
+- **Definition:** [`gptqmodel/models/definitions/gpt_neox.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gpt_neox.py)
 - **Summary:** GPT-NeoX / Pythia dense decoders.
 
 ```text
@@ -1219,7 +1223,7 @@ class GPTNeoXQModel(BaseQModel):
 - **Creator:** OpenAI
 - **Base weights (Hugging Face):** [`openai/gpt-oss-20b`](https://huggingface.co/openai/gpt-oss-20b)
 - **Traits:** dynamic experts (`num_local_experts`)
-- **Definition:** [`gptqmodel/models/definitions/gpt_oss.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/gpt_oss.py)
+- **Definition:** [`gptqmodel/models/definitions/gpt_oss.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/gpt_oss.py)
 - **Summary:** gpt-oss open-weight MoE models.
 
 ```text
@@ -1232,7 +1236,7 @@ class GPTOSSGPTQ(BaseQModel):
 - **Creator:** IBM
 - **Base weights (Hugging Face):** [`ibm-granite/granite-4.0-h-small`](https://huggingface.co/ibm-granite/granite-4.0-h-small), [`ibm-granite/granite-4.0-tiny-preview`](https://huggingface.co/ibm-granite/granite-4.0-tiny-preview)
 - **Traits:** dynamic experts (`num_local_experts`)
-- **Definition:** [`gptqmodel/models/definitions/granitemoehybrid.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/granitemoehybrid.py)
+- **Definition:** [`gptqmodel/models/definitions/granitemoehybrid.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/granitemoehybrid.py)
 - **Summary:** Granite 4.0-h hybrid Mamba/attention + MoE models. Quantizes attention, Mamba input/output, routed-expert, and separate shared-MLP projections; retains Mamba state parameters, convolution, gated norm, and router weights in the checkpoint dtype. AWQ blocks unsafe folds across the SSM and incomplete shared/routed consumer boundaries; see [Granite hybrid AWQ policy](AWQ#scaling-groups-follow-actual-data-flow).
 
 ```text
@@ -1245,7 +1249,7 @@ class GraniteMoeHybridQModel(BaseQModel):
 - **Creator:** IBM
 - **Base weights (Hugging Face):** [`ibm-granite/granite-3.0-1b-a400m-instruct`](https://huggingface.co/ibm-granite/granite-3.0-1b-a400m-instruct)
 - **Traits:** dynamic experts (`num_local_experts`)
-- **Definition:** [`gptqmodel/models/definitions/granitemoe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/granitemoe.py)
+- **Definition:** [`gptqmodel/models/definitions/granitemoe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/granitemoe.py)
 - **Summary:** Quantization definition for the Transformers Granite MoE decoder.
 
 ```python
@@ -1259,7 +1263,7 @@ class GraniteMoeQModel(BaseQModel):
 - **Creator:** IBM
 - **Base weights (Hugging Face):** [`ibm-granite/granite-swash-3b-a600m`](https://huggingface.co/ibm-granite/granite-swash-3b-a600m)
 - **Traits:** MoE · dynamic experts (`num_local_experts`) · full/sliding-window attention
-- **Definition:** [`gptqmodel/models/definitions/granitemoe_swa.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/granitemoe_swa.py)
+- **Definition:** [`gptqmodel/models/definitions/granitemoe_swa.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/granitemoe_swa.py)
 - **Summary:** Sparse Granite SWA decoder. Defuser >=0.0.30 splits packed routed-expert `gate_up_proj` / `down_proj` tensors into numbered `gate_proj`, `up_proj`, and `down_proj` linears. The shared MLP stays quantizable; the router, norms, and learnable attention sinks remain in their source dtype. Projection fusion is not admitted (`fusable=None`).
 
 ```python
@@ -1273,7 +1277,7 @@ class GraniteMoeSWAQModel(BaseQModel):
 - **Creator:** IBM
 - **Base weights (Hugging Face):** [`ibm-granite/granite-swash-2b`](https://huggingface.co/ibm-granite/granite-swash-2b)
 - **Traits:** Dense · full/sliding-window attention
-- **Definition:** [`gptqmodel/models/definitions/granite_swa.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/granite_swa.py)
+- **Definition:** [`gptqmodel/models/definitions/granite_swa.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/granite_swa.py)
 - **Summary:** Reuses the Llama decoder layout for attention and SwiGLU projections. Learnable per-head attention sinks and norms remain in their source dtype. Projection fusion is not admitted (`fusable=None`), because the current executor does not model per-layer window dispatch and post-attention sink scaling.
 
 ```python
@@ -1287,7 +1291,7 @@ class GraniteSWAQModel(LlamaQModel):
 - **Creator:** Microsoft
 - **Base weights (Hugging Face):** [`microsoft/Phi-3.5-MoE-instruct`](https://huggingface.co/microsoft/Phi-3.5-MoE-instruct)
 - **Traits:** MoE · dynamic experts (`num_local_experts`)
-- **Definition:** [`gptqmodel/models/definitions/grinmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/grinmoe.py)
+- **Definition:** [`gptqmodel/models/definitions/grinmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/grinmoe.py)
 - **Summary:** GRIN MoE, released as Phi-3.5-MoE.
 
 ```text
@@ -1299,7 +1303,7 @@ class GrinMoeQModel(BaseQModel):
 - **`model_type` key(s):** `hrm_text`
 - **Creator:** Sapient Intelligence
 - **Base weights (Hugging Face):** [`sapientinc/HRM-Text-1B`](https://huggingface.co/sapientinc/HRM-Text-1B)
-- **Definition:** [`gptqmodel/models/definitions/hrm_text.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/hrm_text.py)
+- **Definition:** [`gptqmodel/models/definitions/hrm_text.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/hrm_text.py)
 - **Summary:** Hierarchical Reasoning Model text decoder. Calibration captures every L/H invocation in the real recurrent forward, with layer-specific caches rather than a single flattened pass. The capture materializes the complete model; see [calibration lifecycle](Quantization-Lifecycle#stageinputscapture).
 
 ```text
@@ -1311,7 +1315,7 @@ class HrmTextQModel(BaseQModel):
 - **`model_type` key(s):** `hunyuan_v1_dense`
 - **Creator:** Tencent
 - **Base weights (Hugging Face):** [`tencent/HunYuan-7B-Instruct`](https://huggingface.co/tencent/HunYuan-7B-Instruct)
-- **Definition:** [`gptqmodel/models/definitions/hunyuan_v1_dense.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/hunyuan_v1_dense.py)
+- **Definition:** [`gptqmodel/models/definitions/hunyuan_v1_dense.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/hunyuan_v1_dense.py)
 - **Summary:** Hunyuan Dense V1 follows a Llama-style decoder layout with per-head Q/K
 
 ```python
@@ -1325,7 +1329,7 @@ class HunYuanDenseV1QModel(LlamaQModel):
 - **Creator:** Tencent
 - **Base weights (Hugging Face):** [`tencent/Hunyuan-A13B-Instruct`](https://huggingface.co/tencent/Hunyuan-A13B-Instruct)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/hunyuan_v1_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/hunyuan_v1_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/hunyuan_v1_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/hunyuan_v1_moe.py)
 - **Summary:** Hunyuan-A13B MoE (V1 layout).
 
 ```text
@@ -1337,7 +1341,7 @@ class HunYuanMoEV1QModel(BaseQModel):
 - **`model_type` key(s):** `hunyuan_vl`
 - **Creator:** Tencent
 - **Base weights (Hugging Face):** _no public checkpoint located — partner/internal checkpoints only_
-- **Definition:** [`gptqmodel/models/definitions/hunyuan_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/hunyuan_vl.py)
+- **Definition:** [`gptqmodel/models/definitions/hunyuan_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/hunyuan_vl.py)
 - **Summary:** Quantization definition for native Transformers Hunyuan-VL checkpoints.
 
 ```python
@@ -1351,7 +1355,7 @@ class HunYuanVLQModel(BaseQModel):
 - **Creator:** NVIDIA
 - **Base weights (Hugging Face):** [`nvidia/Hymba-1.5B-Base`](https://huggingface.co/nvidia/Hymba-1.5B-Base)
 - **Traits:** MoE
-- **Definition:** [`gptqmodel/models/definitions/hymba.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/hymba.py)
+- **Definition:** [`gptqmodel/models/definitions/hymba.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/hymba.py)
 - **Summary:** Hymba hybrid attention/Mamba decoder.
 
 ```text
@@ -1364,7 +1368,7 @@ class HymbaQModel(BaseQModel):
 - **Creator:** Tencent
 - **Base weights (Hugging Face):** _no public checkpoint located — partner/internal checkpoints only_
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/hy_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/hy_v3.py)
+- **Definition:** [`gptqmodel/models/definitions/hy_v3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/hy_v3.py)
 - **Summary:** HYV3 hybrid layout: dense first MLP layer followed by sparse MoE layers; no public HF base-weights checkpoint located.
 
 ```text
@@ -1377,7 +1381,7 @@ class HYV3QModel(BaseQModel):
 - **Creator:** Thinking Machines Lab
 - **Base weights (Hugging Face):** [`thinkingmachines/Inkling-2-Mini`](https://huggingface.co/thinkingmachines/Inkling-2-Mini)
 - **Traits:** multimodal · MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/inkling2_loop.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/inkling2_loop.py)
+- **Definition:** [`gptqmodel/models/definitions/inkling2_loop.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/inkling2_loop.py)
 - **Summary:** Looped decoder with sliding-window and full attention, a vision tower, and routed experts shipped in NVFP4 and MXFP8. See [Inkling 2 Mini loading and calibration](Multimodal-and-MoE-Models#inkling-2-mini).
 
 ```text
@@ -1390,7 +1394,7 @@ class Inkling2LoopQModel(BaseQModel):
 - **Creator:** Thinking Machines Lab
 - **Base weights (Hugging Face):** [`thinkingmachines/Inkling`](https://huggingface.co/thinkingmachines/Inkling)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/inkling.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/inkling.py)
+- **Definition:** [`gptqmodel/models/definitions/inkling.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/inkling.py)
 - **Summary:** Inkling's multimodal calibration stages the vision tower, audio tower, and text embedding before first-layer capture, then releases them to CPU or disk according to the offload setting.
 
 ```text
@@ -1402,7 +1406,7 @@ class InklingMMQModel(BaseQModel):
 - **`model_type` key(s):** `instella`
 - **Creator:** AMD
 - **Base weights (Hugging Face):** [`amd/Instella-3B-Instruct`](https://huggingface.co/amd/Instella-3B-Instruct)
-- **Definition:** [`gptqmodel/models/definitions/instella.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/instella.py)
+- **Definition:** [`gptqmodel/models/definitions/instella.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/instella.py)
 - **Summary:** AMD Instella open decoder.
 
 ```text
@@ -1414,7 +1418,7 @@ class InstellaQModel(LlamaQModel):
 - **`model_type` key(s):** `internlm2`
 - **Creator:** Shanghai AI Laboratory
 - **Base weights (Hugging Face):** [`internlm/internlm2-chat-7b`](https://huggingface.co/internlm/internlm2-chat-7b)
-- **Definition:** [`gptqmodel/models/definitions/internlm2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/internlm2.py)
+- **Definition:** [`gptqmodel/models/definitions/internlm2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/internlm2.py)
 - **Summary:** InternLM2 dense decoder.
 
 ```text
@@ -1426,7 +1430,7 @@ class InternLM2QModel(BaseQModel):
 - **`model_type` key(s):** `internlm`
 - **Creator:** Shanghai AI Laboratory
 - **Base weights (Hugging Face):** [`internlm/internlm-7b`](https://huggingface.co/internlm/internlm-7b)
-- **Definition:** [`gptqmodel/models/definitions/internlm.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/internlm.py)
+- **Definition:** [`gptqmodel/models/definitions/internlm.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/internlm.py)
 - **Summary:** InternLM dense decoder.
 
 ```text
@@ -1438,7 +1442,7 @@ class InternLMQModel(LlamaQModel):
 - **`model_type` key(s):** `interns1`
 - **Creator:** Shanghai AI Laboratory
 - **Base weights (Hugging Face):** [`internlm/Intern-S1`](https://huggingface.co/internlm/Intern-S1), [`internlm/Intern-S1-mini`](https://huggingface.co/internlm/Intern-S1-mini)
-- **Definition:** [`gptqmodel/models/definitions/interns1.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/interns1.py)
+- **Definition:** [`gptqmodel/models/definitions/interns1.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/interns1.py)
 - **Summary:** Intern-S1 multimodal scientific model.
 
 ```text
@@ -1451,7 +1455,7 @@ class InternS1QModel(BaseQModel):
 - **Creator:** Shanghai AI Laboratory
 - **Base weights (Hugging Face):** [`internlm/Intern-S2-Preview`](https://huggingface.co/internlm/Intern-S2-Preview)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/intern_s2_preview.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/intern_s2_preview.py)
+- **Definition:** [`gptqmodel/models/definitions/intern_s2_preview.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/intern_s2_preview.py)
 - **Summary:** Intern-S2 preview multimodal MoE.
 
 ```text
@@ -1463,7 +1467,7 @@ class InternS2PreviewQModel(BaseQModel):
 - **`model_type` key(s):** `internvl_chat`
 - **Creator:** OpenGVLab
 - **Base weights (Hugging Face):** [`OpenGVLab/InternVL-Chat-V1-5`](https://huggingface.co/OpenGVLab/InternVL-Chat-V1-5)
-- **Definition:** [`gptqmodel/models/definitions/internvl_chat.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/internvl_chat.py)
+- **Definition:** [`gptqmodel/models/definitions/internvl_chat.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/internvl_chat.py)
 - **Summary:** InternVL-Chat vision-language models.
 
 ```text
@@ -1475,7 +1479,7 @@ class InternVLChatQModel(BaseQModel):
 - **`model_type` key(s):** `internvl`
 - **Creator:** OpenGVLab
 - **Base weights (Hugging Face):** [`OpenGVLab/InternVL3-14B`](https://huggingface.co/OpenGVLab/InternVL3-14B), [`OpenGVLab/InternVL3_5-14B`](https://huggingface.co/OpenGVLab/InternVL3_5-14B)
-- **Definition:** [`gptqmodel/models/definitions/internvl.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/internvl.py)
+- **Definition:** [`gptqmodel/models/definitions/internvl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/internvl.py)
 - **Summary:** Quantization definition for the Transformers-native InternVL model.
 
 ```python
@@ -1488,7 +1492,7 @@ class InternVLQModel(BaseQModel):
 - **`model_type` key(s):** `jamba`
 - **Creator:** AI21 Labs
 - **Base weights (Hugging Face):** [`ai21labs/AI21-Jamba-Large-1.5`](https://huggingface.co/ai21labs/AI21-Jamba-Large-1.5), [`AI21Labs/Jamba-v0.1`](https://huggingface.co/AI21Labs/Jamba-v0.1)
-- **Definition:** [`gptqmodel/models/definitions/jamba.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/jamba.py)
+- **Definition:** [`gptqmodel/models/definitions/jamba.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/jamba.py)
 - **Traits:** MoE · dynamic experts (`num_experts`)
 - **Summary:** Jamba hybrid SSM/attention models, including routed `feed_forward.experts.{expert_index}.{gate_proj,up_proj,down_proj}` and direct dense feed-forward projections. The router remains unquantized; `GateUpDownMoELifecycleHooks` handles expert replay. Requires `mamba-ssm`. Projection fusion is attention QKV only, excluding expert and dense gate/up groups.
 
@@ -1504,7 +1508,7 @@ class JambaQModel(BaseQModel):
 - **Creator:** IFM
 - **Base weights (Hugging Face):** [`IFM/K2-Horizon-7B`](https://huggingface.co/IFM/K2-Horizon-7B), [`IFM/K2-Horizon-MoVA-36B-A4B`](https://huggingface.co/IFM/K2-Horizon-MoVA-36B-A4B)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/k2_horizon.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/k2_horizon.py)
+- **Definition:** [`gptqmodel/models/definitions/k2_horizon.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/k2_horizon.py)
 - **Summary:** GPT-QModel definition for K2 Horizon dense and MoVA checkpoints.
 
 ```python
@@ -1515,7 +1519,7 @@ class K2HorizonQModel(BaseQModel):
 ## `KimiK3QModel`
 
 - **`model_type` key:** `kimi_k3`
-- **Definition:** [`gptqmodel/models/definitions/kimi_k3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/kimi_k3.py)
+- **Definition:** [`gptqmodel/models/definitions/kimi_k3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/kimi_k3.py)
 - **Summary:** Multimodal K3 definition for routed text experts under `language_model.model.layers.#`; vision/projector weights remain native. Inherits Kimi Linear's `NotImplementedError` on `quantize()` because the ordinary looper cannot carry AttnRes state. See [native-source calibration boundaries](Multimodal-and-MoE-Models#bounded-native-source-calibration-and-mtp-replay).
 
 ```python
@@ -1528,13 +1532,13 @@ class KimiK3QModel(KimiLinearQModel):
 ## `KimiLinearNativeQModel`
 
 - **`model_type` key:** `kimi_linear`, when neither `use_attn_residuals` nor a non-None `attn_res_block_size` requests the legacy K3 layout.
-- **Definition:** [`gptqmodel/models/definitions/kimi_linear.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/kimi_linear.py)
+- **Definition:** [`gptqmodel/models/definitions/kimi_linear.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/kimi_linear.py)
 - **Summary:** The bundled Kimi-Linear port uses the ordinary GPTQ looper for this layout. The tree covers KDA and MLA projections under `model.layers.#.self_attn`, dense first-layer MLP and routed/shared gate/up/down experts. Generic expert defusion expands fused 3-D parameters. Final norm is `model.norm`; expert count comes from `num_experts`.
 
 ## `KimiLinearQModel`
 
 - **`model_type` key:** `kimi_linear` only when its configuration requests legacy AttnRes/K3 state.
-- **Definition:** [`gptqmodel/models/definitions/kimi_k3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/kimi_k3.py)
+- **Definition:** [`gptqmodel/models/definitions/kimi_k3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/kimi_k3.py)
 - **Summary:** The bundled Kimi K3 port exposes `w1`/`w3`/`w2` routed leaves under `model.layers.#`. **`quantize()` raises `NotImplementedError`** because it requires `prefix_sum` and `block_residual` AttnRes state at every layer. The `pre_quantize()` hook also raises on AttnRes layers reached through direct looper entry.
 
 ```python
@@ -1551,7 +1555,7 @@ class KimiLinearQModel(BaseQModel):
 - **Creator:** Moonshot AI
 - **Base weights (Hugging Face):** [`moonshotai/Kimi-K2.5`](https://huggingface.co/moonshotai/Kimi-K2.5)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/kimi_k25.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/kimi_k25.py)
+- **Definition:** [`gptqmodel/models/definitions/kimi_k25.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/kimi_k25.py)
 - **Summary:** Kimi K2.5 model.
 
 ```text
@@ -1564,7 +1568,7 @@ class KimiK25QModel(BaseQModel):
 - **Creator:** Kuaishou Kwai-Klear
 - **Base weights (Hugging Face):** [`Kwai-Klear/Klear-46B-A2.5B-Base`](https://huggingface.co/Kwai-Klear/Klear-46B-A2.5B-Base)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/klear.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/klear.py)
+- **Definition:** [`gptqmodel/models/definitions/klear.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/klear.py)
 - **Summary:** Klear reasoning MoE.
 
 ```text
@@ -1577,7 +1581,7 @@ class KlearQModel(BaseQModel):
 - **Creator:** poolside
 - **Base weights (Hugging Face):** [`poolside/Laguna-XS-2.1`](https://huggingface.co/poolside/Laguna-XS-2.1), [`poolside/Laguna-XS.2-FP8`](https://huggingface.co/poolside/Laguna-XS.2-FP8)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/laguna.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/laguna.py)
+- **Definition:** [`gptqmodel/models/definitions/laguna.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/laguna.py)
 - **Summary:** Laguna multimodal code models.
 
 ```text
@@ -1590,7 +1594,7 @@ class LagunaQModel(BaseQModel):
 - **Creator:** Liquid AI
 - **Base weights (Hugging Face):** [`LiquidAI/LFM2-8B-A1B`](https://huggingface.co/LiquidAI/LFM2-8B-A1B)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/lfm2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/lfm2_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/lfm2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/lfm2_moe.py)
 - **Summary:** The bundled LFM2 MoE port uses attention `out_proj` and defused routed-expert `gate_proj`/`up_proj`/`down_proj`. Quantized saves use the released routed-expert keys `w1`/`w3`/`w2`, which vLLM expects. GPT-QModel loads both those keys and the projection names used by earlier exports. The dense MLP already uses `w1`/`w3`/`w2`.
 
 ```text
@@ -1602,7 +1606,7 @@ class LFM2MoeQModel(BaseQModel):
 - **`model_type` key(s):** `lfm2`
 - **Creator:** Liquid AI
 - **Base weights (Hugging Face):** [`LiquidAI/LFM2-1.2B`](https://huggingface.co/LiquidAI/LFM2-1.2B)
-- **Definition:** [`gptqmodel/models/definitions/lfm2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/lfm2.py)
+- **Definition:** [`gptqmodel/models/definitions/lfm2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/lfm2.py)
 - **Summary:** LFM2 liquid-architecture decoder.
 
 ```text
@@ -1614,7 +1618,7 @@ class LFM2QModel(BaseQModel):
 - **`model_type` key(s):** `lfm2_vl`
 - **Creator:** Liquid AI
 - **Base weights (Hugging Face):** [`LiquidAI/LFM2.5-VL-1.6B`](https://huggingface.co/LiquidAI/LFM2.5-VL-1.6B)
-- **Definition:** [`gptqmodel/models/definitions/lfm2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/lfm2_vl.py)
+- **Definition:** [`gptqmodel/models/definitions/lfm2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/lfm2_vl.py)
 - **Summary:** LFM2.5-VL multimodal.
 
 ```text
@@ -1626,7 +1630,7 @@ class LFM2VLQModel(BaseQModel):
 - **`model_type` key(s):** `lfm3_omni`
 - **Creator:** Liquid AI
 - **Base weights (Hugging Face):** [`LiquidAI/LFM3-Omni-2B`](https://huggingface.co/LiquidAI/LFM3-Omni-2B)
-- **Definition:** [`gptqmodel/models/definitions/lfm3_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/lfm3_omni.py)
+- **Definition:** [`gptqmodel/models/definitions/lfm3_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/lfm3_omni.py)
 - **Summary:** LFM3-Omni multimodal: LFM3 text decoder plus audio encoder, depth decoder, vision tower and projectors; only the text decoder's linear projections are quantized.
 
 ```text
@@ -1638,7 +1642,7 @@ class LFM3OmniQModel(LFM3QModel):
 - **`model_type` key(s):** `lfm3`
 - **Creator:** Liquid AI
 - **Base weights (Hugging Face):** [`LiquidAI/LFM3-1.7B`](https://huggingface.co/LiquidAI/LFM3-1.7B)
-- **Definition:** [`gptqmodel/models/definitions/lfm3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/lfm3.py)
+- **Definition:** [`gptqmodel/models/definitions/lfm3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/lfm3.py)
 - **Summary:** LFM3 tri-hybrid decoder alternating depthwise short-conv, full-attention and sliding-attention layers.
 
 ```text
@@ -1650,7 +1654,7 @@ class LFM3QModel(BaseQModel):
 - **`model_type` key(s):** `lfm3_vl`
 - **Creator:** Liquid AI
 - **Base weights (Hugging Face):** [`LiquidAI/LFM3-VL-2B`](https://huggingface.co/LiquidAI/LFM3-VL-2B)
-- **Definition:** [`gptqmodel/models/definitions/lfm3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/lfm3_vl.py)
+- **Definition:** [`gptqmodel/models/definitions/lfm3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/lfm3_vl.py)
 - **Summary:** LFM3-VL multimodal: LFM3 text decoder plus vision tower and multimodal projector.
 
 ```text
@@ -1663,7 +1667,7 @@ class LFM3VLQModel(LFM3QModel):
 - **Creator:** inclusionAI (Ant Group)
 - **Base weights (Hugging Face):** [`inclusionAI/LLaDA2.2-mini`](https://huggingface.co/inclusionAI/LLaDA2.2-mini), [`inclusionAI/LLaDA2.2-flash`](https://huggingface.co/inclusionAI/LLaDA2.2-flash)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/llada2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/llada2.py)
+- **Definition:** [`gptqmodel/models/definitions/llada2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/llada2.py)
 - **Summary:** LLaDA2 MoE diffusion language models.
 
 ```text
@@ -1676,7 +1680,7 @@ class LLaDA2MoeQModel(BaseQModel):
 - **Creator:** Meta
 - **Base weights (Hugging Face):** [`meta-llama/Llama-4-Scout-17B-16E-Instruct`](https://huggingface.co/meta-llama/Llama-4-Scout-17B-16E-Instruct)
 - **Traits:** MoE · dynamic experts (`num_local_experts`)
-- **Definition:** [`gptqmodel/models/definitions/llama4.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/llama4.py)
+- **Definition:** [`gptqmodel/models/definitions/llama4.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/llama4.py)
 - **Summary:** Llama 4 multimodal MoE checkpoints.
 
 ```text
@@ -1688,7 +1692,7 @@ class Llama4QModel(BaseQModel):
 - **`model_type` key(s):** `llama4_text`
 - **Creator:** Meta
 - **Base weights (Hugging Face):** [`meta-llama/Llama-4-Scout-17B-16E-Instruct`](https://huggingface.co/meta-llama/Llama-4-Scout-17B-16E-Instruct)
-- **Definition:** [`gptqmodel/models/definitions/llama4.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/llama4.py)
+- **Definition:** [`gptqmodel/models/definitions/llama4.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/llama4.py)
 - **Summary:** Text decoder of Llama 4 checkpoints.
 
 ```text
@@ -1700,7 +1704,7 @@ class Llama4TextQModel(Llama4QModel):
 - **`model_type` key(s):** `llama`, `smollm3`, `cohere`, `cohere2`, `mistral`, `yi`, `stablelm_epoch`, `stablelm`, `longllama`, `gemma`, `granite`, `olmo`, `helium`, `seed_oss`
 - **Creator:** Meta
 - **Base weights (Hugging Face):** [`meta-llama/Meta-Llama-3-8B`](https://huggingface.co/meta-llama/Meta-Llama-3-8B)
-- **Definition:** [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/llama.py)
+- **Definition:** [`gptqmodel/models/definitions/llama.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/llama.py)
 - **Summary:** Llama-family dense decoders; also covers Llama-layout derivatives (Llama 2/3.x, many community models), including OLMo (`olmo`) and Helium (`helium`). These aliases reuse `model.layers.#` attention/MLP projections and `model.norm`; they are not separate definition classes. OLMo 2, OLMo 3, and OLMoE have separate definitions. Original OLMo's norms are non-affine: selecting them for norm tuning raises a missing trainable-gain error. Ordinary projection quantization does not imply norm-tuning support; see [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree).
 
 ```text
@@ -1712,7 +1716,7 @@ class LlamaQModel(BaseQModel):
 - **`model_type` key(s):** `llava`
 - **Creator:** LLaVA team
 - **Base weights (Hugging Face):** [`llava-hf/llava-1.5-7b-hf`](https://huggingface.co/llava-hf/llava-1.5-7b-hf)
-- **Definition:** [`gptqmodel/models/definitions/llava.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/llava.py)
+- **Definition:** [`gptqmodel/models/definitions/llava.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/llava.py)
 - **Summary:** Hugging Face Transformers LLaVA (e.g. LLaVA-1.5) model definition.
 - **Checkpoint limit:** `llava` requires the HF `LlavaForConditionalGeneration` layout. Original non-HF checkpoints (for example `LlavaLlamaForCausalLM` or legacy `mm_vision_tower` configs) are rejected at definition selection with a `ValueError`; use the HF-format example above.
 
@@ -1726,7 +1730,7 @@ class LlavaQModel(BaseQModel):
 - **`model_type` key(s):** `llava_qwen2`
 - **Creator:** LLaVA / lmms-lab
 - **Base weights (Hugging Face):** [`lmms-lab/LLaVA-Video-7B-Qwen2`](https://huggingface.co/lmms-lab/LLaVA-Video-7B-Qwen2)
-- **Definition:** [`gptqmodel/models/definitions/llava_qwen2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/llava_qwen2.py)
+- **Definition:** [`gptqmodel/models/definitions/llava_qwen2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/llava_qwen2.py)
 - **Summary:** LLaVA variants built on Qwen-2 backbones.
 
 ```text
@@ -1738,7 +1742,7 @@ class LlavaQwen2QModel(BaseQModel):
 - **`model_type` key(s):** `locateanything`
 - **Creator:** LocateAnything
 - **Base weights (Hugging Face):** _no public checkpoint located — partner/internal checkpoints only_
-- **Definition:** [`gptqmodel/models/definitions/locateanything.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/locateanything.py)
+- **Definition:** [`gptqmodel/models/definitions/locateanything.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/locateanything.py)
 - **Summary:** LocateAnything open-vocabulary localization VLM; no public HF base-weights checkpoint verified.
 
 ```python
@@ -1752,7 +1756,7 @@ class LocateAnythingQModel(BaseQModel):
 - **Creator:** Meituan LongCat
 - **Base weights (Hugging Face):** [`meituan-longcat/LongCat-Flash-Chat`](https://huggingface.co/meituan-longcat/LongCat-Flash-Chat)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/longcat_flash.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/longcat_flash.py)
+- **Definition:** [`gptqmodel/models/definitions/longcat_flash.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/longcat_flash.py)
 - **Summary:** LongCat-Flash MoE with zero-computation experts.
 
 ```text
@@ -1764,7 +1768,7 @@ class LongCatFlashQModel(BaseQModel):
 - **`model_type` key(s):** `mage_vl`
 - **Creator:** Mage
 - **Base weights (Hugging Face):** _no public checkpoint located — partner/internal checkpoints only_
-- **Definition:** [`gptqmodel/models/definitions/mage_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/mage_vl.py)
+- **Definition:** [`gptqmodel/models/definitions/mage_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/mage_vl.py)
 - **Summary:** Quantize Mage-VL's Qwen3 decoder while keeping the custom vision tower dense.
 
 ```python
@@ -1777,7 +1781,7 @@ class MageVLQModel(BaseQwen3VLGPTQ):
 - **`model_type` key(s):** `mimo`
 - **Creator:** Xiaomi MiMo
 - **Base weights (Hugging Face):** [`XiaomiMiMo/MiMo-7B-Base`](https://huggingface.co/XiaomiMiMo/MiMo-7B-Base), [`XiaomiMiMo/MiMo-VL-7B-RL`](https://huggingface.co/XiaomiMiMo/MiMo-VL-7B-RL)
-- **Definition:** [`gptqmodel/models/definitions/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/mimo.py)
+- **Definition:** [`gptqmodel/models/definitions/mimo.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/mimo.py)
 - **Summary:** MiMo reasoning models.
 
 ```text
@@ -1788,7 +1792,7 @@ class MimoQModel(LlamaQModel):
 
 - **`model_type` key:** `mimo_v2_flash`
 - **Creator:** Xiaomi MiMo
-- **Definition:** [`gptqmodel/models/definitions/mimo_v2_flash.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/mimo_v2_flash.py)
+- **Definition:** [`gptqmodel/models/definitions/mimo_v2_flash.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/mimo_v2_flash.py)
 - **Summary:** Native Transformers text-only MiMo-V2-Flash, distinct from the repository-defined `mimo_v2` layout. The ordinary looper covers `model.layers.#` attention and dense/routed gate/up/down MLPs after generic expert defusion. Routers/norms stay dense; expert count comes from `n_routed_experts` and final norm is `model.norm`.
 
 ## `MimoV2QModel`
@@ -1797,7 +1801,7 @@ class MimoQModel(LlamaQModel):
 - **Creator:** Xiaomi MiMo
 - **Base weights (Hugging Face):** [`XiaomiMiMo/MiMo-V2.6-Flash-RL`](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-RL)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/mimo_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/mimo_v2.py)
+- **Definition:** [`gptqmodel/models/definitions/mimo_v2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/mimo_v2.py)
 - **Summary:** MiMo-V2.x hybrid-attention MoE models.
 
 ```text
@@ -1809,7 +1813,7 @@ class MimoV2QModel(BaseQModel):
 - **`model_type` key(s):** `minicpm3`
 - **Creator:** OpenBMB
 - **Base weights (Hugging Face):** [`openbmb/MiniCPM3-4B`](https://huggingface.co/openbmb/MiniCPM3-4B)
-- **Definition:** [`gptqmodel/models/definitions/minicpm3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/minicpm3.py)
+- **Definition:** [`gptqmodel/models/definitions/minicpm3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/minicpm3.py)
 - **Summary:** MiniCPM3 dense decoder.
 
 ```text
@@ -1821,8 +1825,8 @@ class MiniCpm3QModel(BaseQModel):
 - **`model_type` key(s):** `minicpm`
 - **Creator:** OpenBMB
 - **Base weights (Hugging Face):** [`openbmb/MiniCPM-2B-sft-bf16`](https://huggingface.co/openbmb/MiniCPM-2B-sft-bf16), [`openbmb/MiniCPM4-8B`](https://huggingface.co/openbmb/MiniCPM4-8B), [`openbmb/MiniCPM4.1-8B`](https://huggingface.co/openbmb/MiniCPM4.1-8B)
-- **Definition:** [`gptqmodel/models/definitions/minicpm.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/minicpm.py)
-- **Summary:** Dense text decoder for MiniCPM 1.x/2.x and the MiniCPM4/4.1 checkpoints using `model_type="minicpm"`. The bundled port reads LongRoPE and accepts a serialized `head_dim` when it equals `hidden_size // num_attention_heads`. [MiniCPM config](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/ports/minicpm/configuration_minicpm.py)
+- **Definition:** [`gptqmodel/models/definitions/minicpm.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/minicpm.py)
+- **Summary:** Dense text decoder for MiniCPM 1.x/2.x and the MiniCPM4/4.1 checkpoints using `model_type="minicpm"`. The bundled port reads LongRoPE and accepts a serialized `head_dim` when it equals `hidden_size // num_attention_heads`. [MiniCPM config](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/ports/minicpm/configuration_minicpm.py)
 
 ```text
 class MiniCPMGPTQ(BaseQModel):
@@ -1833,7 +1837,7 @@ class MiniCPMGPTQ(BaseQModel):
 - **`model_type` key(s):** `minicpmo`
 - **Creator:** OpenBMB
 - **Base weights (Hugging Face):** [`OpenBMB/MiniCPM-o-2_6`](https://huggingface.co/OpenBMB/MiniCPM-o-2_6)
-- **Definition:** [`gptqmodel/models/definitions/minicpm_o.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/minicpm_o.py)
+- **Definition:** [`gptqmodel/models/definitions/minicpm_o.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/minicpm_o.py)
 - **Summary:** MiniCPM-o omni-modal model.
 
 ```text
@@ -1845,7 +1849,7 @@ class MiniCPMOQModel(BaseQModel):
 - **`model_type` key(s):** `minicpmv4_6`
 - **Creator:** OpenBMB
 - **Base weights (Hugging Face):** [`openbmb/MiniCPM-V-4_5`](https://huggingface.co/openbmb/MiniCPM-V-4_5)
-- **Definition:** [`gptqmodel/models/definitions/minicpmv_4_6.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/minicpmv_4_6.py)
+- **Definition:** [`gptqmodel/models/definitions/minicpmv_4_6.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/minicpmv_4_6.py)
 - **Summary:** MiniCPM-V 4.5/4.6.
 
 ```text
@@ -1857,7 +1861,7 @@ class MiniCPMV4_6QModel(BaseQModel):
 - **`model_type` key(s):** `minicpmv`
 - **Creator:** OpenBMB
 - **Base weights (Hugging Face):** [`openbmb/MiniCPM-Llama3-V-2_5`](https://huggingface.co/openbmb/MiniCPM-Llama3-V-2_5), [`openbmb/MiniCPM-V-2_6`](https://huggingface.co/openbmb/MiniCPM-V-2_6)
-- **Definition:** [`gptqmodel/models/definitions/minicpmv.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/minicpmv.py)
+- **Definition:** [`gptqmodel/models/definitions/minicpmv.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/minicpmv.py)
 - **Summary:** MiniCPM-V multimodal models.
 
 ```text
@@ -1870,7 +1874,7 @@ class MiniCPMVQModel(BaseQModel):
 - **Creator:** MiniMax
 - **Base weights (Hugging Face):** [`MiniMaxAI/MiniMax-M2`](https://huggingface.co/MiniMaxAI/MiniMax-M2)
 - **Traits:** MoE · dynamic experts (`num_local_experts`)
-- **Definition:** [`gptqmodel/models/definitions/minimax_m2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/minimax_m2.py)
+- **Definition:** [`gptqmodel/models/definitions/minimax_m2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/minimax_m2.py)
 - **Summary:** GPTQ config for MiniMax-M2 (HF: MiniMaxM2*), featuring:
 
 ```python
@@ -1884,7 +1888,7 @@ class MiniMaxM2GPTQ(BaseQModel):
 - **Creator:** MiniMax
 - **Base weights:** Original MiniMax-Text-01 family; check for `model_type="minimax"` rather than assuming the MiniMax-M2 layout.
 - **Traits:** MoE · dynamic experts (`num_local_experts`) · hybrid full/linear attention
-- **Definition:** [`gptqmodel/models/definitions/minimax_m2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/minimax_m2.py)
+- **Definition:** [`gptqmodel/models/definitions/minimax_m2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/minimax_m2.py)
 - **Summary:** Separate definition for the original MiniMax architecture: full-attention Q/K/V/O and linear-attention `qkv_proj`, `out_proj`, `output_gate` projections. Both attention variants use `mlp.experts.{expert_index}.{gate_proj,up_proj,down_proj}` after Defuser expansion and `GateUpDownMoELifecycleHooks`; `MiniMaxM2GPTQ` uses that same routed-expert layout but remains a distinct definition. Optional projections use non-strict resolution, with zero-match coverage warnings rather than silently hiding stale specs.
 
 ```python
@@ -1898,7 +1902,7 @@ class MiniMaxQModel(BaseQModel):
 - **Creator:** MiniMax
 - **Base weights (Hugging Face):** [`MiniMaxAI/MiniMax-M3.1-Flash`](https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash), [`MiniMaxAI/MiniMax-M3`](https://huggingface.co/MiniMaxAI/MiniMax-M3)
 - **Traits:** MoE · dynamic experts (`num_local_experts`)
-- **Definition:** [`gptqmodel/models/definitions/minimax_m3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/minimax_m3_vl.py)
+- **Definition:** [`gptqmodel/models/definitions/minimax_m3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/minimax_m3_vl.py)
 - **Summary:** MiniMax-M3 multimodal models with native processor-based image+text calibration. Use `batch_size=1`; the conversation media adapter is image-only. See [multimodal calibration](Multimodal-and-MoE-Models#glm-ocr-minimax-m3-vl-qwen3-omni-and-nemotron-omni-calibration).
 
 ```text
@@ -1910,7 +1914,7 @@ class MiniMaxM3VLGPTQ(BaseQModel):
 - **`model_type` key(s):** `ministral3`
 - **Creator:** Mistral AI
 - **Base weights (Hugging Face):** [`mistralai/Ministral-3-8B-Instruct-2512`](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512)
-- **Definition:** [`gptqmodel/models/definitions/ministral3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/ministral3.py)
+- **Definition:** [`gptqmodel/models/definitions/ministral3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/ministral3.py)
 - **Summary:** Ministral 3 dense decoder.
 
 ```text
@@ -1922,7 +1926,7 @@ class Ministral3GPTQ(BaseQModel):
 - **`model_type` key(s):** `mistral3`
 - **Creator:** Mistral AI
 - **Base weights (Hugging Face):** [`mistralai/Mistral-Small-3.2-24B-Instruct-2506`](https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506), [`mistralai/Mistral-Small-3.1-24B-Instruct-2503`](https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503)
-- **Definition:** [`gptqmodel/models/definitions/mistral3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/mistral3.py)
+- **Definition:** [`gptqmodel/models/definitions/mistral3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/mistral3.py)
 - **Summary:** Mistral Small 3.x multimodal models.
 
 ```text
@@ -1935,7 +1939,7 @@ class Mistral3GPTQ(BaseQModel):
 - **Creator:** Mistral AI
 - **Base weights (Hugging Face):** [`mistralai/Mixtral-8x7B-v0.1`](https://huggingface.co/mistralai/Mixtral-8x7B-v0.1)
 - **Traits:** MoE · dynamic experts (`num_local_experts`)
-- **Definition:** [`gptqmodel/models/definitions/mixtral.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/mixtral.py)
+- **Definition:** [`gptqmodel/models/definitions/mixtral.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/mixtral.py)
 - **Summary:** Mixtral sparse MoE.
 
 ```text
@@ -1947,7 +1951,7 @@ class MixtralQModel(BaseQModel):
 - **`model_type` key(s):** `mllama`
 - **Creator:** Meta
 - **Base weights (Hugging Face):** [`meta-llama/Llama-3.2-11B-Vision-Instruct`](https://huggingface.co/meta-llama/Llama-3.2-11B-Vision-Instruct)
-- **Definition:** [`gptqmodel/models/definitions/mllama.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/mllama.py)
+- **Definition:** [`gptqmodel/models/definitions/mllama.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/mllama.py)
 - **Summary:** Llama 3.2 Vision multimodal checkpoints.
 
 ```text
@@ -1959,7 +1963,7 @@ class MLlamaQModel(BaseQModel):
 - **`model_type` key(s):** `mllama_text_model`
 - **Creator:** Meta
 - **Base weights (Hugging Face):** [`meta-llama/Llama-3.2-11B-Vision-Instruct`](https://huggingface.co/meta-llama/Llama-3.2-11B-Vision-Instruct)
-- **Definition:** [`gptqmodel/models/definitions/mllama.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/mllama.py)
+- **Definition:** [`gptqmodel/models/definitions/mllama.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/mllama.py)
 - **Summary:** Text decoder of mllama (Llama 3.2 Vision) checkpoints.
 
 ```text
@@ -1971,7 +1975,7 @@ class MLlamaTextQModel(MLlamaQModel):
 - **`model_type` key(s):** `mobilellm`
 - **Creator:** Meta (FAIR)
 - **Base weights (Hugging Face):** [`facebook/MobileLLM-125M`](https://huggingface.co/facebook/MobileLLM-125M)
-- **Definition:** [`gptqmodel/models/definitions/mobilellm.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/mobilellm.py)
+- **Definition:** [`gptqmodel/models/definitions/mobilellm.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/mobilellm.py)
 - **Summary:** MobileLLM sub-billion-parameter decoders.
 
 ```text
@@ -1983,7 +1987,7 @@ class MobileLLMQModel(LlamaQModel):
 - **`model_type` key(s):** `moss`
 - **Creator:** Fudan / OpenLMLab
 - **Base weights (Hugging Face):** [`fnlp/MOSS-MOON-003-Base`](https://huggingface.co/fnlp/MOSS-MOON-003-Base), [`fnlp/moss-moon-003-sft`](https://huggingface.co/fnlp/moss-moon-003-sft)
-- **Definition:** [`gptqmodel/models/definitions/moss.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/moss.py)
+- **Definition:** [`gptqmodel/models/definitions/moss.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/moss.py)
 - **Summary:** MOSS models.
 
 ```text
@@ -1995,7 +1999,7 @@ class MossQModel(BaseQModel):
 - **`model_type` key(s):** `mpt`
 - **Creator:** MosaicML
 - **Base weights (Hugging Face):** [`TehVenom/mpt-7b-Apache-2.0`](https://huggingface.co/TehVenom/mpt-7b-Apache-2.0)
-- **Definition:** [`gptqmodel/models/definitions/mpt.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/mpt.py)
+- **Definition:** [`gptqmodel/models/definitions/mpt.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/mpt.py)
 - **Summary:** MPT-7B family. The original `mosaicml/*` repos were removed from HF; the link is a surviving Apache-2.0 mirror.
 
 ```text
@@ -2007,7 +2011,7 @@ class MptQModel(BaseQModel):
 - **`model_type` key(s):** `muse_glimmer`
 - **Creator:** Meta Models
 - **Base weights (Hugging Face):** [`meta-models/Muse-Glimmer-30B`](https://huggingface.co/meta-models/Muse-Glimmer-30B)
-- **Definition:** [`gptqmodel/models/definitions/muse_glimmer.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/muse_glimmer.py)
+- **Definition:** [`gptqmodel/models/definitions/muse_glimmer.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/muse_glimmer.py)
 - **Summary:** Muse-Glimmer multimodal model.
 
 ```text
@@ -2019,7 +2023,7 @@ class MuseGlimmerQModel(BaseQModel):
 - **`model_type` key(s):** `nanbeige`
 - **Creator:** Nanbeige
 - **Base weights (Hugging Face):** [`Nanbeige/Nanbeige4.2-3B`](https://huggingface.co/Nanbeige/Nanbeige4.2-3B)
-- **Definition:** [`gptqmodel/models/definitions/nanbeige.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/nanbeige.py)
+- **Definition:** [`gptqmodel/models/definitions/nanbeige.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/nanbeige.py)
 - **Summary:** Nanbeige's looped decoder reuses a Llama-shaped set of physical layers.
 
 ```python
@@ -2033,7 +2037,7 @@ class NanbeigeQModel(LlamaQModel):
 - **Creator:** NVIDIA
 - **Base weights (Hugging Face):** _no public checkpoint located — partner/internal checkpoints only_
 - **Traits:** dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/nemotron_h_puzzle.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/nemotron_h_puzzle.py)
+- **Definition:** [`gptqmodel/models/definitions/nemotron_h_puzzle.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/nemotron_h_puzzle.py)
 - **Summary:** NVIDIA Nemotron-Labs-3 Puzzle hybrid MoE; partner/internal checkpoint, no public HF base weights located. AWQ does not fold `down_proj` scales through the squared-ReLU activation into the routed or shared experts' `up_proj`; `:nosrc` preserves `up_proj` as a quantization target.
 
 ```python
@@ -2046,7 +2050,7 @@ class NemotronHPuzzleQModel(NemotronHQModel):
 - **`model_type` key(s):** `nemotron_h`
 - **Creator:** NVIDIA
 - **Base weights (Hugging Face):** [`nvidia/Nemotron-H-8B-Reasoning-128K`](https://huggingface.co/nvidia/Nemotron-H-8B-Reasoning-128K), [`nvidia/Nemotron-H-8B-Base-8K`](https://huggingface.co/nvidia/Nemotron-H-8B-Base-8K)
-- **Definition:** [`gptqmodel/models/definitions/nemotron_h.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/nemotron_h.py)
+- **Definition:** [`gptqmodel/models/definitions/nemotron_h.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/nemotron_h.py)
 - **Summary:** Nemotron-H hybrid Mamba/attention (+MoE) models. The bundled port uses the `model.layers` decoder root. Shares its decoder inventory with Nemotron Omni, covering shared/routed experts while retaining the router and SSM convolution unquantized. Dense and expert `up_proj` entries are not AWQ fold sources across squared ReLU; see [decoder coverage](Model-Definitions-and-Module-Tree#decoder-leaf-coverage-and-layout-repairs).
 
 ```text
@@ -2058,7 +2062,7 @@ class NemotronHQModel(BaseQModel):
 - **`model_type` key(s):** `nemotron_labs_diffusion`
 - **Creator:** NVIDIA
 - **Base weights (Hugging Face):** [`nvidia/Nemotron-Labs-Diffusion-8B-Base`](https://huggingface.co/nvidia/Nemotron-Labs-Diffusion-8B-Base)
-- **Definition:** [`gptqmodel/models/definitions/nemotron_labs_diffusion.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/nemotron_labs_diffusion.py)
+- **Definition:** [`gptqmodel/models/definitions/nemotron_labs_diffusion.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/nemotron_labs_diffusion.py)
 - **Summary:** Nemotron Labs diffusion language models.
 
 ```text
@@ -2070,7 +2074,7 @@ class NemotronLabsDiffusionQModel(BaseQModel):
 - **`model_type` key(s):** `nemotronh_nano_omni_reasoning_v3`
 - **Creator:** NVIDIA
 - **Base weights (Hugging Face):** [`nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16`](https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16)
-- **Definition:** [`gptqmodel/models/definitions/nemotron_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/nemotron_omni.py)
+- **Definition:** [`gptqmodel/models/definitions/nemotron_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/nemotron_omni.py)
 - **Summary:** The bundled Nemotron Omni port uses the shared Nemotron-H decoder declaration at `language_model.model.layers`. The plan includes shared and routed expert projections and retains the unquantized router and SSM convolution. The squared-ReLU AWQ fold restrictions are described in [decoder coverage](Model-Definitions-and-Module-Tree#decoder-leaf-coverage-and-layout-repairs). Use `batch_size=1` for image+text calibration. First-layer capture calls the bundled model's forward for both text-only and image-conditioned inputs. See [multimodal calibration](Multimodal-and-MoE-Models#glm-ocr-minimax-m3-vl-qwen3-omni-and-nemotron-omni-calibration).
 
 ```python
@@ -2082,7 +2086,7 @@ class NemotronOmniQModel(NemotronHQModel):
 
 - **`model_type` key(s):** `olmo2`
 - **Creator:** Ai2
-- **Definition:** [`gptqmodel/models/definitions/olmo2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/olmo2.py)
+- **Definition:** [`gptqmodel/models/definitions/olmo2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/olmo2.py)
 - **Summary:** OLMo 2 dense decoder with a dedicated module plan. Q/K norms and the post-feed-forward norm stay unquantized; there is no pre-attention `input_layernorm`. Declares shared-input verification for `olmo2` and uses `model.norm` before the LM head.
 
 ```python
@@ -2095,7 +2099,7 @@ class Olmo2QModel(LlamaQModel):
 - **`model_type` key(s):** `olmo3`
 - **Creator:** Ai2
 - **Base weights (Hugging Face):** [`allenai/Olmo-3-1025-7B`](https://huggingface.co/allenai/Olmo-3-1025-7B)
-- **Definition:** [`gptqmodel/models/definitions/olmo3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/olmo3.py)
+- **Definition:** [`gptqmodel/models/definitions/olmo3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/olmo3.py)
 - **Summary:** OLMo 3 dense decoder.
 
 ```text
@@ -2106,7 +2110,7 @@ class Olmo3QModel(BaseQModel):
 
 - **`model_type` key(s):** `olmo_hybrid`
 - **Creator:** Ai2
-- **Definition:** [`gptqmodel/models/definitions/olmo_hybrid.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/olmo_hybrid.py)
+- **Definition:** [`gptqmodel/models/definitions/olmo_hybrid.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/olmo_hybrid.py)
 - **Summary:** Hybrid decoder alternating gated-DeltaNet `linear_attn` blocks with full `self_attn` blocks under `model.layers.#`. Both quantize Q/K/V/O and MLP gate/up/down projections; DeltaNet also quantizes `g_proj`. Its `a_proj`, `b_proj`, depthwise convolution, `A_log`, `dt_bias`, and normalization state stay unquantized. Uses non-strict per-layer matching and final norm `model.norm`. Qualified projection fusion covers full-attention QKV and MLP gate/up; it does not admit the DeltaNet parent.
 
 ```python
@@ -2121,7 +2125,7 @@ class OlmoHybridQModel(BaseQModel):
 - **Creator:** Ai2
 - **Base weights (Hugging Face):** [`allenai/OLMoE-1B-7B-0924`](https://huggingface.co/allenai/OLMoE-1B-7B-0924)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/olmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/olmoe.py)
+- **Definition:** [`gptqmodel/models/definitions/olmoe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/olmoe.py)
 - **Summary:** Quantization definition for the Transformers OLMoE decoder.
 
 ```python
@@ -2134,7 +2138,7 @@ class OlmoeQModel(BaseQModel):
 - **`model_type` key(s):** `openvla`
 - **Creator:** OpenVLA
 - **Base weights (Hugging Face):** [`openvla/openvla-7b`](https://huggingface.co/openvla/openvla-7b)
-- **Definition:** [`gptqmodel/models/definitions/openvla.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/openvla.py)
+- **Definition:** [`gptqmodel/models/definitions/openvla.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/openvla.py)
 - **Summary:** Quantization definition for OpenVLA checkpoints such as `openvla/openvla-7b`.
 
 ```python
@@ -2147,7 +2151,7 @@ class OpenVLAQModel(BaseQModel):
 - **`model_type` key(s):** `opt`
 - **Creator:** Meta (FAIR)
 - **Base weights (Hugging Face):** [`facebook/opt-1.3b`](https://huggingface.co/facebook/opt-1.3b)
-- **Definition:** [`gptqmodel/models/definitions/opt.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/opt.py)
+- **Definition:** [`gptqmodel/models/definitions/opt.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/opt.py)
 - **Summary:** OPT dense decoder family.
 
 ```text
@@ -2159,7 +2163,7 @@ class OptQModel(BaseQModel):
 - **`model_type` key(s):** `ouro`
 - **Creator:** ByteDance Seed
 - **Base weights (Hugging Face):** [`ByteDance/Ouro-1.4B`](https://huggingface.co/ByteDance/Ouro-1.4B), [`ByteDance/Ouro-2.6B`](https://huggingface.co/ByteDance/Ouro-2.6B)
-- **Definition:** [`gptqmodel/models/definitions/ouro.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/ouro.py)
+- **Definition:** [`gptqmodel/models/definitions/ouro.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/ouro.py)
 - **Summary:** GPTQ definition for ByteDance's looped Ouro decoder.
 
 ```python
@@ -2172,7 +2176,7 @@ class OuroQModel(BaseQModel):
 - **`model_type` key(s):** `ovis2_5`
 - **Creator:** AIDC-AI (Alibaba)
 - **Base weights (Hugging Face):** [`AIDC-AI/Ovis2.5-9B`](https://huggingface.co/AIDC-AI/Ovis2.5-9B), [`AIDC-AI/Ovis2.5-2B`](https://huggingface.co/AIDC-AI/Ovis2.5-2B)
-- **Definition:** [`gptqmodel/models/definitions/ovis2_5.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/ovis2_5.py)
+- **Definition:** [`gptqmodel/models/definitions/ovis2_5.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/ovis2_5.py)
 - **Summary:** Ovis2.5 multimodal models.
 
 ```text
@@ -2185,7 +2189,7 @@ class Ovis2_5QModel(BaseQModel):
 - **Creator:** AIDC-AI / ATH-MaaS
 - **Base weights (Hugging Face):** [`ATH-MaaS/Ovis2.6-30B-A3B`](https://huggingface.co/ATH-MaaS/Ovis2.6-30B-A3B), [`ATH-MaaS/Ovis2.6-80B-A3B`](https://huggingface.co/ATH-MaaS/Ovis2.6-80B-A3B)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/ovis2_6_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/ovis2_6_moe.py)
 - **Summary:** Ovis2.6 MoE multimodal models.
 
 ```text
@@ -2197,7 +2201,7 @@ class Ovis2_6_MoeQModel(Ovis2_5QModel):
 - **`model_type` key(s):** `ovis2_6_next`
 - **Creator:** AIDC-AI / ATH-MaaS
 - **Base weights (Hugging Face):** [`ATH-MaaS/Ovis2.6-30B-A3B`](https://huggingface.co/ATH-MaaS/Ovis2.6-30B-A3B), [`ATH-MaaS/Ovis2.6-80B-A3B`](https://huggingface.co/ATH-MaaS/Ovis2.6-80B-A3B)
-- **Definition:** [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/ovis2_6_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/ovis2_6_moe.py)
 - **Summary:** Ovis2.6-Next multimodal models.
 
 ```text
@@ -2209,7 +2213,7 @@ class Ovis2_6_NextQModel(Ovis2_6_MoeQModel):
 - **`model_type` key(s):** `ovis2`
 - **Creator:** AIDC-AI (Alibaba)
 - **Base weights (Hugging Face):** [`AIDC-AI/Ovis2-8B`](https://huggingface.co/AIDC-AI/Ovis2-8B)
-- **Definition:** [`gptqmodel/models/definitions/ovis2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/ovis2.py)
+- **Definition:** [`gptqmodel/models/definitions/ovis2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/ovis2.py)
 - **Summary:** Ovis2 multimodal models.
 
 ```text
@@ -2221,7 +2225,7 @@ class Ovis2QModel(BaseQModel):
 - **`model_type` key(s):** `ovis`
 - **Creator:** AIDC-AI (Alibaba)
 - **Base weights (Hugging Face):** [`AIDC-AI/Ovis1.6-Gemma2-9B`](https://huggingface.co/AIDC-AI/Ovis1.6-Gemma2-9B)
-- **Definition:** [`gptqmodel/models/definitions/ovis.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/ovis.py)
+- **Definition:** [`gptqmodel/models/definitions/ovis.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/ovis.py)
 - **Summary:** Ovis 1.x multimodal models.
 
 ```text
@@ -2233,9 +2237,9 @@ class OvisQModel(BaseQModel):
 - **`model_type` key(s):** `gpt_pangu`
 - **Creator:** Huawei Noah's Ark Lab
 - **Base weights (Hugging Face):** [`ModelCloud/pangu_alpha_2_6B`](https://huggingface.co/ModelCloud/pangu_alpha_2_6B)
-- **Definition:** [`gptqmodel/models/definitions/pangu_alpha.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/pangu_alpha.py)
+- **Definition:** [`gptqmodel/models/definitions/pangu_alpha.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/pangu_alpha.py)
 - **Summary:** Pangu-α; HF checkpoint hosted under the ModelCloud org.
-- **Calibration:** The final top-query replay materializes `transformer.ln_f` and `transformer.wqe` from their lazy or disk-offloaded state before use, even though they sit outside the decoder layer tree. See [calibration replay](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/docs/calibration-replay.md).
+- **Calibration:** The final top-query replay materializes `transformer.ln_f` and `transformer.wqe` from their lazy or disk-offloaded state before use, even though they sit outside the decoder layer tree. See [calibration replay](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/docs/calibration-replay.md).
 
 ```text
 class PanguAlphaQModel(BaseQModel):
@@ -2246,7 +2250,7 @@ class PanguAlphaQModel(BaseQModel):
 - **`model_type` key(s):** `phi3`
 - **Creator:** Microsoft
 - **Base weights (Hugging Face):** [`microsoft/Phi-3-mini-4k-instruct`](https://huggingface.co/microsoft/Phi-3-mini-4k-instruct)
-- **Definition:** [`gptqmodel/models/definitions/phi3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/phi3.py)
+- **Definition:** [`gptqmodel/models/definitions/phi3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/phi3.py)
 - **Summary:** Phi-3.x family.
 
 ```text
@@ -2258,8 +2262,8 @@ class Phi3QModel(BaseQModel):
 - **`model_type` key(s):** `phi4mm`
 - **Creator:** Microsoft
 - **Base weights (Hugging Face):** [`microsoft/phi-4-multimodal-instruct`](https://huggingface.co/microsoft/phi-4-multimodal-instruct)
-- **Definition:** [`gptqmodel/models/definitions/phi4.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/phi4.py)
-- **Summary:** Phi-4 multimodal. The bundled port uses SDPA in place of the released checkpoint's serialized `flash_attention_2` hint. It supports explicit `attn_implementation="eager"` or `"sdpa"`; an explicit Flash Attention request raises an error. [Phi-4 config](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/ports/phi4/configuration_phi4.py)
+- **Definition:** [`gptqmodel/models/definitions/phi4.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/phi4.py)
+- **Summary:** Phi-4 multimodal. The bundled port uses SDPA in place of the released checkpoint's serialized `flash_attention_2` hint. It supports explicit `attn_implementation="eager"` or `"sdpa"`; an explicit Flash Attention request raises an error. [Phi-4 config](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/ports/phi4/configuration_phi4.py)
 
 ```text
 class Phi4MMGPTQ(BaseQModel):
@@ -2270,7 +2274,7 @@ class Phi4MMGPTQ(BaseQModel):
 - **`model_type` key(s):** `phimoe`
 - **Creator:** Microsoft
 - **Base weights (Hugging Face):** [`microsoft/Phi-3.5-MoE-instruct`](https://huggingface.co/microsoft/Phi-3.5-MoE-instruct)
-- **Definition:** [`gptqmodel/models/definitions/phi3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/phi3.py)
+- **Definition:** [`gptqmodel/models/definitions/phi3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/phi3.py)
 - **Summary:** Phi-3.5-MoE sparse MoE.
 
 ```text
@@ -2282,7 +2286,7 @@ class PhiMoEGPTQForCausalLM(BaseQModel):
 - **`model_type` key(s):** `phi`
 - **Creator:** Microsoft
 - **Base weights (Hugging Face):** [`microsoft/phi-2`](https://huggingface.co/microsoft/phi-2)
-- **Definition:** [`gptqmodel/models/definitions/phi.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/phi.py)
+- **Definition:** [`gptqmodel/models/definitions/phi.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/phi.py)
 - **Summary:** Phi-1/2 decoders.
 
 ```text
@@ -2294,7 +2298,7 @@ class PhiQModel(BaseQModel):
 - **`model_type` key(s):** `qwen2_5_omni`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen2.5-Omni-7B`](https://huggingface.co/Qwen/Qwen2.5-Omni-7B)
-- **Definition:** [`gptqmodel/models/definitions/qwen2_5_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen2_5_omni.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen2_5_omni.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen2_5_omni.py)
 - **Summary:** Qwen2.5-Omni omni-modal.
 
 ```text
@@ -2303,22 +2307,29 @@ class Qwen2_5_OmniGPTQ(BaseQwen2_5_OmniGPTQ):
 
 ## `Qwen2_5_VLQModel`
 
-- **`model_type` key(s):** `qwen2_5_vl`, `qwen2_5_vl_text`
+- **`model_type` key(s):** `qwen2_5_vl`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen2.5-VL-7B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct)
-- **Definition:** [`gptqmodel/models/definitions/qwen2_5_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen2_5_vl.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen2_5_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen2_5_vl.py)
 - **Summary:** Qwen2.5-VL multimodal.
 
 ```text
 class Qwen2_5_VLQModel(BaseQwen2VLGPTQ):
 ```
 
+## `Qwen2_5_VLTextQModel`
+
+- **`model_type` key:** `qwen2_5_vl_text`
+- **Creator:** Alibaba Qwen
+- **Definition:** [`gptqmodel/models/definitions/qwen2_5_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen2_5_vl.py)
+- **Summary:** Standalone text backbone with root-level decoder layers and plain-text calibration. Use [`qwen2_5_vl`](#qwen2_5_vlqmodel) for conditional generation.
+
 ## `Qwen2AudioGPTQ`
 
 - **`model_type` key(s):** `qwen2_audio`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen2-Audio-7B-Instruct`](https://huggingface.co/Qwen/Qwen2-Audio-7B-Instruct)
-- **Definition:** [`gptqmodel/models/definitions/qwen2_audio.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen2_audio.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen2_audio.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen2_audio.py)
 - **Summary:** Qwen2-Audio models.
 
 ```text
@@ -2331,7 +2342,7 @@ class Qwen2AudioGPTQ(BaseQModel):
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen2-57B-A14B`](https://huggingface.co/Qwen/Qwen2-57B-A14B)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/qwen2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen2_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen2_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen2_moe.py)
 - **Summary:** Qwen2 MoE definition aligned to the upstream HF forward execution order.
 
 ```python
@@ -2344,7 +2355,7 @@ class Qwen2MoeQModel(BaseQModel):
 - **`model_type` key(s):** `qwen2`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen2-72B`](https://huggingface.co/Qwen/Qwen2-72B)
-- **Definition:** [`gptqmodel/models/definitions/qwen2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen2.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen2.py)
 - **Summary:** Qwen2 dense decoders.
 
 ```text
@@ -2353,15 +2364,22 @@ class Qwen2QModel(LlamaQModel):
 
 ## `Qwen2VLQModel`
 
-- **`model_type` key(s):** `qwen2_vl`, `qwen2_vl_text`
+- **`model_type` key(s):** `qwen2_vl`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen2-VL-7B-Instruct`](https://huggingface.co/Qwen/Qwen2-VL-7B-Instruct)
-- **Definition:** [`gptqmodel/models/definitions/qwen2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen2_vl.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen2_vl.py)
 - **Summary:** Qwen2-VL multimodal.
 
 ```text
 class Qwen2VLQModel(BaseQwen2VLGPTQ):
 ```
+
+## `Qwen2VLTextQModel`
+
+- **`model_type` key:** `qwen2_vl_text`
+- **Creator:** Alibaba Qwen
+- **Definition:** [`gptqmodel/models/definitions/qwen2_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen2_vl.py)
+- **Summary:** Standalone text backbone for feature extraction, with root-level decoder layers and plain-text calibration. Use [`qwen2_vl`](#qwen2vlqmodel) for conditional generation.
 
 ## `Qwen3_5_MoeQModel`
 
@@ -2369,7 +2387,7 @@ class Qwen2VLQModel(BaseQwen2VLGPTQ):
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen3.6-35B-A3B`](https://huggingface.co/Qwen/Qwen3.6-35B-A3B)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/qwen3_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen3_5_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen3_5_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen3_5_moe.py)
 - **Summary:** Qwen 3.5/3.6 MoE multimodal.
 
 ```text
@@ -2381,7 +2399,7 @@ class Qwen3_5_MoeQModel(BaseQwen3VLGPTQ):
 - **`model_type` key(s):** `qwen3_5_moe_text`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen3.6-35B-A3B`](https://huggingface.co/Qwen/Qwen3.6-35B-A3B)
-- **Definition:** [`gptqmodel/models/definitions/qwen3_5_moe_text.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen3_5_moe_text.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen3_5_moe_text.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen3_5_moe_text.py)
 - **Summary:** Text-only Qwen 3.5/3.6 MoE shells use the causal LM loader and keep routed
 
 ```python
@@ -2394,7 +2412,7 @@ class Qwen3_5_MoeTextQModel(Qwen3MoeQModel):
 - **`model_type` key(s):** `qwen3_5`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen3.5-397B-A17B`](https://huggingface.co/Qwen/Qwen3.5-397B-A17B)
-- **Definition:** [`gptqmodel/models/definitions/qwen3_5.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen3_5.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen3_5.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen3_5.py)
 - **Summary:** Qwen3_5 inherits the Llama-style layout but inserts Q/K RMS norm layers
 
 ```python
@@ -2407,7 +2425,7 @@ class Qwen3_5QModel(LlamaQModel):
 - **`model_type` key(s):** `qwen3_5_text`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen3.5-397B-A17B`](https://huggingface.co/Qwen/Qwen3.5-397B-A17B)
-- **Definition:** [`gptqmodel/models/definitions/qwen3_5_text.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen3_5_text.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen3_5_text.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen3_5_text.py)
 - **Summary:** Text-only Qwen 3.5 shells use the standard causal LM loader and keep their
 
 ```python
@@ -2420,7 +2438,7 @@ class Qwen3_5TextQModel(Qwen3QModel):
 - **`model_type` key(s):** `qwen3_vl_moe`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen3-VL-30B-A3B-Instruct`](https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct)
-- **Definition:** [`gptqmodel/models/definitions/qwen3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen3_vl.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen3_vl.py)
 - **Summary:** Qwen3-VL MoE multimodal.
 
 ```python
@@ -2433,7 +2451,7 @@ class Qwen3_VL_MoeQModel(BaseQwen3VLGPTQ):
 - **`model_type` key(s):** `qwen3_vl`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen3-VL-8B-Instruct`](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct)
-- **Definition:** [`gptqmodel/models/definitions/qwen3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen3_vl.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen3_vl.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen3_vl.py)
 - **Summary:** Qwen3-VL dense multimodal.
 
 ```text
@@ -2446,7 +2464,7 @@ class Qwen3_VLQModel(BaseQwen3VLGPTQ):
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen3-30B-A3B`](https://huggingface.co/Qwen/Qwen3-30B-A3B)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/qwen3_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen3_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen3_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen3_moe.py)
 - **Summary:** Qwen3 MoE.
 
 ```text
@@ -2459,7 +2477,7 @@ class Qwen3MoeQModel(BaseQModel):
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen3-Next-80B-A3B-Instruct`](https://huggingface.co/Qwen/Qwen3-Next-80B-A3B-Instruct)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/qwen3_next.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen3_next.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen3_next.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen3_next.py)
 - **Summary:** GPTQ config for Qwen3-Next (HF: Qwen3Next*), supporting:
 
 ```python
@@ -2473,7 +2491,7 @@ class Qwen3NextGPTQ(BaseQModel):
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen3-Omni-30B-A3B-Instruct`](https://huggingface.co/Qwen/Qwen3-Omni-30B-A3B-Instruct)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/qwen3_omni_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen3_omni_moe.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen3_omni_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen3_omni_moe.py)
 - **Summary:** Qwen3-Omni omni-modal MoE with processor-based image+text calibration. The conversation media adapter is image-only, not an audio/video calibration path. See [multimodal calibration](Multimodal-and-MoE-Models#glm-ocr-minimax-m3-vl-qwen3-omni-and-nemotron-omni-calibration).
 
 ```text
@@ -2485,7 +2503,7 @@ class Qwen3OmniMoeGPTQ(BaseQModel):
 - **`model_type` key(s):** `qwen3`, `marin`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen3-32B`](https://huggingface.co/Qwen/Qwen3-32B)
-- **Definition:** [`gptqmodel/models/definitions/qwen3.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen3.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen3.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen3.py)
 - **Summary:** Qwen3 inherits the Llama-style layout but inserts Q/K RMS norm layers
 
 ```python
@@ -2499,7 +2517,7 @@ class Qwen3QModel(LlamaQModel):
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen3.8-Flash-Next`](https://huggingface.co/Qwen/Qwen3.8-Flash-Next)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/qwen4_exp.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen4_exp.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen4_exp.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen4_exp.py)
 - **Summary:** Qwen3.8-Flash-Next / Qwen4 experimental multimodal MoE.
 
 ```python
@@ -2512,7 +2530,7 @@ class Qwen4ExpQModel(BaseQModel):
 - **`model_type` key(s):** `qwen4_exp_text`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen3.8-Flash-Next`](https://huggingface.co/Qwen/Qwen3.8-Flash-Next)
-- **Definition:** [`gptqmodel/models/definitions/qwen4_exp.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen4_exp.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen4_exp.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen4_exp.py)
 - **Summary:** Text decoder of the Qwen4 experimental checkpoints.
 
 ```python
@@ -2525,7 +2543,7 @@ class Qwen4ExpTextQModel(Qwen4ExpQModel):
 - **`model_type` key(s):** `qwen_drive`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** _no public checkpoint located — partner/internal checkpoints only_
-- **Definition:** [`gptqmodel/models/definitions/qwen_drive.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen_drive.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen_drive.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen_drive.py)
 - **Summary:** Uses the bundled Qwen-Drive config and model classes and quantizes the `vlm.*` decoder.
 
 ```python
@@ -2538,7 +2556,7 @@ class QwenDriveQModel(Qwen3_5QModel):
 - **`model_type` key(s):** `qwen`
 - **Creator:** Alibaba Qwen
 - **Base weights (Hugging Face):** [`Qwen/Qwen1.5-7B-Chat`](https://huggingface.co/Qwen/Qwen1.5-7B-Chat)
-- **Definition:** [`gptqmodel/models/definitions/qwen.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/qwen.py)
+- **Definition:** [`gptqmodel/models/definitions/qwen.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/qwen.py)
 - **Summary:** Qwen 1.x/1.5 dense decoders.
 
 ```text
@@ -2551,7 +2569,7 @@ class QwenQModel(BaseQModel):
 - **Creator:** KRAFTON
 - **Base weights (Hugging Face):** [`KRAFTON/Raon-1-mini-preview`](https://huggingface.co/KRAFTON/Raon-1-mini-preview)
 - **Traits:** MoE · dynamic experts (`num_experts`)
-- **Definition:** [`gptqmodel/models/definitions/raon1_mini.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/raon1_mini.py)
+- **Definition:** [`gptqmodel/models/definitions/raon1_mini.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/raon1_mini.py)
 - **Summary:** KRAFTON Raon-1 mini hybrid RDA/MLA model with routed MoE layers.
 
 ```python
@@ -2565,7 +2583,7 @@ class Raon1MiniQModel(BaseQModel):
 - **Creator:** Ricursive AI
 - **Base weights (Hugging Face):** [`ricursiveAI/Ripple-65B-Preview`](https://huggingface.co/ricursiveAI/Ripple-65B-Preview)
 - **Traits:** hybrid full/sliding attention · gated attention · PeriNorm
-- **Definition:** [`gptqmodel/models/definitions/ricursive.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/ricursive.py)
+- **Definition:** [`gptqmodel/models/definitions/ricursive.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/ricursive.py)
 - **Summary:** Ricursive Ripple uses a Llama-like decoder tree with an additional attention `g_proj`, per-head Q/K RMSNorm, and pre/post-feedforward norms. Each layer quantizes attention q/k/v/g/o and MLP gate/up/down projections. The bundled Ripple port supplies the config, model, tokenizer and generation behavior. See [Model Definitions](Model-Definitions-and-Module-Tree#ricursive-ripple) for value-residual input-sharing constraints.
 
 ```text
@@ -2576,7 +2594,7 @@ class RicursiveQModel(BaseQModel):
 
 - **`model_type` key(s):** `refinedWebModel`, `refinedWeb`
 - **Creator:** Technology Innovation Institute (TII)
-- **Definition:** [`gptqmodel/models/definitions/rw.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/rw.py)
+- **Definition:** [`gptqmodel/models/definitions/rw.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/rw.py)
 - **Summary:** Legacy RefinedWeb decoder layout with `ln_1` and `ln_2`. The `falcon` key selects [`FalconQModel`](#falconqmodel) instead.
 
 ```text
@@ -2588,7 +2606,7 @@ class RwgQModel(BaseQModel):
 - **`model_type` key(s):** `sensenova_loop`
 - **Base weights (Hugging Face):** [`sensenova/SenseNova-Loop-9B`](https://huggingface.co/sensenova/SenseNova-Loop-9B)
 - **Traits:** processor-backed Qwen3.5-style decoder layout
-- **Definition:** [`gptqmodel/models/definitions/sensenova_loop.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/sensenova_loop.py)
+- **Definition:** [`gptqmodel/models/definitions/sensenova_loop.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/sensenova_loop.py)
 - **Summary:** Uses the bundled SenseNova-Loop model and processor. [Calibration captures every visit](Quantization-Lifecycle#stageinputscapture) in the native forward, but each physical `model.language_model.layers.#` layer's attention/MLP projections are quantized only once. The `mhc_attn`/`mhc_ffn` residual routers remain dense FP32; auxiliary `mtp.*` tensors are preserved. Projection fusion is withheld (`fusable=None`), not inherited from Qwen3.5. Registry/definition support is not an end-to-end quality claim for every method.
 
 ```text
@@ -2600,7 +2618,7 @@ class SenseNovaLoopQModel(LoopedLayerCaptureMixin, Qwen3_5QModel):
 - **`model_type` key(s):** `smolvlm`
 - **Creator:** HuggingFaceTB
 - **Base weights (Hugging Face):** [`HuggingFaceTB/SmolVLM-Instruct`](https://huggingface.co/HuggingFaceTB/SmolVLM-Instruct), [`HuggingFaceTB/SmolVLM-256M-Instruct`](https://huggingface.co/HuggingFaceTB/SmolVLM-256M-Instruct)
-- **Definition:** [`gptqmodel/models/definitions/smolvlm.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/smolvlm.py)
+- **Definition:** [`gptqmodel/models/definitions/smolvlm.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/smolvlm.py)
 - **Summary:** SmolVLM compact multimodal models.
 
 ```text
@@ -2613,7 +2631,7 @@ class SmolVLMQModel(BaseQModel):
 - **Creator:** Upstage
 - **Base weights (Hugging Face):** [`upstage/Solar-Open2-250B`](https://huggingface.co/upstage/Solar-Open2-250B)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/solar_open2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/solar_open2.py)
+- **Definition:** [`gptqmodel/models/definitions/solar_open2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/solar_open2.py)
 - **Summary:** GPTQ definition for Solar Open 2's hybrid-attention MoE decoder.
 
 ```python
@@ -2627,7 +2645,7 @@ class SolarOpen2QModel(BaseQModel):
 - **Creator:** Upstage
 - **Base weights (Hugging Face):** [`upstage/Solar-Open-100B`](https://huggingface.co/upstage/Solar-Open-100B)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/solar_open.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/solar_open.py)
+- **Definition:** [`gptqmodel/models/definitions/solar_open.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/solar_open.py)
 - **Summary:** GPTQ definition for Solar Open's GQA MoE decoder.
 
 ```python
@@ -2640,7 +2658,7 @@ class SolarOpenQModel(BaseQModel):
 - **`model_type` key(s):** `spark2_5`
 - **Creator:** XHToken
 - **Base weights (Hugging Face):** [`XHToken/Spark-X2.5-4B`](https://huggingface.co/XHToken/Spark-X2.5-4B)
-- **Definition:** [`gptqmodel/models/definitions/spark2_5.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/spark2_5.py)
+- **Definition:** [`gptqmodel/models/definitions/spark2_5.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/spark2_5.py)
 - **Summary:** GPTQ definition for Spark-X2.5's hybrid-attention decoder.
 
 ```python
@@ -2653,7 +2671,7 @@ class Spark2_5QModel(BaseQModel):
 - **`model_type` key(s):** `starcoder2`
 - **Creator:** BigCode
 - **Base weights (Hugging Face):** [`bigcode/starcoder2-15b`](https://huggingface.co/bigcode/starcoder2-15b)
-- **Definition:** [`gptqmodel/models/definitions/starcoder2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/starcoder2.py)
+- **Definition:** [`gptqmodel/models/definitions/starcoder2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/starcoder2.py)
 - **Summary:** StarCoder2 code models.
 
 ```text
@@ -2665,7 +2683,7 @@ class Starcoder2QModel(BaseQModel):
 - **`model_type` key(s):** `telechat`
 - **Creator:** TeleAI (China Telecom)
 - **Base weights (Hugging Face):** [`Tele-AI/TeleChat2-7B-32K`](https://huggingface.co/Tele-AI/TeleChat2-7B-32K), [`Tele-AI/TeleChat2-115B`](https://huggingface.co/Tele-AI/TeleChat2-115B)
-- **Definition:** [`gptqmodel/models/definitions/telechat2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/telechat2.py)
+- **Definition:** [`gptqmodel/models/definitions/telechat2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/telechat2.py)
 - **Summary:** TeleChat2 dense decoders.
 
 ```text
@@ -2678,7 +2696,7 @@ class TeleChat2QModel(BaseQModel):
 - **Creator:** Baidu
 - **Base weights (Hugging Face):** [`baidu/Unlimited-OCR`](https://huggingface.co/baidu/Unlimited-OCR)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/unlimited_ocr.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/unlimited_ocr.py)
+- **Definition:** [`gptqmodel/models/definitions/unlimited_ocr.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/unlimited_ocr.py)
 - **Summary:** Quantization definition for Baidu Unlimited-OCR checkpoints.
 
 ```python
@@ -2691,7 +2709,7 @@ class UnlimitedOCRQModel(BaseQModel):
 - **`model_type` key(s):** `voxtral`
 - **Creator:** Mistral AI
 - **Base weights (Hugging Face):** [`mistralai/Voxtral-Small-24B-2507`](https://huggingface.co/mistralai/Voxtral-Small-24B-2507), [`mistralai/Voxtral-Mini-3B-2507`](https://huggingface.co/mistralai/Voxtral-Mini-3B-2507)
-- **Definition:** [`gptqmodel/models/definitions/voxtral.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/voxtral.py)
+- **Definition:** [`gptqmodel/models/definitions/voxtral.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/voxtral.py)
 - **Summary:** Voxtral audio+text models.
 
 ```text
@@ -2704,7 +2722,7 @@ class VoxtralGPTQ(BaseQModel):
 - **Creator:** XingChen-AGI
 - **Base weights (Hugging Face):** [`XingChen-AGI/Xing4.0-29B-A4B`](https://huggingface.co/XingChen-AGI/Xing4.0-29B-A4B)
 - **Traits:** MoE · dynamic experts (`n_routed_experts`)
-- **Definition:** [`gptqmodel/models/definitions/xing4_0.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/xing4_0.py)
+- **Definition:** [`gptqmodel/models/definitions/xing4_0.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/xing4_0.py)
 - **Summary:** Quantization layout for XingChen-AGI's Xing4.0 MLA/HC MoE model.
 
 ```python
@@ -2717,7 +2735,7 @@ class Xing4_0QModel(BaseQModel):
 - **`model_type` key(s):** `xverse`
 - **Creator:** XVERSE
 - **Base weights (Hugging Face):** [`xverse/XVERSE-13B-Chat`](https://huggingface.co/xverse/XVERSE-13B-Chat)
-- **Definition:** [`gptqmodel/models/definitions/xverse.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/xverse.py)
+- **Definition:** [`gptqmodel/models/definitions/xverse.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/xverse.py)
 - **Summary:** XVERSE dense decoder.
 
 ```text
@@ -2729,7 +2747,7 @@ class XverseQModel(LlamaQModel):
 - **`model_type` key(s):** `zamba2`
 - **Creator:** Zyphra
 - **Base weights (Hugging Face):** [`Zyphra/Zamba2-7B`](https://huggingface.co/Zyphra/Zamba2-7B)
-- **Definition:** [`gptqmodel/models/definitions/zamba2.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/zamba2.py)
+- **Definition:** [`gptqmodel/models/definitions/zamba2.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/zamba2.py)
 - **Summary:** Zamba2 Mamba/attention hybrid.
 
 ```text
@@ -2741,7 +2759,7 @@ class Zamba2QModel(BaseQModel):
 - **`model_type` key(s):** `zamba`
 - **Creator:** Zyphra
 - **Base weights (Hugging Face):** [`Zyphra/Zamba-7B-v1`](https://huggingface.co/Zyphra/Zamba-7B-v1)
-- **Definition:** [`gptqmodel/models/definitions/zamba.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/zamba.py)
+- **Definition:** [`gptqmodel/models/definitions/zamba.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/zamba.py)
 - **Summary:** Zamba Mamba/attention hybrid.
 
 ```text
@@ -2753,7 +2771,7 @@ class ZambaQModel(BaseQModel):
 - **`model_type` key(s):** `zdtaichu5_0`
 - **Creator:** TaichuAI
 - **Base weights (Hugging Face):** [`TaichuAI/ZDTaichu5.0-9B`](https://huggingface.co/TaichuAI/ZDTaichu5.0-9B)
-- **Definition:** [`gptqmodel/models/definitions/zdtaichu5.py`](https://github.com/ModelCloud/GPTQModel/blob/407298ad2255a3161ffcbd94c48abe2b81d0e34a/gptqmodel/models/definitions/zdtaichu5.py)
+- **Definition:** [`gptqmodel/models/definitions/zdtaichu5.py`](https://github.com/ModelCloud/GPTQModel/blob/452550d290dfb87fbe34cf69343b78f1636210ac/gptqmodel/models/definitions/zdtaichu5.py)
 - **Summary:** Quantization definition for ``TaichuAI/ZDTaichu5.0-9B``.
 
 ```python
