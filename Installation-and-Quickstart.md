@@ -553,7 +553,7 @@ Run only the commands relevant to the chosen environment. The base Python lower 
 
 Some multimodal definitions load a processor when `GPTQModel.load()` constructs the wrapper, even for text-only prompts. For example, Kimi-K2.5 loads its processor at that point and needs torchvision. Importing the bundled Kimi-K2.5 config and model classes alone leaves that dependency unloaded. See the [Kimi-K2.5 definition](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/gptqmodel/models/definitions/kimi_k25.py) and [processor binding](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/gptqmodel/models/ports/kimi_k25/native.py).
 
-Phi-4 multimodal uses its bundled processor, which needs `torchvision` from the `vision` extra. The bundled definition has no load-time `backoff` or `peft` requirement. [Phi-4 definition](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/gptqmodel/models/definitions/phi4.py) · [Processor](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/gptqmodel/models/ports/phi4/processing_phi4.py)
+Phi-4 multimodal uses its bundled processor, which imports `torchvision` from the `vision` extra at load time. Audio inputs that need resampling also require SciPy from the `audio` extra. [Phi-4 definition](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/gptqmodel/models/definitions/phi4.py) · [Processor](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/gptqmodel/models/ports/phi4/processing_phi4.py)
 
 ### Backend-specific dependency and build notes
 

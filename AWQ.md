@@ -553,7 +553,7 @@ Architecture-specific repairs also disable unsafe sources or fix projection stag
 | `inkling2_loop` | Scale search keeps same-expert `up_proj` → `down_proj` pairs. Other projections use plain quantization. |
 | `bailing_moe`, `bailing_hybrid` | Use the generic planner for dense, MLA, hybrid and legacy GQA layouts. The fold compensates the unquantized router when it consumes the scaled input. |
 | `nemotron_h` | Mamba, full-attention and dense MLP layers use the generic planner. The MoE mixer uses plain quantization without scale folds. |
-| `gpt_pangu` | Use the generic planner, excluding the last block's top-query `q_proj` from the input-norm group. Its K/V projections retain the fold. GELU prevents folding from `c_fc` into `c_proj`. |
+| `gpt_pangu` | Declares separate folds for ordinary blocks and the final top-query block. The attention input norm folds into Q/K/V in ordinary blocks and into K/V in the final block. Packed calibration replay rebuilds that block's `custom_query` from the position IDs of the retained rows. GELU prevents folding from `c_fc` into `c_proj`. [PanGu-α definition](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/gptqmodel/models/definitions/pangu_alpha.py) |
 
 If no usable group exists, AWQ still pseudo-quantizes and packs the layer with `scales_list=[]`; it does not finalize an unquantized layer or leave missing `q_zeros`. See the source contracts for [scaling groups](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/docs/awq-scaling-groups.md) and [calibration aggregation](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/docs/awq-calibration-aggregation.md).
 
