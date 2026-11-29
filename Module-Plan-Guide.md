@@ -31,11 +31,11 @@ Inspect exactly what a model definition declares before changing quantization or
 
 **Prerequisite:** a wrapper returned by `GPTQModel.load(...)` for inspection; an explicit model definition and matching source checkout for contributor work. A plan query is structural, not proof that a tensor exists or was loaded correctly. Use pinned checkpoint keys and conversion mappings for real checkpoint coverage; runtime-created caches are not new checkpoint obligations.
 
-The target revision retains the [module-plan implementation](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/gptqmodel/models/module_plan.py) and [required model-plan guidance](https://github.com/ModelCloud/GPTQModel/blob/13ee428f2177eda9fc0255d7963af02bcdd3f0a1/.agents/skills/gptqmodel-model-plan-tests/SKILL.md); the detailed historical evidence below remains scoped to its cited revision.
+The target revision retains the [module-plan implementation](https://github.com/ModelCloud/GPTQModel/blob/e8e73276a4cbf343a77ff5cf4f385b8469a92dcc/gptqmodel/models/module_plan.py) and [required model-plan guidance](https://github.com/ModelCloud/GPTQModel/blob/e8e73276a4cbf343a77ff5cf4f385b8469a92dcc/.agents/skills/gptqmodel-model-plan-tests/SKILL.md); the detailed historical evidence below remains scoped to its cited revision.
 
 **Next:** inspect your plan, then use [Debug a mismatch](#debug-a-mismatch) or the full [Model Definitions reference](Model-Definitions-and-Module-Tree).
 
-[Documentation home](Home) · [Model definitions reference](Model-Definitions-and-Module-Tree) · [Repository source](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/module-plan-guide.md)
+[Documentation home](Home) · [Model definitions reference](Model-Definitions-and-Module-Tree) · [Repository source](https://github.com/ModelCloud/GPTQModel/blob/e8e73276a4cbf343a77ff5cf4f385b8469a92dcc/docs/module-plan-guide.md)
 
 GPT-QModel uses a model definition to declare weight-owning module paths and
 their meaning. The declaration includes weights that stay in their source
@@ -45,7 +45,7 @@ about those paths.
 
 This guide describes the implementation introduced in
 [PR #3565](https://github.com/ModelCloud/GPTQModel/pull/3565), verified at source
-revision `39b62765e`, with the repository guide merged in
+revision `e8e73276a`, with the repository guide merged in
 [PR #3566](https://github.com/ModelCloud/GPTQModel/pull/3566). Use a checkout
 containing that implementation for the APIs below; an older installed release
 may not include them. The Python package is `gptqmodel`; the
@@ -60,7 +60,7 @@ public loader class remains `GPTQModel`.
 - [DeepSeek V4.1 Flash](DeepSeek-V4.1-Flash-Module-Inventory)
 
 For the implementation diagrams and subsystem contracts, see
-[model tree resolution](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/model-tree-resolution.md).
+[model tree resolution](https://github.com/ModelCloud/GPTQModel/blob/e8e73276a4cbf343a77ff5cf4f385b8469a92dcc/docs/model-tree-resolution.md).
 
 ## Inspect a loaded model
 
@@ -241,6 +241,7 @@ and tests must implement any new semantics.
 | `:norm` | Norm consumer flag. | `"input_layernorm:!:norm"`; used by norm-related consumers and rotation. It is not a projection role, so inspect `spec.flags`, not `plan.roles()`. |
 | `:postnorm` | Post-projection normalization. | Excludes that norm as an AWQ predecessor; it does not feed the preceding linear. |
 | `:nosrc` | Not an AWQ scale source. | Keeps a projection from supplying a fold across a residual, convolution or mixed-state boundary. |
+| `:noconsumer` | A dense module that reads a different tensor from the fold source's output. | Pair with `:!` to keep the module dense and exclude it from AWQ's inferred scale consumers. Gemma 4 uses `proj:!:noconsumer` on the MoE router. |
 | `:in=<tag>` | Identical input activation declaration. | Siblings with the same tag may share Hessian capture after real-forward verification. A group number or matching shape does not prove shared input. |
 | `runtime\|checkpoint` | Ordered path aliases. | `"gate_proj\|w1:0:gate"` names runtime `gate_proj` and a checkpoint alias. `plan.find()` queries the first name; it is not an alias search API. |
 | Empty dictionary key `""` | Keep the current parent path. | Used for direct dense MLP alternatives alongside MoE branches. |
@@ -249,7 +250,7 @@ and tests must implement any new semantics.
 `"experts.#"` is explanatory notation, not a substitute for the nested `"#"`
 dictionary syntax. A normal `*` in a path is not a supported wildcard.
 
-Nested subset offsets advance past the highest resolved group; they are not sums of child widths. Preserve producer-before-consumer order. AWQ also distinguishes grouping from actual shared input: one gain norm's consumers are merged into one search, explicit `:in=` tags split unrelated paths, and non-quantized sibling linears consuming that norm must receive the same fold. A norm-less linear-to-linear fold requires a verified homogeneous path; when no valid scale group survives, AWQ still pseudo-quantizes the selected linears. See [AWQ](AWQ#scaling-groups-follow-actual-data-flow) and the [ordering contract](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/docs/module-tree-ordering.md).
+Nested subset offsets advance past the highest resolved group; they are not sums of child widths. Preserve producer-before-consumer order. AWQ also distinguishes grouping from actual shared input: one gain norm's consumers are merged into one search, explicit `:in=` tags split unrelated paths, and non-quantized sibling linears consuming that norm must receive the same fold. A norm-less linear-to-linear fold requires a verified homogeneous path; when no valid scale group survives, AWQ still pseudo-quantizes the selected linears. See [AWQ](AWQ#scaling-groups-follow-actual-data-flow) and the [ordering contract](https://github.com/ModelCloud/GPTQModel/blob/e8e73276a4cbf343a77ff5cf4f385b8469a92dcc/docs/module-tree-ordering.md).
 
 **Parent flags apply to that owner.** For example, `"self_attn:!"` can describe
 a direct `self_attn.sinks` parameter while declared child projections remain
@@ -288,7 +289,7 @@ alternative somewhere; permissive lookup cannot hide a misspelled path.
 to a copy before compilation and must use the declaration's exact keys,
 including tags. Replacing a leaf tuple replaces that tuple; retain its required
 non-quantized entries and roles. See
-[Qwen3NextGPTQ](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/gptqmodel/models/definitions/qwen3_next.py) for an existing
+[Qwen3NextGPTQ](https://github.com/ModelCloud/GPTQModel/blob/e8e73276a4cbf343a77ff5cf4f385b8469a92dcc/gptqmodel/models/definitions/qwen3_next.py) for an existing
 method-specific router policy. Test the effective plan for every override.
 
 ## Write a definition
@@ -435,9 +436,9 @@ Replace `test_your_model_module_plan.py` with the test you added. The always-run
 registry contract covers every registered type, including aliases; it is
 separate from real-model/checkpoint validation. The current Flash-family
 reference is
-[test_flash_model_tree_consumption.py](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/tests/module_tree/test_flash_model_tree_consumption.py).
+[test_flash_model_tree_consumption.py](https://github.com/ModelCloud/GPTQModel/blob/e8e73276a4cbf343a77ff5cf4f385b8469a92dcc/tests/module_tree/test_flash_model_tree_consumption.py).
 See the exact contribution requirements in
-[the model-plan test skill](https://github.com/ModelCloud/GPTQModel/blob/39b62765e03b30901a60efad38f2ccfd994e605f/.agents/skills/gptqmodel-model-plan-tests/SKILL.md).
+[the model-plan test skill](https://github.com/ModelCloud/GPTQModel/blob/e8e73276a4cbf343a77ff5cf4f385b8469a92dcc/.agents/skills/gptqmodel-model-plan-tests/SKILL.md).
 
 ## Debug a mismatch
 
