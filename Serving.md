@@ -41,7 +41,7 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`8d42d0c29`](https://github.com/ModelCloud/GPTQModel/tree/8d42d0c291e3dd464fac0ef328bf934a656c8200). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`2d3261ddd`](https://github.com/ModelCloud/GPTQModel/tree/2d3261ddddf7257cbfccd610117fab900e121d94). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
 
 ## 🧭 Choose the service boundary
 
@@ -85,7 +85,7 @@ curl http://127.0.0.1:8000/v1/chat/completions \
   }'
 ```
 
-The request's `model` field is optional and does not select a model. The server owns one loaded model, and the response uses `model.config.name_or_path` captured at server construction.
+The server owns one loaded model. The request's optional `model` field is informational. At construction, the server takes the response's model ID from `model.config.name_or_path`. For a quantized load by Hub ID or directory, this is the identifier you supplied. The server falls back to the wrapper's `model_local_path` when the config field is empty.
 
 ### ✅ Check readiness, then make one request
 
@@ -105,7 +105,7 @@ For a background application, use `async_mode=True`, wait with `serve_wait_until
 Next: [checkpoint compatibility](#external-runtime-checkpoint-compatibility), [quality validation](Evaluation), or the [built-in limitations](#response-schema-and-compatibility).
 
 
-Public source for this guide: [gptqmodel/utils/openai_server.py](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/openai_server.py) · [gptqmodel/utils/vllm.py](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/vllm.py) · [gptqmodel/utils/sglang.py](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/gptqmodel/utils/sglang.py) · [docs/openai-server-exposure.md](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/openai-server-exposure.md). Examples and declarations target [revision `8d42d0c29`](https://github.com/ModelCloud/GPTQModel/tree/8d42d0c291e3dd464fac0ef328bf934a656c8200); older pinned citations below retain their original evidence scope.
+Public source for this guide: [gptqmodel/utils/openai_server.py](https://github.com/ModelCloud/GPTQModel/blob/2d3261ddddf7257cbfccd610117fab900e121d94/gptqmodel/utils/openai_server.py) · [gptqmodel/utils/vllm.py](https://github.com/ModelCloud/GPTQModel/blob/2d3261ddddf7257cbfccd610117fab900e121d94/gptqmodel/utils/vllm.py) · [gptqmodel/utils/sglang.py](https://github.com/ModelCloud/GPTQModel/blob/2d3261ddddf7257cbfccd610117fab900e121d94/gptqmodel/utils/sglang.py) · [docs/openai-server-exposure.md](https://github.com/ModelCloud/GPTQModel/blob/2d3261ddddf7257cbfccd610117fab900e121d94/docs/openai-server-exposure.md). Examples and declarations target [revision `2d3261ddd`](https://github.com/ModelCloud/GPTQModel/tree/2d3261ddddf7257cbfccd610117fab900e121d94); older pinned citations below retain their original evidence scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -128,7 +128,7 @@ Public source for this guide: [gptqmodel/utils/openai_server.py](https://github.
 
 ## Installation and version boundaries
 
-Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/8d42d0c291e3dd464fac0ef328bf934a656c8200/docs/engine-extras.md).
+Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/2d3261ddddf7257cbfccd610117fab900e121d94/docs/engine-extras.md).
 
 | Component | Declared extra/dependencies at this revision | Missing-package behavior |
 |---|---|---|
