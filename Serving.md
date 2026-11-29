@@ -41,7 +41,7 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`2d3261ddd`](https://github.com/ModelCloud/GPTQModel/tree/2d3261ddddf7257cbfccd610117fab900e121d94). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`865b0b486`](https://github.com/ModelCloud/GPTQModel/tree/865b0b4862a94f3df28eb1db1719a60118aea970). [Loading and Inference](Loading-and-Inference) covers the common load API; [Inference Backends](Inference-Backends) covers backend selection.
 
 ## 🧭 Choose the service boundary
 
@@ -105,7 +105,7 @@ For a background application, use `async_mode=True`, wait with `serve_wait_until
 Next: [checkpoint compatibility](#external-runtime-checkpoint-compatibility), [quality validation](Evaluation), or the [built-in limitations](#response-schema-and-compatibility).
 
 
-Public source for this guide: [gptqmodel/utils/openai_server.py](https://github.com/ModelCloud/GPTQModel/blob/2d3261ddddf7257cbfccd610117fab900e121d94/gptqmodel/utils/openai_server.py) · [gptqmodel/utils/vllm.py](https://github.com/ModelCloud/GPTQModel/blob/2d3261ddddf7257cbfccd610117fab900e121d94/gptqmodel/utils/vllm.py) · [gptqmodel/utils/sglang.py](https://github.com/ModelCloud/GPTQModel/blob/2d3261ddddf7257cbfccd610117fab900e121d94/gptqmodel/utils/sglang.py) · [docs/openai-server-exposure.md](https://github.com/ModelCloud/GPTQModel/blob/2d3261ddddf7257cbfccd610117fab900e121d94/docs/openai-server-exposure.md). Examples and declarations target [revision `2d3261ddd`](https://github.com/ModelCloud/GPTQModel/tree/2d3261ddddf7257cbfccd610117fab900e121d94); older pinned citations below retain their original evidence scope.
+Public source for this guide: [gptqmodel/utils/openai_server.py](https://github.com/ModelCloud/GPTQModel/blob/865b0b4862a94f3df28eb1db1719a60118aea970/gptqmodel/utils/openai_server.py) · [gptqmodel/utils/vllm.py](https://github.com/ModelCloud/GPTQModel/blob/865b0b4862a94f3df28eb1db1719a60118aea970/gptqmodel/utils/vllm.py) · [gptqmodel/utils/sglang.py](https://github.com/ModelCloud/GPTQModel/blob/865b0b4862a94f3df28eb1db1719a60118aea970/gptqmodel/utils/sglang.py) · [docs/openai-server-exposure.md](https://github.com/ModelCloud/GPTQModel/blob/865b0b4862a94f3df28eb1db1719a60118aea970/docs/openai-server-exposure.md). Examples and declarations target [revision `865b0b486`](https://github.com/ModelCloud/GPTQModel/tree/865b0b4862a94f3df28eb1db1719a60118aea970); older pinned citations below retain their original evidence scope.
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -128,7 +128,7 @@ Public source for this guide: [gptqmodel/utils/openai_server.py](https://github.
 
 ## Installation and version boundaries
 
-Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/2d3261ddddf7257cbfccd610117fab900e121d94/docs/engine-extras.md).
+Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/865b0b4862a94f3df28eb1db1719a60118aea970/docs/engine-extras.md).
 
 | Component | Declared extra/dependencies at this revision | Missing-package behavior |
 |---|---|---|
@@ -163,7 +163,8 @@ def serve(self,
            host: str = "127.0.0.1",
            port: int = 80,
            async_mode: bool = False,
-           api_key: Optional[Union[str, List[str]]] = None):
+           api_key: Optional[Union[str, List[str]]] = None,
+           allowed_hosts: Optional[List[str]] = None):
 
 def serve_shutdown(self):
 
@@ -188,6 +189,7 @@ def wait_until_ready(self, timeout: int = 30, check_interval: float = 0.1):
 | `port` | `80` | Listening port; choose a non-privileged port such as 8000 when appropriate. |
 | `async_mode` | `False` | False runs Uvicorn synchronously and blocks; true starts a **non-daemon** thread. |
 | `api_key` | `None` | Bearer key or list of keys for the inference routes. `None` falls back to `GPTQMODEL_OPENAI_API_KEY`; an explicit empty list disables authentication even when the variable is set. Blank entries are dropped. |
+| `allowed_hosts` | `None` | Override the default allowed HTTP Host names. See [authentication, health, and shutdown policy](#authentication-health-and-shutdown-policy). |
 | Readiness `timeout` | `30` seconds | Deadline waiting for `uvicorn_server.started`. |
 | Readiness `check_interval` | `0.1` seconds | Poll interval for that flag. |
 
@@ -311,7 +313,9 @@ Important consequences:
 
 `wait_until_ready()` polls the Uvicorn `started` flag, sleeping for the configured interval, and raises `TimeoutError` after the deadline. Call it after starting the server. This indicates that Uvicorn started, not that a GPU warmup or test completion succeeded.
 
-`shutdown()` sets `uvicorn_server.should_exit = True`; it does not synchronously join the thread or prove that the socket has closed. Asynchronous startup creates a non-daemon thread, so an owning process can remain alive until shutdown completes. The wrapper's readiness/shutdown methods do nothing when no server is assigned.
+`model.serve_shutdown()` and `GET /shutdown` request Uvicorn exit and release the server's references to the model and tokenizer. The Python wrapper also clears `model.server`. Requests that already hold the model can finish. A chat request that reaches the handler after those references are cleared receives HTTP 503. The server releases its references when Uvicorn exits on its own as well. A model reference held by the application keeps the model loaded.
+
+Shutdown is asynchronous with respect to the server thread and socket. The non-daemon server thread can keep the process alive until Uvicorn exits. Calling `model.serve_shutdown()` again is safe.
 
 The synchronous endpoint runs in the threadpool and the lock admits one generation at a time; concurrent requests queue rather than batch. This code provides no batching scheduler, rate limiting, TLS, or CORS policy beyond the bearer gate described above. Bind to a trusted/local interface or place it behind a properly configured service boundary — when no API key is configured, generation is unauthenticated and `/shutdown` accepts any loopback caller.
 
