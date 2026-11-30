@@ -320,7 +320,7 @@ Backend validation happens **before** the looper:
 | AWQ `GEMV_FAST` / `LLM_AWQ` export | `pack_dtype` is set to `torch.int16` |
 | Automatic AWQ GEMM packing | Uses the native `AWQ_GEMM` packer for calibrated 4-bit NVIDIA CUDA runs and `AWQ_TORCH` for other supported widths, devices, and weight-only exports. See [AWQ packer selection](AWQ#native-awq-runtime-helpers). |
 | NPU AWQ with a non-GEMM format in the automatic selection branch | Rejected with an explanation requiring `FORMAT.GEMM` |
-| QQQ automatic selection | Portable `BACKEND.QQQ_TORCH` on CPU/NPU; otherwise `BACKEND.QQQ` |
+| Default QQQ packing | `BACKEND.QQQ_TORCH` on AMD ROCm, CPU, and NPU. On other targets, `BACKEND.AUTO` validates the target and model dtype and can fall back to the portable kernel. See [QQQ](QQQ#usage-and-configuration). |
 | VPTQ / Paro automatic selection | `BACKEND.VPTQ_TORCH` / `BACKEND.PARO_CUDA` |
 | BitsAndBytes automatic selection | `BACKEND.BITSANDBYTES` |
 | EXL3 public `quantize()` | Only `BACKEND.AUTO` or `BACKEND.EXL3_EXLLAMA_V3`; requires `torch.cuda.is_available()` and a `cuda` quantization device, including HIP through PyTorch's CUDA API |
