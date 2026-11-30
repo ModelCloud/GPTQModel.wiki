@@ -310,14 +310,14 @@ Transformers' and Optimum's GPTQ/AWQ integrations import GPT-QModel and call the
 | `hf_convert_gptq_v1_to_v2_format`, `hf_convert_gptq_v2_to_v1_format` | `gptqmodel/utils/model.py` | GPTQ v1/v2 zero-point conversion |
 | `hf_pack_layer`, `hf_repack_layer`, `hf_post_init`, `hf_check_packing_feasibility`, `hf_check_best_packing_format` | `gptqmodel/utils/packing.py` | [Packing APIs](#stable-hf_-kernel-packing-api) |
 
-A plain GPTQ or AWQ checkpoint without GPT-QModel-only features therefore loads through `AutoModelForCausalLM.from_pretrained` exactly as upstream implements it. Those loaders replace `nn.Linear` modules only, from the *global* quantization config, so they cannot read:
+A plain GPTQ or AWQ checkpoint without GPT-QModel-only features can load through `AutoModelForCausalLM.from_pretrained`. The Transformers AWQ quantizer requires `accelerate` even when you omit `device_map`. The Transformers integrations replace only `nn.Linear` modules, using the *global* quantization config. Use `GPTQModel.load` for checkpoints that rely on any of the following features.
 
 - per-module `dynamic` `bits`/`group_size` overrides;
 - per-expert MoE tensors (`experts.<n>.*.qweight`), which Transformers 5 reports as UNEXPECTED while the fused 3-D experts stay randomly initialized;
 - structural rewrites (fused or defused blocks);
 - GPT-QModel-only `quant_method` names.
 
-Load such checkpoints with `GPTQModel.load`. A completed plain-Transformers load is not proof of expert or module coverage.
+Check expert and module coverage after loading a checkpoint through plain Transformers.
 
 ```mermaid
 flowchart TD
@@ -366,7 +366,8 @@ See the [interop contract](https://github.com/ModelCloud/GPTQModel/blob/0166ac37
 | Model loading helpers | `gptqmodel/utils/hf.py` | Config loading and dtype normalization, model implementation selection, tokenizer loading, generation config sanitation, meta-device shells |
 | Hub facade | `gptqmodel/utils/hub.py` | Shared download, discovery, and repository helpers |
 | Alternative model host | `gptqmodel/utils/modelscope.py`, `models/loader.py` | Explicitly enabled ModelScope download |
-| Construction guard | `gptqmodel/__init__.py`, `gptqmodel/utils/torch.py` | The pass-through model-global-state guard; the only wrapper around Transformers |
+| Construction guard | `gptqmodel/__init__.py`, `gptqmodel/utils/torch.py` | The pass-through model-global-state guard around Transformers construction |
+| Accelerate isolation | `gptqmodel/_accelerate_isolation.py` | Routes native GPT-QModel calls into Transformers through GPT-QModel's placement helpers and preserves the upstream bindings for plain Transformers calls |
 | Package-owned model loaders | `gptqmodel/models/local.py`, `gptqmodel/models/ports/` | `LocalModelLoader` config and modeling code for every `MODEL_MAP` definition on the Transformers 5.23 ABI |
 | Stable packing API | `gptqmodel/utils/packing.py`, `utils/importer.py`, `nn_modules/qlinear/__init__.py` | External kernel selection, feasibility, packing, repacking, and initialization |
 | Local Hub kernels | `gptqmodel/hf_kernels/` | Causal convolution and Mamba-compatible Torch ports |
