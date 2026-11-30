@@ -41,7 +41,7 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`a4471c53b`](https://github.com/ModelCloud/GPTQModel/tree/a4471c53bdcd2c9f1caee47ca5114b589b118f10). [Loading and Inference](Loading-and-Inference) covers the common load API. [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`99fd14d56`](https://github.com/ModelCloud/GPTQModel/tree/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf). [Loading and Inference](Loading-and-Inference) covers the common load API. [Inference Backends](Inference-Backends) covers backend selection.
 
 ## 🧭 Choose the service boundary
 
@@ -105,7 +105,7 @@ For a background application, use `async_mode=True`, wait with `serve_wait_until
 Next: [checkpoint compatibility](#external-runtime-checkpoint-compatibility), [quality validation](Evaluation), or the [built-in limitations](#response-schema-and-compatibility).
 
 
-Implementation references for the [built-in server](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/gptqmodel/utils/openai_server.py), [vLLM adapter](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/gptqmodel/utils/vllm.py), [SGLang adapter](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/gptqmodel/utils/sglang.py), and [server exposure controls](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/docs/openai-server-exposure.md).
+Implementation references for the [built-in server](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/gptqmodel/utils/openai_server.py), [vLLM adapter](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/gptqmodel/utils/vllm.py), [SGLang adapter](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/gptqmodel/utils/sglang.py), and [server exposure controls](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/docs/openai-server-exposure.md).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -128,7 +128,7 @@ Implementation references for the [built-in server](https://github.com/ModelClou
 
 ## Installation and version boundaries
 
-Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/docs/engine-extras.md).
+Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/docs/engine-extras.md).
 
 | Component | Declared extra/dependencies at this revision | Missing-package behavior |
 |---|---|---|
@@ -279,7 +279,7 @@ The implementation supplies a UUID string ID and Unix timestamp. `finish_reason`
 
 ### Tokenizer and generation pipeline
 
-The built-in server accepts `messages[].content` as plain text or an array of OpenAI text parts such as `[{"type": "text", "text": "Hello"}]`. It concatenates the text in order without inserting separators before applying the chat template. The array can also contain plain strings, and a part object with a string `text` field can omit `type`. Missing or null content becomes an empty string. Malformed message objects or content parts and non-text parts such as `image_url` return HTTP 400. [Message normalization](https://github.com/ModelCloud/GPTQModel/blob/a4471c53bdcd2c9f1caee47ca5114b589b118f10/gptqmodel/utils/openai_server.py)
+The built-in server accepts `messages[].content` as plain text or an array of OpenAI text parts such as `[{"type": "text", "text": "Hello"}]`. It concatenates the text in order without inserting separators before applying the chat template. The array can also contain plain strings, and a part object with a string `text` field can omit `type`. Missing or null content becomes an empty string. Malformed message objects or content parts and non-text parts such as `image_url` return HTTP 400. [Message normalization](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/gptqmodel/utils/openai_server.py)
 
 The route passes the normalized messages to the tokenizer:
 
@@ -370,7 +370,7 @@ The numeric values here are explicit example choices, not GPT-QModel defaults. T
 
 #### Loader arguments are not all engine arguments
 
-`ModelLoader.from_quantized()` consumes `dtype`, `device`, `device_map`, and several Hub/configuration options before constructing vLLM. In particular, its resolved `dtype` and native placement map are **not passed to `LLM`** in this branch. Passing `dtype=torch.bfloat16` to `GPTQModel.load(..., backend=BACKEND.VLLM)` therefore does not pin vLLM's own dtype. Engine initialization settings that remain in the forwarded kwargs, such as `tensor_parallel_size`, do reach `LLM`. If direct control over a consumed option is required, use vLLM's own API/server (or the lower-level `load_model_by_vllm` helper) and verify the engine's effective configuration. SGLang differs: its loader explicitly restores the resolved dtype and translates device information.
+`ModelLoader.from_quantized()` consumes `dtype`, `device`, `placement`, and several Hub/configuration options before constructing vLLM. In particular, its resolved `dtype` and native placement map are **not passed to `LLM`** in this branch. Passing `dtype=torch.bfloat16` to `GPTQModel.load(..., backend=BACKEND.VLLM)` therefore does not pin vLLM's own dtype. Engine initialization settings that remain in the forwarded kwargs, such as `tensor_parallel_size`, do reach `LLM`. If direct control over a consumed option is required, use vLLM's own API/server (or the lower-level `load_model_by_vllm` helper) and verify the engine's effective configuration. SGLang differs: its loader explicitly restores the resolved dtype and translates device information.
 
 ### Optional import and version compatibility
 

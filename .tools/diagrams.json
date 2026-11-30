@@ -536,8 +536,8 @@
         "label": "Native QQQ forward",
         "steps": [
           {
-            "title": "Use FP16 working input",
-            "detail": "Remember the original dtype; flatten activation rows"
+            "title": "Use FP16 or BF16 input",
+            "detail": "Flatten rows at the fixed activation dtype"
           },
           {
             "title": "Quantize rows to INT8",
@@ -1250,7 +1250,7 @@
         "steps": [
           {
             "title": "Index checkpoint shards",
-            "detail": "LazyTurtle retains a checkpoint tensor map for the shell"
+            "detail": "CheckpointSource indexes and validates the shards"
           },
           {
             "title": "Read requested tensors",
@@ -1396,8 +1396,8 @@
             "detail": "GPTQModel.load with quantize_config=None"
           },
           {
-            "title": "HF model placement",
-            "detail": "from_pretrained uses the requested device_map"
+            "title": "Apply placement",
+            "detail": "Load on CPU, then apply GPT-QModel placement"
           },
           {
             "title": "Native generation",
