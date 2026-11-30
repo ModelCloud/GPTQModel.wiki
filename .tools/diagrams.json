@@ -729,6 +729,23 @@
     "subtitle": "Weight format, source decoding and activation policy are different choices.",
     "lanes": [
       {
+        "label": "NVFP4 weight-only quantization",
+        "steps": [
+          {
+            "title": "Select NVFP4",
+            "detail": "Use QuantizeConfig(method=\"nvfp4\") with representative calibration data"
+          },
+          {
+            "title": "Calibrate and solve",
+            "detail": "Use Schur Replay or max to choose E4M3 block scales"
+          },
+          {
+            "title": "Run packed weights",
+            "detail": "Save E2M1 weights and reload with NVFP4_TORCH"
+          }
+        ]
+      },
+      {
         "label": "GPTQ with a W4A policy",
         "steps": [
           {
@@ -784,9 +801,11 @@
         ]
       }
     ],
-    "note": "FP8 weights are load-only. These lanes are alternatives; W4A stores INT4 weights. Native-source support is layout- and device-specific.",
+    "note": "FP8 weights are load-only. NVFP4_TORCH supports CPU, NVIDIA CUDA, and AMD ROCm. GPTQ W4A activation streams require compatible NVIDIA hardware.",
     "sources": [
       "gptqmodel/quantization/config.py",
+      "gptqmodel/quantization/nvfp4.py",
+      "gptqmodel/nn_modules/qlinear/nvfp4.py",
       "gptqmodel/models/loader.py",
       "gptqmodel/nn_modules/qlinear/fp8.py",
       "gptqmodel/quantization/dtype.py",
