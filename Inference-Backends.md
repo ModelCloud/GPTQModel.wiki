@@ -373,7 +373,9 @@ Sources: [standalone ttbfp helper](https://github.com/ModelCloud/GPTQModel/blob/
 
 #### Discovery and priority construction
 
-`gptqmodel/utils/importer.py` imports non-private modules under `gptqmodel.nn_modules.qlinear`. Import failures caused by `ImportError` or `OSError` can exclude optional modules. It walks `BaseQuantLinear` subclasses, retaining selectable classes with format declarations, then builds:
+`gptqmodel/utils/importer.py` imports non-private modules under `gptqmodel.nn_modules.qlinear`. Import failures caused by `ImportError` or `OSError` can exclude optional modules. AUTO selection, explicit backend lookup, and portable fallback share the inventory of shipped kernels and explicitly registered classes. If you provide a downstream `BaseQuantLinear` subclass, call `gptqmodel.utils.importer.register_kernel()` with the class before selecting it. Each backend/method/format combination it declares must be unclaimed. See [registering a downstream kernel](Developer-Guide#declare-support-then-register-the-backend-identifier).
+
+The importer builds these maps from that inventory:
 
 | Mapping | Purpose |
 | --- | --- |
