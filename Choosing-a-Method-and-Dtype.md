@@ -48,6 +48,7 @@ Each linked method page has a practical example first, followed by mathematical 
 | **OSTQuant** | Learns weight transformations before the GPTQ solve | W4A16 recipe for plain Llama and Qwen2 decoders. Needs calibration and a materialized model on one device. | [OSTQuant](Rotation-Smoothing-and-Norm-Tuning#ostquant-before-gptq) |
 | **ADMM-Q** | Iterative whole-layer Hessian solve with PairSwap refinement | Requires representative calibration. Supports 3–8-bit weight-only quantization in GPTQ checkpoint layouts. Defaults to a 300-iteration cap per layer. | [ADMM-Q](GPTQ#enable-admm-q) |
 | **RTN** | A calibration-free scalar rounding baseline or packing path | No Hessian solve; useful baseline, not an accuracy-equivalent substitute for calibration | [GPTQ / RTN](GPTQ) |
+| **SINQ** | Balances each weight tile before fitting a 2-, 3-, 4-, or 8-bit affine grid | Calibration-free. Native SINQ checkpoints use the Torch backend on CPU, NVIDIA CUDA, or AMD ROCm with FP16 or BF16 activations. | [SINQ](SINQ) |
 | **AWQ** | Activation-aware scaling/clipping before weight packing | Representative activations; native GEMM/GEMV paths are four-bit, while portable mixed-width paths have separate limits | [AWQ](AWQ) |
 | **QQQ** | INT4 weights with dynamic INT8 activation execution | Hessian-based calibration; native NVIDIA CUDA and portable/MLX paths have different gates; no automatic model rotation | [QQQ](QQQ) |
 | **MACaQ / MXFP4** | Calibrated E2M1 weights and optional MXFP4 activations | Requires calibration; default transforms use `mxfp4_macaq`. Disabling both selects `mxfp4`; transform-free W4A16 supports stock MLX. | [MACaQ](MACaQ) |
@@ -78,14 +79,14 @@ These are **where to check**, not blanket compatibility claims.
 | **Tenstorrent cards** | [Vendor runtime and model route](Tenstorrent); distinguish XLA, TTNN, and native block-float execution | A standalone `ttbfp` CPU example proves card execution, or any Torch kernel accepts XLA |
 | **vLLM / SGLang / other engines** | Exact engine version, model support, serialized format, and [Serving](Serving) | A checkpoint GPT-QModel loads is automatically accepted by another engine |
 
-In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/de19a44705720816d885123220ed7ee3c3ed68c3/.agents/skills/gptqmodel-device-families/SKILL.md).
+In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/.agents/skills/gptqmodel-device-families/SKILL.md).
 
 ### Calibration-aware choices
 
 | What you have | A useful next step | What still needs checking |
 | --- | --- | --- |
 | Representative text and time to optimize | Compare calibrated GPTQ/GPTAQ, AWQ, QQQ, MACaQ, EXL3, VPTQ, or Paro on a bounded pilot | Their optimization costs, replay needs, model restrictions, and deployment contracts differ |
-| No representative activation corpus | Start with RTN, direct CPTC packing, bitsandbytes, normal GGUF packing, or BF16 NF12 storage as appropriate | Calibration-free does not mean lossless, except BF16 NF12's codec contract |
+| No representative activation corpus | Compare SINQ and RTN for scalar integer weights, or choose direct CPTC packing, bitsandbytes, normal GGUF packing, or BF16 NF12 storage for their respective layouts | Calibration-free does not mean lossless, except BF16 NF12's codec contract |
 | Long-context, multilingual, code, multimodal, or MoE workloads | Match calibration length/content, modalities, masks, and routed-expert coverage to intended use | A few short generic strings cannot validate these behaviors |
 | Only a tiny test fixture | Use it as an **API demo**, then replace it before making a quality decision | Passing the call sequence is not an accuracy recipe |
 
@@ -163,6 +164,6 @@ A lower layer-reconstruction loss on calibration inputs does not guarantee bette
 
 ### Public source and next steps
 
-This guide is scoped to [source `de19a4470`](https://github.com/ModelCloud/GPTQModel/tree/de19a44705720816d885123220ed7ee3c3ed68c3), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/de19a44705720816d885123220ed7ee3c3ed68c3/gptqmodel/version.py) is 7.12.4. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/de19a44705720816d885123220ed7ee3c3ed68c3/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/de19a44705720816d885123220ed7ee3c3ed68c3/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/de19a44705720816d885123220ed7ee3c3ed68c3/gptqmodel/utils/backend.py).
+This guide is scoped to [source `1d58e66db`](https://github.com/ModelCloud/GPTQModel/tree/1d58e66dbd94cb6a2653f38048ba671668872688), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/gptqmodel/version.py) is 7.12.4. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/gptqmodel/utils/backend.py).
 
 **Next:** understand [Dtypes and Formats](Dtypes-and-Formats), run the [Quickstart](Installation-and-Quickstart), or open the chosen method's full guide above.

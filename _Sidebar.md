@@ -23,6 +23,7 @@
 
 *Each guide: choose → examples → math / advanced*
 - [GPTQ / GPTAQ / G2PTQ / ADMM-Q / RTN](GPTQ)
+- [SINQ](SINQ)
 - [JointQ](JointQ)
 - [AWQ](AWQ)
 - [QQQ](QQQ)

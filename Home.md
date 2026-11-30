@@ -83,7 +83,7 @@ Method pages follow this progression while retaining their detailed references. 
 | Four-bit floating-point weights | [NVFP4 with Schur Replay](FP8-and-NVFP4#nvfp4-weight-only-quantization) · [MACaQ / MXFP4](MACaQ) |
 | Low-precision activations | [QQQ: INT4 + INT8](QQQ) · [MACaQ: MXFP4](MACaQ) · [FP8 and NVFP4 streams](FP8-and-NVFP4) |
 | Alternative low-bit representations | [EXL3](EXL3) · [VPTQ](VPTQ) · [Paro](ParoQuant) |
-| Calibration-free weight packing | [BitsAndBytes NF4 / FP4 / INT8](BitsAndBytes) · [CPTC direct packing](CPTC) · [GGUF block families](GGUF) · [RTN](GPTQ) |
+| Calibration-free weight packing | [SINQ](SINQ) · [BitsAndBytes NF4 / FP4 / INT8](BitsAndBytes) · [CPTC direct packing](CPTC) · [GGUF block families](GGUF) · [RTN](GPTQ) |
 | Exact BF16 weight compression | [NF12](NF12) — variable escape overhead; not guaranteed fixed-size lossy 12-bit quantization |
 | Shared-exponent block floats / card execution | [Tenstorrent](Tenstorrent) — distinguish model checkpoints, native card routes, and standalone CPU `bf8_b` / `bf4_b` / `bf2_b` kernels |
 
@@ -133,8 +133,8 @@ For contributors and readers debugging the pipeline; you do not need these pages
 
 ## Documentation scope
 
-The main branch declares [GPT-QModel 7.12.4](https://github.com/ModelCloud/GPTQModel/blob/de19a44705720816d885123220ed7ee3c3ed68c3/gptqmodel/version.py) at [source revision `de19a4470`](https://github.com/ModelCloud/GPTQModel/tree/de19a44705720816d885123220ed7ee3c3ed68c3). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
+The main branch declares [GPT-QModel 7.12.4](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/gptqmodel/version.py) at [source revision `1d58e66db`](https://github.com/ModelCloud/GPTQModel/tree/1d58e66dbd94cb6a2653f38048ba671668872688). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
 
-For release history, see [Releases](https://github.com/ModelCloud/GPTQModel/releases), the [7.12.2 highlights in the pinned README](https://github.com/ModelCloud/GPTQModel/blob/de19a44705720816d885123220ed7ee3c3ed68c3/README.md), and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/de19a44705720816d885123220ed7ee3c3ed68c3/docs/changelog/recent.md).
+For release history, see [Releases](https://github.com/ModelCloud/GPTQModel/releases), the [7.12.2 highlights in the pinned README](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/README.md), and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/docs/changelog/recent.md).
 
 Workflow SVGs have text alternatives. Their lanes describe alternatives, independent concerns, or nested loops; they complement rather than replace API validation rules.
