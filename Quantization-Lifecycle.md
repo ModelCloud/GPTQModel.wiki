@@ -711,12 +711,14 @@ The class also keeps an internal, non-init `_resolved_path` field so an automati
 | --- | --- |
 | `path` | Nonempty string/path; `"auto"` resolves to the config's offload root. An explicit path is preferable for restarting with newly loaded config/model objects |
 | `resume` | `"auto"`: restore if a generation exists; `"required"`: fail if none exists; `"never"`: require a directory without published checkpoints |
-| `interval` | `"layer:<positive integer>"` or `"subset:<positive integer>"`. Default `"layer:1"` publishes at each completed layer. |
+| `interval` | `"layer:<positive integer>"` or `"subset:<positive integer>"`. Default `"layer:1"` publishes at each completed layer. `"subset:<n>"` counts both module-group and layer steps toward its publication interval. |
 | `keep_last` | Integer at least `2`; retains fallback generations |
 | `strict_device_check` | Boolean, default `True`; `False` removes only physical UUID/serial from identity comparison, not topology/capability/pool requirements |
-| `module_results` | Boolean, default `False`. With `interval="subset:1"`, setting it to `True` saves each module result as soon as processing finishes. |
+| `module_results` | Boolean, default `False`. Requires `interval="subset:1"`. Plain GPTQ saves eligible module results as processing finishes. |
 
-Subset checkpointing requires a single processor that supports subset boundaries, such as plain GPTQ or weight-only RTN. With `interval="subset:1"`, a restart restores completed module groups in the interrupted layer and resumes at the first unfinished group. With `module_results=True`, resume still replays that group's forward, then reuses any matching saved module results and solves the remaining modules. Each subset commit writes the full continuation, so finer recovery increases disk writes. [Subset steps and module results](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/docs/looper-checkpoint-redesign.md#subset-steps-and-module-results)
+Subset checkpointing requires a single processor that supports subset boundaries, such as plain GPTQ or weight-only RTN. With `interval="subset:1"`, a restart restores completed module groups in the interrupted layer and resumes at the first unfinished group. Each subset commit writes the full continuation, so finer recovery increases disk writes.
+
+With `module_results=True`, plain GPTQ replays the unfinished group's forward to recapture its Hessians. It reuses a saved result when the run identity, module name, input weight and Hessian match, then solves the remaining modules. Weight-only RTN resumes from the last committed subset boundary. [Subset steps](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/docs/looper-checkpoint-redesign.md#subset-steps-and-module-results) · [Result matching](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/gptqmodel/looper/checkpoint.py)
 
 ```python
 from gptqmodel import CalibrationConfig, CheckpointConfig, CheckpointStopped, GPTQModel, QuantizeConfig

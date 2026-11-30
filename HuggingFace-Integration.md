@@ -295,9 +295,9 @@ Use the compatibility sections when a load fails before execution; use the packi
 <a id="native-gptqmodel-load-bridge"></a>
 <a id="gptqhfquantizer-compatibility-patches"></a>
 
-The supported Transformers ABI is 5.23. GPT-QModel supplies its own loading and execution hooks. Its Accelerate isolation makes Transformers treat Accelerate as unavailable, and binds the required modeling and generation helpers to GPT-QModel equivalents. [Isolation bindings](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/gptqmodel/_accelerate_isolation.py)
+The supported Transformers ABI is 5.23. GPT-QModel's `WeightLoader` handles checkpoint placement, and `gptqmodel.weight_loader.hooks` handles inference-time CPU and disk offload. The Accelerate isolation makes Transformers treat Accelerate as unavailable and binds the required modeling and generation helpers to GPT-QModel equivalents. [Weight loading and offload](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/docs/weight-loader.md) · [Isolation bindings](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/gptqmodel/_accelerate_isolation.py)
 
-The earlier process-local bridges were removed with the Transformers 5.23 port (#4620): the Optimum/AWQ native load bridge (`gptqmodel/utils/hf_load.py`), the `GptqHfQuantizer` device-map patch, the CPTC and packed-GGUF quantizer registrations, the refusing quantizers for GPT-QModel-only formats, the OpenVINO layer-type patch and the Hub-kernel loader redirect. Accelerate offload uses GPT-QModel's own `GPTQModelAlignDevicesHook`, and per-model fixes go on the loaded instance.
+The Transformers 5.23 port (#4620) removed the Optimum/AWQ native load bridge (`gptqmodel/utils/hf_load.py`), the `GptqHfQuantizer` device-map patch, the CPTC and packed-GGUF quantizer registrations, the refusing quantizers for GPT-QModel-only formats, the OpenVINO layer-type patch and the Hub-kernel loader redirect. Per-model fixes go on the loaded instance.
 
 The only coupling runs the other way. Transformers' and Optimum's own GPTQ/AWQ integrations import GPT-QModel and call these public entry points:
 
