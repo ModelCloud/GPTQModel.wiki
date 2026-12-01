@@ -92,7 +92,7 @@ GGUF is not one dtype. FP4, NF4, MXFP4 and NVFP4 are not interchangeable. See [D
 
 ## Complementary configs
 
-- [CalibrationConfig](Quantization-Lifecycle#calibrationconfig-data-and-policy) — data, packing, batching, ordering, attention-sink policy, and migration from removed calibration keywords.
+- [CalibrationConfig](Quantization-Lifecycle#calibrationconfig-data-and-policy) — data, packing, batching, ordering, attention-sink policy, [disk-backed layer inputs](Memory-Offload-and-Multi-GPU#spill-calibration-layer-inputs-to-disk), and migration from removed calibration keywords.
 - [GSQ](GSQ) — eligible scalar refinement, staged training and format-aware reconstruction allocation.
 - [EoRA](EoRA) — low-rank error recovery on supported calibrated paths.
 - [Rotations, Smoothing, and Norm Tuning](Rotation-Smoothing-and-Norm-Tuning) — optional preprocessing/recovery and lifecycle limits.
@@ -134,10 +134,10 @@ For contributors and readers debugging the pipeline; you do not need these pages
 
 ## Documentation scope
 
-The main branch declares [GPT-QModel 7.14.0](https://github.com/ModelCloud/GPTQModel/blob/e91673fc9b5daa43ab7a9de7213b2cb4ce0302b5/gptqmodel/version.py) at [source revision `e91673fc9`](https://github.com/ModelCloud/GPTQModel/tree/e91673fc9b5daa43ab7a9de7213b2cb4ce0302b5). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
+The main branch declares [GPT-QModel 7.14.0](https://github.com/ModelCloud/GPTQModel/blob/f442095e2571795df59e0249acbdad59b5458678/gptqmodel/version.py) at [source revision `f442095e2`](https://github.com/ModelCloud/GPTQModel/tree/f442095e2571795df59e0249acbdad59b5458678). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
 
-The pending 7.14.0 release is available as a [source install](Installation-and-Quickstart#install-from-source). The [7.14.0 highlights](https://github.com/ModelCloud/GPTQModel/blob/e91673fc9b5daa43ab7a9de7213b2cb4ce0302b5/README.md#L36-L45) cover [SINQ and A-SINQ](SINQ), [TWLA](TWLA), [Tetra](Tetra), [TurboQuant KV-cache compression](TurboQuant), the [`package()` API](GGUF#export-a-standalone-gguf-file-for-llamacpp), and [native weight loading and placement](Loading-and-Inference).
+The pending 7.14.0 release is available as a [source install](Installation-and-Quickstart#install-from-source). The [7.14.0 highlights](https://github.com/ModelCloud/GPTQModel/blob/f442095e2571795df59e0249acbdad59b5458678/README.md#L36-L45) cover [SINQ and A-SINQ](SINQ), [TWLA](TWLA), [Tetra](Tetra), [TurboQuant KV-cache compression](TurboQuant), the [`package()` API](GGUF#export-a-standalone-gguf-file-for-llamacpp), and [native weight loading and placement](Loading-and-Inference).
 
-For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/e91673fc9b5daa43ab7a9de7213b2cb4ce0302b5/docs/changelog/recent.md).
+For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/f442095e2571795df59e0249acbdad59b5458678/docs/changelog/recent.md).
 
 Workflow SVGs have text alternatives. Their lanes describe alternatives, independent concerns, or nested loops; they complement rather than replace API validation rules.
