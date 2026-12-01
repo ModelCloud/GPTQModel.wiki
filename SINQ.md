@@ -49,8 +49,11 @@ quantized = GPTQModel.load(
 | `bits` | `4` | `2`, `3`, `4`, or `8`. Two-bit is experimental and `SINQConfig(bits=2)` logs a warning. Prefer 4-bit for published checkpoints. Three-bit packing requires both input and output widths divisible by 32. |
 | `group_size` | `64` | `-1` for the full input width, or `8`, `16`, `32`, `64`, `128`, `256`, `512`, or `1024`. A trailing partial group is fitted separately. |
 | `sinkhorn_iters` | `16` | Positive integer iteration limit. The normalization keeps the best balance found for each tile. |
-| `kurtosis_threshold` | `5.0` | Positive finite value or `None`. The layer uses plain asymmetric RTN if its weight kurtosis exceeds the threshold or is non-finite. Set `None` to bypass the gate. |
+| `kurtosis_threshold` | `5.0` | Positive finite value or `None`. A finite kurtosis at or below the threshold passes the gate. Set `None` to apply Sinkhorn to every tile. |
+| `gate_scope` | `"group"` | `"group"` checks tiles individually when the module fails the gate. `"module"` makes one decision for the entire module. |
 | `tiling_mode` | `"1d"` | One tile per input-channel group. |
+
+When the module passes the gate, both scopes apply Sinkhorn to all its tiles. If it fails and `gate_scope="group"`, the quantizer checks each input-channel tile, including any trailing partial tile. Tiles above the threshold or with non-finite kurtosis use plain asymmetric RTN and store a column multiplier of one. Set `gate_scope="module"` to restore the previous all-or-nothing behavior.
 
 `QuantizeConfig(method="sinq", ...)` also constructs a `SINQConfig`. SINQ uses `torch.int32` packing, `sym=False`, and `desc_act=False`. It validates any supplied `mse` value before disabling MSE search. Per-module `dynamic` rules can select bits or group size and exclude modules. The Sinkhorn controls apply to the whole run. See [QuantizeConfig Reference](QuantizeConfig-Reference#sinqconfig).
 
@@ -68,6 +71,6 @@ Saved metadata uses `quant_method: "gptqmodel_sinq"` and `"sinq"` for the method
 
 ## Source and further reading
 
-- [SINQ implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/2f7167c0b27d98572be754e31c5eb02277642daa/docs/sinq.md)
-- [Quantizer](https://github.com/ModelCloud/GPTQModel/blob/2f7167c0b27d98572be754e31c5eb02277642daa/gptqmodel/quantization/sinq.py) and [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/2f7167c0b27d98572be754e31c5eb02277642daa/gptqmodel/nn_modules/qlinear/sinq.py)
+- [SINQ implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/2a87e13ceccd980467876479f0814061c9266047/docs/sinq.md)
+- [Quantizer](https://github.com/ModelCloud/GPTQModel/blob/2a87e13ceccd980467876479f0814061c9266047/gptqmodel/quantization/sinq.py) and [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/2a87e13ceccd980467876479f0814061c9266047/gptqmodel/nn_modules/qlinear/sinq.py)
 - [Packing formats and compatibility](Packing-Formats-and-Compatibility#sinq)
