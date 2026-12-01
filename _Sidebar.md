@@ -31,6 +31,7 @@
 - [EXL3](EXL3)
 - [CPTC](CPTC)
 - [VPTQ](VPTQ)
+- [Tetra](Tetra)
 - [Paro](ParoQuant)
 - [FP8 and NVFP4](FP8-and-NVFP4)
 - [NF12: lossless BF16 storage](NF12)
@@ -42,6 +43,7 @@
 - [EoRA adapters](EoRA)
 - [Rotation, Smoothing, Norm Tuning](Rotation-Smoothing-and-Norm-Tuning)
 - [Projection Fusion](Projection-Fusion)
+- [TurboQuant KV cache](TurboQuant)
 
 **🧠 3 · Theory and advanced reference**
 - [Quantization Lifecycle](Quantization-Lifecycle)
