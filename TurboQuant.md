@@ -37,6 +37,10 @@ TurboQuant is off by default. Call `model.enable_kv_quant(policy)` to enable it 
 | `use_qjl` | `True` | Use a one-bit QJL residual sketch for keys. Set `False` to use the full key budget for the ordinary codebook. |
 | `seed` | `0` | Integer seed for the randomized Hadamard sign patterns. |
 | `codebook` | `"beta"` | Use the spherical-coordinate density with `"beta"` or the Gaussian alternative with `"gaussian"`. |
+| `center_keys` | `True` | Subtract a frozen per-channel key mean before packing and add it back when reconstructing keys for attention. |
+| `center_min_tokens` | `16` | Minimum length of the first non-empty key chunk used to estimate the mean. Accepts integers of at least `1`. A shorter first chunk disables centering for that cache layer until reset. |
+
+When centering applies, each cache layer averages the first non-empty chunk across its tokens and stores one FP16 vector per batch item and KV head. Later chunks reuse the same mean. Centering reduces the effect of large, consistent key offsets such as those measured in Qwen2.5. Each layer uses an additional `batch_size * kv_heads * head_dim * 2` bytes, about 2 KiB for one batch item with 8 KV heads and a head dimension of 128.
 
 ## Attention and generation support
 
@@ -44,13 +48,15 @@ TurboQuant is off by default. Call `model.enable_kv_quant(policy)` to enable it 
 - Sliding-window, chunked, and hybrid attention, as well as MLA and compressed or indexed cache layouts, are unsupported. TurboQuant and [LeapQuant](LeapQuant) cannot be enabled together.
 - Use eager generation with the default cache implementation or `cache_implementation="dynamic"`. Generation rejects static or offloaded caches, compile requests, assistant decoding, prompt lookup, early-exit decoding, multi-token prediction, and custom generation callbacks. For an eager call, leave `compile_config` unset and use `disable_compile=True` if needed.
 - The wrapper reads generation keywords first, then the supplied `generation_config`, then the model defaults. An effective `use_cache=False` bypasses packed cache creation. With caching enabled, any supplied `past_key_values` must be a `TurboQuantDynamicCache` with the same policy as the model.
-- Cache keys and values must have matching shapes, devices, and FP16, BF16, or FP32 dtypes. Beam reorder, batch selection, and explicit batch repeats operate on packed data. Cache cropping, offloading, and conversion from a prepopulated dense cache are unsupported.
+- Cache keys and values must have matching shapes, devices, and FP16, BF16, or FP32 dtypes. Beam reorder, batch selection, and explicit batch repeats operate on packed data and the frozen key mean. Cache cropping, offloading, and conversion from a prepopulated dense cache are unsupported.
 
-The cache stores packed codes and FP32 per-vector RMS values between attention calls. With QJL enabled, it also stores an FP16 key residual norm and a packed one-bit residual sketch. Each attention layer materializes its keys and values transiently in the activation dtype. If readout fails, the cache restores the sequence length and packed chunks from the last successful update.
+The cache stores packed codes and FP32 per-vector RMS values between attention calls. With QJL enabled, it also stores an FP16 key residual norm and a packed one-bit residual sketch. Each attention layer materializes its keys and values transiently in the activation dtype. If readout fails, the cache restores the sequence length, packed chunks, and centering state from the last successful update.
 
-For Llama-3.1-8B at 8K context, the reported peak allocation above the pre-forward baseline was 3,100 MiB with the dense cache and 2,320 MiB with 4-bit keys and 3-bit values. The cache payload fell from 1,024 MiB to 244 MiB. Compare quality on your model before choosing a policy. The [reported key-quantizer comparison](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/docs/turboquant.md#validation) found that `use_qjl=False` lowered prefill perplexity on Llama-3.1-8B at 4/4 and 4/3, while Qwen2.5-0.5B favored the default QJL path at 4/4. The Qwen2 port uses bias in its attention projections and was more sensitive to cache quantization in those runs.
+For Llama-3.1-8B at 8K context, the reported peak allocation above the pre-forward baseline was 3,100 MiB with the dense cache and 2,320 MiB with 4-bit keys and 3-bit values. The cache payload fell from 1,024 MiB to 244 MiB in that run.
+
+In the reported 32K-token benchmark on Qwen2.5-0.5B with 4-bit keys and values, key centering lowered prefill perplexity from 253.93 to 33.74 with the default QJL key quantizer and from 154.90 to 20.27 with `use_qjl=False`. The dense cache scored 13.77. On Llama-3.1-8B at 4/3 with QJL, prefill perplexity was 7.7089 without centering and 7.7113 with it. [Benchmark protocol and results](https://github.com/ModelCloud/GPTQModel/blob/efc323957a05d633af0e4fbd8b047c8803299f12/docs/turboquant.md#validation)
 
 ## Source and further reading
 
-- [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/docs/turboquant.md)
-- [Runtime cache implementation](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/gptqmodel/utils/turboquant.py)
+- [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/efc323957a05d633af0e4fbd8b047c8803299f12/docs/turboquant.md)
+- [Runtime cache implementation](https://github.com/ModelCloud/GPTQModel/blob/efc323957a05d633af0e4fbd8b047c8803299f12/gptqmodel/utils/turboquant.py)
