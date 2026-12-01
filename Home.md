@@ -81,8 +81,8 @@ Method pages follow this progression while retaining their detailed references. 
 | Scalar integer quantization | [GPTQ / GPTAQ / G2PTQ / RTN](GPTQ) · [JointQ](JointQ) · [ADMM-Q](GPTQ#enable-admm-q) · [OSTQuant](Rotation-Smoothing-and-Norm-Tuning#ostquant-before-gptq) · [AWQ](AWQ) |
 | Existing FP8 weights | [FP8 loading](FP8-and-NVFP4#load-and-select-a-backend) (load-only) |
 | Four-bit floating-point weights | [NVFP4 with Schur Replay](FP8-and-NVFP4#nvfp4-weight-only-quantization) · [MACaQ / MXFP4](MACaQ) |
-| Low-precision activations | [QQQ: INT4 + INT8](QQQ) · [MACaQ: MXFP4](MACaQ) · [FP8 and NVFP4 streams](FP8-and-NVFP4) |
-| Alternative low-bit representations | [EXL3](EXL3) · [VPTQ](VPTQ) · [Tetra](Tetra) · [Paro](ParoQuant) |
+| Low-precision activations | [QQQ: INT4 + INT8](QQQ) · [MACaQ: MXFP4](MACaQ) · [TWLA: ternary weights + 2/4/6/8-bit activations](TWLA#configuration) · [FP8 and NVFP4 streams](FP8-and-NVFP4) |
+| Alternative low-bit representations | [EXL3](EXL3) · [VPTQ](VPTQ) · [Tetra](Tetra) · [TWLA](TWLA) · [Paro](ParoQuant) |
 | Calibration-free weight packing | [SINQ](SINQ) · [BitsAndBytes NF4 / FP4 / INT8](BitsAndBytes) · [CPTC direct packing](CPTC) · [GGUF block families](GGUF) · [RTN](GPTQ) |
 | Exact BF16 weight compression | [NF12](NF12) — variable escape overhead; not guaranteed fixed-size lossy 12-bit quantization |
 | Shared-exponent block floats / card execution | [Tenstorrent](Tenstorrent) — distinguish model checkpoints, native card routes, and standalone CPU `bf8_b` / `bf4_b` / `bf2_b` kernels |
@@ -134,10 +134,10 @@ For contributors and readers debugging the pipeline; you do not need these pages
 
 ## Documentation scope
 
-The main branch declares [GPT-QModel 7.14.0](https://github.com/ModelCloud/GPTQModel/blob/1f5f2ffdb76c3e4af1aa24e54734b0470c43cb6b/gptqmodel/version.py) at [source revision `1f5f2ffdb`](https://github.com/ModelCloud/GPTQModel/tree/1f5f2ffdb76c3e4af1aa24e54734b0470c43cb6b). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
+The main branch declares [GPT-QModel 7.14.0](https://github.com/ModelCloud/GPTQModel/blob/1f5226c88f146eb3e3bf8badbb4074dc45b75c10/gptqmodel/version.py) at [source revision `1f5226c88`](https://github.com/ModelCloud/GPTQModel/tree/1f5226c88f146eb3e3bf8badbb4074dc45b75c10). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
 
-The pending 7.14.0 release is available as a [source install](Installation-and-Quickstart#install-from-source). The [7.14.0 highlights](https://github.com/ModelCloud/GPTQModel/blob/1f5f2ffdb76c3e4af1aa24e54734b0470c43cb6b/README.md#L36-L45) cover the new quantizers, the [`package()` API](GGUF#export-a-standalone-gguf-file-for-llamacpp) for writing a single llama.cpp file from an eligible GGUF checkpoint, and the move to native weight loading and placement.
+The pending 7.14.0 release is available as a [source install](Installation-and-Quickstart#install-from-source). The [7.14.0 highlights](https://github.com/ModelCloud/GPTQModel/blob/1f5226c88f146eb3e3bf8badbb4074dc45b75c10/README.md#L36-L45) cover the new quantizers, the [`package()` API](GGUF#export-a-standalone-gguf-file-for-llamacpp) for writing a single llama.cpp file from an eligible GGUF checkpoint, and the move to native weight loading and placement.
 
-For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/1f5f2ffdb76c3e4af1aa24e54734b0470c43cb6b/docs/changelog/recent.md).
+For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/1f5226c88f146eb3e3bf8badbb4074dc45b75c10/docs/changelog/recent.md).
 
 Workflow SVGs have text alternatives. Their lanes describe alternatives, independent concerns, or nested loops; they complement rather than replace API validation rules.

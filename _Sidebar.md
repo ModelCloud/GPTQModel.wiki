@@ -32,6 +32,7 @@
 - [CPTC](CPTC)
 - [VPTQ](VPTQ)
 - [Tetra](Tetra)
+- [TWLA](TWLA)
 - [Paro](ParoQuant)
 - [FP8 and NVFP4](FP8-and-NVFP4)
 - [NF12: lossless BF16 storage](NF12)
