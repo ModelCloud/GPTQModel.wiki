@@ -69,7 +69,9 @@ The safetensors checkpoint saves method and format `twla`. Each packed projectio
 
 Use `GPTQModel.load` with `BACKEND.AUTO`, `BACKEND.TWLA_TORCH`, or its method-specific `BACKEND.TORCH` alias. The Torch runtime declares CPU, NVIDIA CUDA, and AMD ROCm support with FP16, BF16, or FP32 activations. It applies the saved rotation and optional activation quantization, decodes the weights one group at a time, and uses FP32 Torch matrix multiplies and accumulation before returning the input dtype.
 
+`TwlaTorchLinear` declares opt-in Inductor compilation through `model.optimize()`. On CPU, the default `kotms=True`, `act_bits=16` path passed Dynamo, AOT Eager, and Inductor probes without graph breaks. Lower-bit activation paths can break full-graph tracing on `Tensor.item()`. Static-cache generation stays eager by default, and the kernel declares no eager CUDA-graph capture support. See the [kernel compile matrix](Kernel-Backends-Reference#compile-and-cuda-graph-capabilities).
+
 ## Source and further reading
 
-- [TWLA implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/1f5226c88f146eb3e3bf8badbb4074dc45b75c10/docs/twla.md)
-- [Configuration source](https://github.com/ModelCloud/GPTQModel/blob/1f5226c88f146eb3e3bf8badbb4074dc45b75c10/gptqmodel/quantization/config.py#L8872) · [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/1f5226c88f146eb3e3bf8badbb4074dc45b75c10/gptqmodel/nn_modules/qlinear/twla.py)
+- [TWLA implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/8eeab5e35e52b62576fe34122e3cf2122930df20/docs/twla.md)
+- [Configuration source](https://github.com/ModelCloud/GPTQModel/blob/8eeab5e35e52b62576fe34122e3cf2122930df20/gptqmodel/quantization/config.py#L8876) · [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/8eeab5e35e52b62576fe34122e3cf2122930df20/gptqmodel/nn_modules/qlinear/twla.py)

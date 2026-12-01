@@ -51,13 +51,15 @@ Set Tetra options on the run-level config. To keep a projection dense, use a `dy
 | Field | Default | Behavior |
 | --- | --- | --- |
 | `search_effort` | `"balanced"` | `"fast"` searches one trial scale. `"balanced"` uses two. `"paper"` uses two scales and a wider shrink grid. |
-| `rotation_seed` | `1234` | Deterministic seed for the rotation. The checkpoint stores the rotation tensors used at reload. |
+| `rotation_seed` | `1234` | Integer seed for the deterministic rotation. Booleans and floating-point values raise `TypeError`. The checkpoint stores the rotation tensors used at reload. |
 | `percdamp` | `0.01` | Hessian damping fraction in `[0, 1)`. |
 | `damp_auto_increment` | `0.0` | Nonnegative damping increment used by the Hessian solver when retrying. |
 
 ## Checkpoint and inference
 
-The safetensors checkpoint uses method and format `tetra`. Each packed linear requires `codes` (six bytes per full block per output row), `row_scales`, `gain_centroids`, `rotation_signs`, and `rotation_small`. The loader also requires `tail` for projections whose input width is not a multiple of 24 and `bias` for biased projections. Use `GPTQModel.load` to reload it. File-based dense checkpoint dequantization does not support Tetra.
+The safetensors checkpoint uses method and format `tetra`. Each packed linear requires `codes` (six bytes per full block per output row), `row_scales`, `gain_centroids`, `rotation_signs`, and `rotation_small`. The loader also requires `tail` for projections whose input width is not a multiple of 24 and `bias` for biased projections. The save-time compatibility warning directs you to `GPTQModel.load`. File-based dense checkpoint dequantization does not support Tetra.
+
+For an interrupted quantization run, Tetra supports layer-boundary continuation with `CheckpointConfig` on eligible sources. See [checkpoint requirements and usage](Quantization-Lifecycle#9-checkpoints-and-continuationresume).
 
 `BACKEND.AUTO` can select `TETRA_TORCH`. The portable Torch kernel declares CPU, NVIDIA CUDA, AMD ROCm, XPU, NPU, and MPS support with FP16, BF16, or FP32 activations. Even under autocast, it rotates the input, decodes weights, and computes the linear reduction and bias addition in FP32 before casting the output to the input dtype. Set the activation dtype before the first forward. Generation stays eager by default. The kernel declares opt-in Inductor support on CPU.
 
@@ -65,5 +67,5 @@ The encoder uses lexicographic rank order to break ties at the code table cutoff
 
 ## Source and further reading
 
-- [Tetra implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/docs/tetra.md)
-- [Tetra quantizer](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/gptqmodel/quantization/tetra.py) and [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/gptqmodel/nn_modules/qlinear/tetra_torch.py)
+- [Tetra implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/8eeab5e35e52b62576fe34122e3cf2122930df20/docs/tetra.md)
+- [Tetra quantizer](https://github.com/ModelCloud/GPTQModel/blob/8eeab5e35e52b62576fe34122e3cf2122930df20/gptqmodel/quantization/tetra.py) and [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/8eeab5e35e52b62576fe34122e3cf2122930df20/gptqmodel/nn_modules/qlinear/tetra_torch.py)
