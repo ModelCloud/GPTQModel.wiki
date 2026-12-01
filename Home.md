@@ -134,10 +134,10 @@ For contributors and readers debugging the pipeline; you do not need these pages
 
 ## Documentation scope
 
-The main branch declares [GPT-QModel 7.14.0](https://github.com/ModelCloud/GPTQModel/blob/1f5226c88f146eb3e3bf8badbb4074dc45b75c10/gptqmodel/version.py) at [source revision `1f5226c88`](https://github.com/ModelCloud/GPTQModel/tree/1f5226c88f146eb3e3bf8badbb4074dc45b75c10). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
+The main branch declares [GPT-QModel 7.14.0](https://github.com/ModelCloud/GPTQModel/blob/e91673fc9b5daa43ab7a9de7213b2cb4ce0302b5/gptqmodel/version.py) at [source revision `e91673fc9`](https://github.com/ModelCloud/GPTQModel/tree/e91673fc9b5daa43ab7a9de7213b2cb4ce0302b5). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
 
-The pending 7.14.0 release is available as a [source install](Installation-and-Quickstart#install-from-source). The [7.14.0 highlights](https://github.com/ModelCloud/GPTQModel/blob/1f5226c88f146eb3e3bf8badbb4074dc45b75c10/README.md#L36-L45) cover the new quantizers, the [`package()` API](GGUF#export-a-standalone-gguf-file-for-llamacpp) for writing a single llama.cpp file from an eligible GGUF checkpoint, and the move to native weight loading and placement.
+The pending 7.14.0 release is available as a [source install](Installation-and-Quickstart#install-from-source). The [7.14.0 highlights](https://github.com/ModelCloud/GPTQModel/blob/e91673fc9b5daa43ab7a9de7213b2cb4ce0302b5/README.md#L36-L45) cover [SINQ and A-SINQ](SINQ), [TWLA](TWLA), [Tetra](Tetra), [TurboQuant KV-cache compression](TurboQuant), the [`package()` API](GGUF#export-a-standalone-gguf-file-for-llamacpp), and [native weight loading and placement](Loading-and-Inference).
 
-For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/1f5226c88f146eb3e3bf8badbb4074dc45b75c10/docs/changelog/recent.md).
+For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/e91673fc9b5daa43ab7a9de7213b2cb4ce0302b5/docs/changelog/recent.md).
 
 Workflow SVGs have text alternatives. Their lanes describe alternatives, independent concerns, or nested loops; they complement rather than replace API validation rules.
