@@ -16,9 +16,9 @@
 
 LeapQuant compresses the fixed-size recurrent state of delta-rule linear attention during native GPT-QModel inference. It works with dense or weight-quantized checkpoints on supported ports without changing the weights, checkpoint format, or `quant_method`.
 
-LeapQuant was introduced by Yi Pan et al. in [*LeapQuant: Efficient Linear Attention with Accurate Recurrent State Quantization*](https://arxiv.org/abs/2609.38166). See the [official implementation](https://github.com/leapquant/LeapQuant) and [BibTeX citation](https://github.com/ModelCloud/GPTQModel/blob/1c891c2f980c26fd4e1c1a5159269c7244623c95/docs/citations.md#citations).
+LeapQuant was introduced by Yi Pan et al. in [*LeapQuant: Efficient Linear Attention with Accurate Recurrent State Quantization*](https://arxiv.org/abs/2609.38166). See the [official implementation](https://github.com/leapquant/LeapQuant) and [BibTeX citation](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/docs/citations.md#citations).
 
-Source revision [`1c891c2f9`](https://github.com/ModelCloud/GPTQModel/tree/1c891c2f980c26fd4e1c1a5159269c7244623c95).
+Source revision [`8b4e0588a`](https://github.com/ModelCloud/GPTQModel/tree/8b4e0588ac587e1f2737ddedcd721622ad185e2e).
 
 ## Enable LeapQuant
 
@@ -34,7 +34,7 @@ model = GPTQModel.load(
 output_ids = model.generate("Explain linear attention.", use_cache=True, max_new_tokens=64)
 ```
 
-For an already loaded model, call `model.enable_state_quant(LeapQuantConfig())` or `model.enable_state_quant(None)` before the first forward to select packed or dense state. Start generation with a fresh cache to apply the policy. A caller-provided `past_key_values` keeps the policy it was created with. With no supplied cache, `use_cache=False` skips cache creation. Passing a config to a model with no supported port raises `ValueError`. [Loader source](https://github.com/ModelCloud/GPTQModel/blob/1c891c2f980c26fd4e1c1a5159269c7244623c95/gptqmodel/models/auto.py) · [Toggle source](https://github.com/ModelCloud/GPTQModel/blob/1c891c2f980c26fd4e1c1a5159269c7244623c95/gptqmodel/models/base.py).
+For an already loaded model, call `model.enable_state_quant(LeapQuantConfig())` or `model.enable_state_quant(None)` before the first forward to select packed or dense state. Start generation with a fresh cache to apply the policy. A caller-provided `past_key_values` keeps the policy it was created with. With no supplied cache, `use_cache=False` skips cache creation. Passing a config to a model with no supported port raises `ValueError`. [Loader source](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/gptqmodel/models/auto.py) · [Toggle source](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/gptqmodel/models/base.py).
 
 ## Configuration
 
@@ -50,7 +50,7 @@ For an already loaded model, call `model.enable_state_quant(LeapQuantConfig())` 
 | `lowrank_oversample` | `4` | Nonnegative number of extra sketch columns for the fit. |
 | `seed` | `0` | Integer seed for the randomized Compensator fit. |
 
-See the [configuration and state implementation](https://github.com/ModelCloud/GPTQModel/blob/1c891c2f980c26fd4e1c1a5159269c7244623c95/gptqmodel/utils/leapquant.py).
+See the [configuration and state implementation](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/gptqmodel/utils/leapquant.py).
 
 ## Supported models and generation limits
 
@@ -86,11 +86,13 @@ Packing reduces the code tensor. `LeapQuantState.checkpoint_bytes()` counts the 
 
 On CUDA and ROCm, with Triton available, fused decode reads packed 4-, 6-, or 8-bit codes directly and replays the buffered window in FP32. It requires a key dimension of at most 256 and a Compensator rank from 1 through 16. It writes the full FP32 next state at the window boundary for requantization. Decode checks for non-finite values before committing the token to the cache.
 
-The randomized Compensator fit uses Triton modified Gram–Schmidt for supported sketches with up to 256 rows and 16 columns. The Torch path uses Cholesky-based orthonormalization. Both use a small Gram-matrix eigendecomposition. Each kernel falls back to Torch on CPU, when disabled, or when Triton is unavailable or the kernel's inputs are unsupported. See the [state implementation](https://github.com/ModelCloud/GPTQModel/blob/1c891c2f980c26fd4e1c1a5159269c7244623c95/gptqmodel/utils/leapquant.py) and [Triton dispatch checks](https://github.com/ModelCloud/GPTQModel/blob/1c891c2f980c26fd4e1c1a5159269c7244623c95/gptqmodel/utils/leapquant_triton.py).
+The randomized Compensator fit uses Triton modified Gram–Schmidt for supported sketches with up to 256 rows and 16 columns. The Torch path uses Cholesky-based orthonormalization. Both use a small Gram-matrix eigendecomposition. Each kernel falls back to Torch on CPU, when disabled, or when Triton is unavailable or the kernel's inputs are unsupported. See the [state implementation](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/gptqmodel/utils/leapquant.py) and [Triton dispatch checks](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/gptqmodel/utils/leapquant_triton.py).
 
-With 8 heads, key and value dimensions of 128, and `bits=8`, `window=16`, and `rank=4`, the repository's benchmark measured 588.3 µs per decode token with Torch and 130.8 µs with fused kernels on one accelerator. The Compensator fit took 979.0 µs with Torch and 489.6 µs with fused kernels per window. The [benchmark results](https://github.com/ModelCloud/GPTQModel/blob/1c891c2f980c26fd4e1c1a5159269c7244623c95/docs/leapquant.md#validation) also include a second accelerator family.
+If `torch.linalg.eigh` raises `torch.linalg.LinAlgError`, the Compensator fit retries once with a `1e-24` diagonal adjustment to the normalized Gram matrix. This handles the failure seen with NVPL on ARM64 CPUs when a recurrent-state head is nearly rank deficient.
 
-Run the benchmark from the source checkout with GPT-QModel installed. The default `--backend auto` uses Triton where supported. Use `--backend torch` to force the portable path. Set `--bits` to `4`, `6`, or `8` (the default) to compare checkpoint storage and decode timings. [Benchmark script](https://github.com/ModelCloud/GPTQModel/blob/1c891c2f980c26fd4e1c1a5159269c7244623c95/scripts/benchmark_leapquant_state.py).
+With 8 heads, key and value dimensions of 128, and `bits=8`, `window=16`, and `rank=4`, the repository's benchmark measured 588.3 µs per decode token with Torch and 130.8 µs with fused kernels on one accelerator. The Compensator fit took 979.0 µs with Torch and 489.6 µs with fused kernels per window. The [benchmark results](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/docs/leapquant.md#validation) also include a second accelerator family.
+
+Run the benchmark from the source checkout with GPT-QModel installed. The default `--backend auto` uses Triton where supported. Use `--backend torch` to force the portable path. Set `--bits` to `4`, `6`, or `8` (the default) to compare checkpoint storage and decode timings. [Benchmark script](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/scripts/benchmark_leapquant_state.py).
 
 ```bash
 python scripts/benchmark_leapquant_state.py --device cuda --bits 4

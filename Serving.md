@@ -41,7 +41,7 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`99fd14d56`](https://github.com/ModelCloud/GPTQModel/tree/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf). [Loading and Inference](Loading-and-Inference) covers the common load API. [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`8b4e0588a`](https://github.com/ModelCloud/GPTQModel/tree/8b4e0588ac587e1f2737ddedcd721622ad185e2e). [Loading and Inference](Loading-and-Inference) covers the common load API. [Inference Backends](Inference-Backends) covers backend selection.
 
 ## 🧭 Choose the service boundary
 
@@ -105,7 +105,7 @@ For a background application, use `async_mode=True`, wait with `serve_wait_until
 Next: [checkpoint compatibility](#external-runtime-checkpoint-compatibility), [quality validation](Evaluation), or the [built-in limitations](#response-schema-and-compatibility).
 
 
-Implementation references for the [built-in server](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/gptqmodel/utils/openai_server.py), [vLLM adapter](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/gptqmodel/utils/vllm.py), [SGLang adapter](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/gptqmodel/utils/sglang.py), and [server exposure controls](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/docs/openai-server-exposure.md).
+Implementation references for the [built-in server](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/gptqmodel/utils/openai_server.py), [vLLM adapter](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/gptqmodel/utils/vllm.py), [SGLang adapter](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/gptqmodel/utils/sglang.py), and [server exposure controls](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/docs/openai-server-exposure.md).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -128,7 +128,7 @@ Implementation references for the [built-in server](https://github.com/ModelClou
 
 ## Installation and version boundaries
 
-Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/docs/engine-extras.md).
+Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/docs/engine-extras.md).
 
 | Component | Declared extra/dependencies at this revision | Missing-package behavior |
 |---|---|---|
@@ -279,7 +279,7 @@ The implementation supplies a UUID string ID and Unix timestamp. `finish_reason`
 
 ### Tokenizer and generation pipeline
 
-The built-in server accepts `messages[].content` as plain text or an array of OpenAI text parts such as `[{"type": "text", "text": "Hello"}]`. It concatenates the text in order without inserting separators before applying the chat template. The array can also contain plain strings, and a part object with a string `text` field can omit `type`. Missing or null content becomes an empty string. Malformed message objects or content parts and non-text parts such as `image_url` return HTTP 400. [Message normalization](https://github.com/ModelCloud/GPTQModel/blob/99fd14d56d0cfb96d3f78158a34965fe2a1acbcf/gptqmodel/utils/openai_server.py)
+The built-in server accepts `messages[].content` as plain text or an array of OpenAI text parts such as `[{"type": "text", "text": "Hello"}]`. It concatenates the text in order without inserting separators before applying the chat template. The array can also contain plain strings, and a part object with a string `text` field can omit `type`. Missing or null content becomes an empty string. Malformed message objects or content parts and non-text parts such as `image_url` return HTTP 400. [Message normalization](https://github.com/ModelCloud/GPTQModel/blob/8b4e0588ac587e1f2737ddedcd721622ad185e2e/gptqmodel/utils/openai_server.py)
 
 The route passes the normalized messages to the tokenizer:
 
@@ -437,6 +437,8 @@ This contract supports decoding IDs, but does not return vLLM's complete `Reques
 ## SGLang integration
 
 ### Loading and Engine versus Runtime
+
+SGLang currently cannot load nested layer shards from `model.save(split_by="layer")` or a per-layer `reshard()` layout. Load those checkpoints with GPT-QModel and save to a new directory with `split_by=None` before serving with SGLang. [Checkpoint layouts](Packing-Formats-and-Compatibility#writer-behavior-and-container-files)
 
 ```python
 def load_model_by_sglang(
