@@ -133,8 +133,10 @@ For contributors and readers debugging the pipeline; you do not need these pages
 
 ## Documentation scope
 
-The main branch declares [GPT-QModel 7.14.0](https://github.com/ModelCloud/GPTQModel/blob/2a87e13ceccd980467876479f0814061c9266047/gptqmodel/version.py) at [source revision `2a87e13ce`](https://github.com/ModelCloud/GPTQModel/tree/2a87e13ceccd980467876479f0814061c9266047). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
+The main branch declares [GPT-QModel 7.14.0](https://github.com/ModelCloud/GPTQModel/blob/775013e4170fcf20e2869df54356f7e0683d095f/gptqmodel/version.py) at [source revision `775013e41`](https://github.com/ModelCloud/GPTQModel/tree/775013e4170fcf20e2869df54356f7e0683d095f). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
 
-For release history, see [Releases](https://github.com/ModelCloud/GPTQModel/releases), the [7.12.2 highlights in the pinned README](https://github.com/ModelCloud/GPTQModel/blob/2a87e13ceccd980467876479f0814061c9266047/README.md), and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/2a87e13ceccd980467876479f0814061c9266047/docs/changelog/recent.md).
+The pending 7.14.0 release is available as a [source install](Installation-and-Quickstart#install-from-source). The [7.14.0 highlights](https://github.com/ModelCloud/GPTQModel/blob/775013e4170fcf20e2869df54356f7e0683d095f/README.md#L36-L44) cover the new quantizers and the move to native weight loading and placement.
+
+For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/775013e4170fcf20e2869df54356f7e0683d095f/docs/changelog/recent.md).
 
 Workflow SVGs have text alternatives. Their lanes describe alternatives, independent concerns, or nested loops; they complement rather than replace API validation rules.
