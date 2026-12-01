@@ -40,7 +40,9 @@ quantized = GPTQModel.load(
 )
 ```
 
-`BACKEND.AUTO` also selects `SinqLinear` for compatible SINQ checkpoints. The kernel supports BF16 and FP16 activations on CPU, NVIDIA CUDA, and AMD ROCm. It decodes a temporary weight for each forward and returns the activation dtype. Use this path for eager inference.
+`BACKEND.AUTO` also selects `SinqLinear` for compatible SINQ checkpoints. The kernel supports BF16 and FP16 activations on CPU, NVIDIA CUDA, and AMD ROCm and returns the activation dtype.
+
+With the uniform grid and 1D tiling, eligible inference calls reuse the Torch fused GEMV and small-batch GEMM paths on NVIDIA Ada and supported ROCm families. These paths consume packed weights directly. The Torch streaming path decodes a tile at a time when its gates allow it. The fast paths require the scaled weight to fit the activation dtype. Calls outside those gates use a wide Torch reduction with a temporary dense weight. The 2D uniform path also uses the wide reduction, and NF3/NF4 use a Torch codebook gather.
 
 ## Configuration
 
@@ -51,16 +53,18 @@ quantized = GPTQModel.load(
 | `sinkhorn_iters` | `16` | Positive integer iteration limit. The normalization keeps the best balance found for each tile. |
 | `kurtosis_threshold` | `5.0` | Positive finite value or `None`. A finite kurtosis at or below the threshold passes the gate. Set `None` to apply Sinkhorn to every tile. |
 | `gate_scope` | `"group"` | `"group"` checks tiles individually when the module fails the gate. `"module"` makes one decision for the entire module. |
-| `tiling_mode` | `"1d"` | One tile per input-channel group. |
+| `tiling_mode` | `"1d"` | `"1d"` uses the full output width for each input-channel group. `"2d"` uses square tiles along both weight axes, with `group_size` as the tile width and height. Partial edge tiles are fitted separately. |
 | `codebook` | `"uniform"` | `"uniform"` fits an asymmetric affine grid. `"nf4"` requires `bits=4`; `"nf3"` requires `bits=3`. |
 
-When the module passes the gate, both scopes apply Sinkhorn to all its tiles. If it fails and `gate_scope="group"`, the quantizer checks each input-channel tile, including any trailing partial tile. Tiles above the threshold or with non-finite kurtosis use the selected codebook without Sinkhorn and store a column multiplier of one. With `codebook="uniform"`, this is plain asymmetric RTN. Set `gate_scope="module"` for one decision per module.
+When the module passes the gate, both scopes apply Sinkhorn to all its tiles. If it fails and `gate_scope="group"`, the quantizer checks each tile in the selected geometry, including partial edge tiles. Tiles above the threshold or with non-finite kurtosis use the selected codebook without Sinkhorn and store a column multiplier of one. With `codebook="uniform"`, this is plain asymmetric RTN. Set `gate_scope="module"` for one decision per module.
+
+Try `SINQConfig(bits=3, group_size=128, tiling_mode="2d")` to compare square tiles against the 1D default on your model. The [2D tiling benchmark](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/docs/sinq.md#two-dimensional-tiling-ab) saw lower perplexity for both tested models at 3-bit with group size 128, mixed results at other settings, and 1.2× to 3.5× longer quantization times across the sweep.
 
 `QuantizeConfig(method="sinq", ...)` also constructs a `SINQConfig`. SINQ uses `torch.int32` packing, `sym=False`, and `desc_act=False`. It validates any supplied `mse` value before disabling MSE search. Per-module `dynamic` rules can set the group size or exclude modules. With the uniform grid, they can also select the bit width. Set the codebook and Sinkhorn controls on the run-level config. For example, use `SINQConfig(bits=3, codebook="nf3")` for NF3. See [QuantizeConfig Reference](QuantizeConfig-Reference#sinqconfig).
 
 ## Checkpoint layout and compatibility
 
-Each quantized linear stores GPTQ-shaped `qweight`, `qzeros`, `scales`, and `g_idx`, plus a required `sinq_scale` vector with one value per input channel. The row multiplier is folded into the stored group scales. For the uniform grid, inference applies the column multiplier to the affine weight before the linear reduction.
+Each quantized linear stores GPTQ-shaped `qweight`, `qzeros`, `scales`, and `g_idx`, plus a required `sinq_scale` tensor. In 1D mode its shape is `[in_features]`. In 2D mode its shape is `[ceil(out_features / tile_size), in_features]`, with `tile_size = group_size` or `in_features` when `group_size=-1`. Each row of that tensor applies to its own output-row block. The row multiplier is folded into the stored group scales.
 
 ```text
 effective_weight = (codes - logical_zero_points) * group_scales * sinq_scale
@@ -68,12 +72,12 @@ effective_weight = (codes - logical_zero_points) * group_scales * sinq_scale
 
 With NF3 or NF4, `qweight` holds codebook indices and `qzeros` is a placeholder. The decoder looks up each index and subtracts the continuous shift from the required `sinq_zero` tensor before applying the group and column scales. Fresh checkpoints write `sinq_zero` as FP32, with one value per group and output channel. The reader also accepts finite FP16 or BF16 shifts. Saved config records `codebook` at the top level and under `meta.weight_only`. Older checkpoints without the field use the uniform grid.
 
-Fresh quantization writes `sinq_scale` in FP32. Loading also accepts finite, positive FP16 or BF16 vectors of the same length. Both in-memory and file-based dequantization apply the column scale when reconstructing the dense weight. With `group_size=-1`, all input channels share one affine group and the packer derives an all-zero `g_idx` if you omit it.
+Fresh quantization writes `sinq_scale` in FP32. The loader also accepts FP16 or BF16 with the same shape and requires finite, positive values. Both in-memory and file-based dequantization apply the column scale when reconstructing the dense weight. The config stores `tiling_mode` at the top level and under `meta.weight_only`. Checkpoints without this field default to 1D. With `group_size=-1`, all input channels share one affine group and the packer derives an all-zero `g_idx` if you omit it.
 
 Saved metadata uses `quant_method: "gptqmodel_sinq"` and `"sinq"` for the method and format. The writer adds `"gptqmodel": {"load_with": "GPTQModel.load", "hf_compatible": false}` inside `config.json`'s `quantization_config` and at the top level of `quantize_config.json`. Transformers 5.23's SINQ reader expects a separate `W_q` / `meta` layout. See [Hugging Face integration](HuggingFace-Integration#gpt-qmodel-only-quant_method-names).
 
 ## Source and further reading
 
-- [SINQ implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/1f5f2ffdb76c3e4af1aa24e54734b0470c43cb6b/docs/sinq.md)
-- [Quantizer](https://github.com/ModelCloud/GPTQModel/blob/1f5f2ffdb76c3e4af1aa24e54734b0470c43cb6b/gptqmodel/quantization/sinq.py) and [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/1f5f2ffdb76c3e4af1aa24e54734b0470c43cb6b/gptqmodel/nn_modules/qlinear/sinq.py)
+- [SINQ implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/docs/sinq.md)
+- [Quantizer](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/gptqmodel/quantization/sinq.py) and [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/gptqmodel/nn_modules/qlinear/sinq.py)
 - [Packing formats and compatibility](Packing-Formats-and-Compatibility#sinq)

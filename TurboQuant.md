@@ -40,13 +40,17 @@ TurboQuant is off by default. Call `model.enable_kv_quant(policy)` to enable it 
 
 ## Attention and generation support
 
-- Use a decoder-only model with at least one standard full-attention dynamic cache layer and a power-of-two attention head dimension of at least eight. Llama 3.1, Llama 3.2, and full-attention Qwen3 ports are examples.
-- Sliding-window attention, combined linear/full-attention cache layers, and MLA or compressed/indexed cache layouts are unsupported. TurboQuant and [LeapQuant](LeapQuant) cannot be enabled together.
-- Use eager generation with the default cache implementation or `cache_implementation="dynamic"`. Static or offloaded caches, compiled generation, assistant decoding, and prompt lookup are unsupported. Use `disable_compile=True` if the generation configuration otherwise requests compilation. `use_cache=False` bypasses TurboQuant.
+- Use a decoder-only model with at least one standard full-attention dynamic cache layer and a power-of-two attention head dimension of at least eight. Llama 3.1, Llama 3.2, Qwen2.5, and full-attention Qwen3 ports are examples.
+- Sliding-window, chunked, and hybrid attention, as well as MLA and compressed or indexed cache layouts, are unsupported. TurboQuant and [LeapQuant](LeapQuant) cannot be enabled together.
+- Use eager generation with the default cache implementation or `cache_implementation="dynamic"`. Generation rejects static or offloaded caches, compile requests, assistant decoding, prompt lookup, early-exit decoding, multi-token prediction, and custom generation callbacks. For an eager call, leave `compile_config` unset and use `disable_compile=True` if needed.
+- The wrapper reads generation keywords first, then the supplied `generation_config`, then the model defaults. An effective `use_cache=False` bypasses packed cache creation. With caching enabled, any supplied `past_key_values` must be a `TurboQuantDynamicCache` with the same policy as the model.
+- Cache keys and values must have matching shapes, devices, and FP16, BF16, or FP32 dtypes. Beam reorder, batch selection, and explicit batch repeats operate on packed data. Cache cropping, offloading, and conversion from a prepopulated dense cache are unsupported.
 
-The cache stores packed codes and per-vector norms between attention calls. Each call materializes dense keys and values transiently in the activation dtype for the port's normal attention implementation. Packed storage reduces the retained cache footprint. Peak memory also includes the temporary dense tensors.
+The cache stores packed codes and FP32 per-vector RMS values between attention calls. With QJL enabled, it also stores an FP16 key residual norm and a packed one-bit residual sketch. Each attention layer materializes its keys and values transiently in the activation dtype. If readout fails, the cache restores the sequence length and packed chunks from the last successful update.
+
+For Llama-3.1-8B at 8K context, the reported peak allocation above the pre-forward baseline was 3,100 MiB with the dense cache and 2,320 MiB with 4-bit keys and 3-bit values. The cache payload fell from 1,024 MiB to 244 MiB. Compare quality on your model before choosing a policy. The [reported key-quantizer comparison](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/docs/turboquant.md#validation) found that `use_qjl=False` lowered prefill perplexity on Llama-3.1-8B at 4/4 and 4/3, while Qwen2.5-0.5B favored the default QJL path at 4/4. The Qwen2 port uses bias in its attention projections and was more sensitive to cache quantization in those runs.
 
 ## Source and further reading
 
-- [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/1f5f2ffdb76c3e4af1aa24e54734b0470c43cb6b/docs/turboquant.md)
-- [Runtime cache implementation](https://github.com/ModelCloud/GPTQModel/blob/1f5f2ffdb76c3e4af1aa24e54734b0470c43cb6b/gptqmodel/utils/turboquant.py)
+- [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/docs/turboquant.md)
+- [Runtime cache implementation](https://github.com/ModelCloud/GPTQModel/blob/44aa0f98e377b555471fd34a66ad797a28d2f7bf/gptqmodel/utils/turboquant.py)
