@@ -67,11 +67,15 @@ The weight solve uses a calibration Hessian to fit ternary codes and compensate 
 
 The safetensors checkpoint saves method and format `twla`. Each packed projection stores an INT32 `qweight` with 16 lanes per word, FP16 `scales` and `shifts`, the `g_idx` group map, FP32 Kronecker factors, and the saved rotation and activation settings.
 
+The weight solve raises `ValueError` if a nonzero scale or shift would round to zero or overflow in the checkpoint's FP16 metadata. [Weight and activation quantizers](https://github.com/ModelCloud/GPTQModel/blob/eee80259ee8fb48eb94defa1d9742993e6449e5a/gptqmodel/quantization/twla.py)
+
 Use `GPTQModel.load` with `BACKEND.AUTO`, `BACKEND.TWLA_TORCH`, or its method-specific `BACKEND.TORCH` alias. The Torch runtime declares CPU, NVIDIA CUDA, and AMD ROCm support with FP16, BF16, or FP32 activations. It applies the saved rotation and optional activation quantization, decodes the weights one group at a time, and uses FP32 Torch matrix multiplies and accumulation before returning the input dtype.
+
+When lower-bit activation quantization is enabled, it computes the per-group range in FP64 to avoid overflow between extreme endpoints. It clamps infinities before fitting and clamps the reconstructed activations to the input dtype's finite bounds before casting back. NaNs propagate.
 
 `TwlaTorchLinear` declares opt-in Inductor compilation through `model.optimize()`. On CPU, the default `kotms=True`, `act_bits=16` path passed Dynamo, AOT Eager, and Inductor probes without graph breaks. Lower-bit activation paths can break full-graph tracing on `Tensor.item()`. Static-cache generation stays eager by default, and the kernel declares no eager CUDA-graph capture support. See the [kernel compile matrix](Kernel-Backends-Reference#compile-and-cuda-graph-capabilities).
 
 ## Source and further reading
 
-- [TWLA implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/8eeab5e35e52b62576fe34122e3cf2122930df20/docs/twla.md)
-- [Configuration source](https://github.com/ModelCloud/GPTQModel/blob/8eeab5e35e52b62576fe34122e3cf2122930df20/gptqmodel/quantization/config.py#L8876) · [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/8eeab5e35e52b62576fe34122e3cf2122930df20/gptqmodel/nn_modules/qlinear/twla.py)
+- [TWLA implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/eee80259ee8fb48eb94defa1d9742993e6449e5a/docs/twla.md)
+- [Configuration source](https://github.com/ModelCloud/GPTQModel/blob/eee80259ee8fb48eb94defa1d9742993e6449e5a/gptqmodel/quantization/config.py#L8876) · [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/eee80259ee8fb48eb94defa1d9742993e6449e5a/gptqmodel/nn_modules/qlinear/twla.py)
