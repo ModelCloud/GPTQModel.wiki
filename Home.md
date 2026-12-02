@@ -134,12 +134,12 @@ For contributors and readers debugging the pipeline; you do not need these pages
 
 ## Documentation scope
 
-The main branch declares [GPT-QModel 7.14.0](https://github.com/ModelCloud/GPTQModel/blob/683a688943c3e828c78fa57dcabe9dc9a2e5a446/gptqmodel/version.py) at [source revision `683a68894`](https://github.com/ModelCloud/GPTQModel/tree/683a688943c3e828c78fa57dcabe9dc9a2e5a446). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
+The main branch declares [GPT-QModel 7.15.0](https://github.com/ModelCloud/GPTQModel/blob/780f1bbfcdc7b8cf584471f08a1bec3880786237/gptqmodel/version.py) at [source revision `780f1bbfc`](https://github.com/ModelCloud/GPTQModel/tree/780f1bbfcdc7b8cf584471f08a1bec3880786237). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
 
-The pending 7.14.0 release is available as a [source install](Installation-and-Quickstart#install-from-source). The [7.14.0 highlights](https://github.com/ModelCloud/GPTQModel/blob/683a688943c3e828c78fa57dcabe9dc9a2e5a446/README.md#L36-L46) cover [SINQ and A-SINQ](SINQ), [TWLA](TWLA), [Tetra](Tetra), [TurboQuant KV-cache compression](TurboQuant), the [`package()` API](GGUF#export-a-standalone-gguf-file-for-llamacpp), and [native weight loading and placement](Loading-and-Inference).
+GPT-QModel 7.14.0 is the latest [PyPI release](https://pypi.org/project/gptqmodel/7.14.0/). The [7.14.0 highlights](https://github.com/ModelCloud/GPTQModel/blob/780f1bbfcdc7b8cf584471f08a1bec3880786237/README.md#L36-L46) cover [SINQ and A-SINQ](SINQ), [TWLA](TWLA), [Tetra](Tetra), [TurboQuant KV-cache compression](TurboQuant), the [`package()` API](GGUF#export-a-standalone-gguf-file-for-llamacpp), and [native weight loading and placement](Loading-and-Inference).
 
 Set [`CalibrationConfig(spill_path=...)`](Memory-Offload-and-Multi-GPU#spill-calibration-layer-inputs-to-disk) to store eligible calibration activations on disk. [Per-layer checkpoint saves](Packing-Formats-and-Compatibility#writer-behavior-and-container-files) are available again with `model.save(..., split_by="layer")`. Keep the default `split_by=None` for SGLang.
 
-For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/683a688943c3e828c78fa57dcabe9dc9a2e5a446/docs/changelog/recent.md).
+For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/780f1bbfcdc7b8cf584471f08a1bec3880786237/docs/changelog/recent.md).
 
 Workflow SVGs have text alternatives. Their lanes describe alternatives, independent concerns, or nested loops; they complement rather than replace API validation rules.
