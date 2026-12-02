@@ -61,11 +61,15 @@ The safetensors checkpoint uses method and format `tetra`. Each packed linear re
 
 For an interrupted quantization run, Tetra supports layer-boundary continuation with `CheckpointConfig` on eligible sources. See [checkpoint requirements and usage](Quantization-Lifecycle#9-checkpoints-and-continuationresume).
 
-`BACKEND.AUTO` can select `TETRA_TORCH`. The portable Torch kernel declares CPU, NVIDIA CUDA, AMD ROCm, XPU, NPU, and MPS support with FP16, BF16, or FP32 activations. Even under autocast, it rotates the input, decodes weights, and computes the linear reduction and bias addition in FP32 before casting the output to the input dtype. Set the activation dtype before the first forward. Generation stays eager by default. The kernel declares opt-in Inductor support on CPU.
+`BACKEND.AUTO` selects `TETRA_TORCH`. The portable Torch kernel declares CPU, NVIDIA CUDA, AMD ROCm, XPU, NPU, and MPS support with FP16, BF16, or FP32 activations. Even under autocast, it rotates the input, decodes weights, and computes the linear reduction and bias addition in FP32 before casting the output to the input dtype. Set the activation dtype before the first forward. Generation stays eager by default. The kernel declares opt-in Inductor support on CPU.
+
+On NVIDIA CUDA or AMD ROCm with the `triton` package installed, set `backend=BACKEND.TETRA_TRITON` (or `backend="tetra_triton"`) in the reload example to opt into the fused kernel. It reads the same checkpoint and combines activation rotation, 48-bit code decoding, and matrix multiplication in one launch. It accepts FP16, BF16, and FP32 activations, accumulates in FP32, and returns the input dtype. This backend runs eagerly. A layer falls back to the portable Torch kernel if its padded input width exceeds 8,192 columns or its rotation requires more than 128 padded chunks.
+
+Pass the same `backend` argument to `model.quantize(...)` to select the Triton runtime for the newly packed layers in the live model.
 
 The encoder uses lexicographic rank order to break ties at the code table cutoff. It keeps the zero code whenever its reconstruction error is smallest.
 
 ## Source and further reading
 
-- [Tetra implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/8eeab5e35e52b62576fe34122e3cf2122930df20/docs/tetra.md)
-- [Tetra quantizer](https://github.com/ModelCloud/GPTQModel/blob/8eeab5e35e52b62576fe34122e3cf2122930df20/gptqmodel/quantization/tetra.py) and [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/8eeab5e35e52b62576fe34122e3cf2122930df20/gptqmodel/nn_modules/qlinear/tetra_torch.py)
+- [Tetra implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/223b46c2c811295156da7ad61a6c84bbc535e542/docs/tetra.md)
+- [Tetra quantizer](https://github.com/ModelCloud/GPTQModel/blob/223b46c2c811295156da7ad61a6c84bbc535e542/gptqmodel/quantization/tetra.py), [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/223b46c2c811295156da7ad61a6c84bbc535e542/gptqmodel/nn_modules/qlinear/tetra_torch.py), and [Triton kernel](https://github.com/ModelCloud/GPTQModel/blob/223b46c2c811295156da7ad61a6c84bbc535e542/gptqmodel/nn_modules/qlinear/tetra_triton.py)
