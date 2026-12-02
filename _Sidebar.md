@@ -30,6 +30,7 @@
 - [MACaQ / MXFP4](MACaQ)
 - [EXL3](EXL3)
 - [CPTC](CPTC)
+- [FITQ](FITQ)
 - [VPTQ](VPTQ)
 - [Tetra](Tetra)
 - [TWLA](TWLA)
