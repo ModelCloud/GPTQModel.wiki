@@ -63,11 +63,15 @@ Use `TWLAConfig(...)` or `QuantizeConfig(method="twla", ...)`. The format requir
 
 The weight solve uses a calibration Hessian to fit ternary codes and compensate for errors in later input groups. For layer-wise mixed precision, try `TWLAConfig(ila_amp=True, ila_amp_avg_bits=4.0)`. Leave `act_bits=16` so the search can choose each width. Enabling ILA-AMP disables quantization disk offload. The search scores the packed model on one device and needs the model materialized there.
 
+Stage I of the E2M-ATQ weight fit uses FP64 internally when an FP32 intermediate could overflow. The fit raises `ValueError` if its input weights are non-finite or its final scales, shifts, or reconstruction cannot be represented as finite FP32 values.
+
 ## Checkpoint and inference
 
 The safetensors checkpoint saves method and format `twla`. Each packed projection stores an INT32 `qweight` with 16 lanes per word, FP16 `scales` and `shifts`, the `g_idx` group map, FP32 Kronecker factors, and the saved rotation and activation settings.
 
-The weight solve raises `ValueError` if a nonzero scale or shift would round to zero or overflow in the checkpoint's FP16 metadata. [Weight and activation quantizers](https://github.com/ModelCloud/GPTQModel/blob/eee80259ee8fb48eb94defa1d9742993e6449e5a/gptqmodel/quantization/twla.py)
+The weight solve raises `ValueError` if a nonzero scale or shift would round to zero or overflow in the checkpoint's FP16 metadata. [Weight and activation quantizers](https://github.com/ModelCloud/GPTQModel/blob/9ae77ad307c56dd44d1cd03050b68c45f4be8cd3/gptqmodel/quantization/twla.py)
+
+Packing and loading raise `ValueError` with the offending buffer name if `scales`, `shifts`, `twla_l`, `twla_r`, or `act_clip` contain NaN or infinity.
 
 Use `GPTQModel.load` with `BACKEND.AUTO`, `BACKEND.TWLA_TORCH`, or its method-specific `BACKEND.TORCH` alias. The Torch runtime declares CPU, NVIDIA CUDA, and AMD ROCm support with FP16, BF16, or FP32 activations. It applies the saved rotation and optional activation quantization, decodes the weights one group at a time, and uses FP32 Torch matrix multiplies and accumulation before returning the input dtype.
 
@@ -77,5 +81,5 @@ When lower-bit activation quantization is enabled, it computes the per-group ran
 
 ## Source and further reading
 
-- [TWLA implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/eee80259ee8fb48eb94defa1d9742993e6449e5a/docs/twla.md)
-- [Configuration source](https://github.com/ModelCloud/GPTQModel/blob/eee80259ee8fb48eb94defa1d9742993e6449e5a/gptqmodel/quantization/config.py#L8876) · [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/eee80259ee8fb48eb94defa1d9742993e6449e5a/gptqmodel/nn_modules/qlinear/twla.py)
+- [TWLA implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/9ae77ad307c56dd44d1cd03050b68c45f4be8cd3/docs/twla.md)
+- [Configuration source](https://github.com/ModelCloud/GPTQModel/blob/9ae77ad307c56dd44d1cd03050b68c45f4be8cd3/gptqmodel/quantization/config.py#L8888) · [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/9ae77ad307c56dd44d1cd03050b68c45f4be8cd3/gptqmodel/nn_modules/qlinear/twla.py)
