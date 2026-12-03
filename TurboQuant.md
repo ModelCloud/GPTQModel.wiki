@@ -26,7 +26,7 @@ model = GPTQModel.load("Qwen/Qwen3-0.6B", kv_quant=policy)
 output = model.generate("Explain grouped-query attention.", max_new_tokens=64)
 ```
 
-TurboQuant is off by default. Call `model.enable_kv_quant(policy)` to enable it after loading or `model.enable_kv_quant(None)` to use the ordinary cache for new generations. Set the policy before creating the cache. If you manage `past_key_values` yourself, create a `TurboQuantDynamicCache` with `gptqmodel.utils.turboquant.make_turboquant_cache(model.config, policy)` before the first call and reuse it with the same policy.
+TurboQuant is off by default. Call `model.enable_kv_quant(policy)` to enable it after loading or `model.enable_kv_quant(None)` to use the ordinary cache for new generations. Set the policy before creating the cache. To manage the cache yourself, create a `TurboQuantDynamicCache` with `gptqmodel.utils.turboquant.make_turboquant_cache(model.config, policy)`. Pass it as `cache` to `model.generate()` and reuse it with the same policy.
 
 ## Configuration
 
@@ -47,16 +47,16 @@ When centering applies, each cache layer averages the first non-empty chunk acro
 - Use a decoder-only model with at least one standard full-attention dynamic cache layer and a power-of-two attention head dimension of at least eight. Llama 3.1, Llama 3.2, Qwen2.5, and full-attention Qwen3 ports are examples.
 - Sliding-window, chunked, and hybrid attention, as well as MLA and compressed or indexed cache layouts, are unsupported. TurboQuant and [LeapQuant](LeapQuant) cannot be enabled together.
 - Use eager generation with the default cache implementation or `cache_implementation="dynamic"`. Generation rejects static or offloaded caches, compile requests, assistant decoding, prompt lookup, early-exit decoding, multi-token prediction, and custom generation callbacks. For an eager call, leave `compile_config` unset and use `disable_compile=True` if needed.
-- The wrapper reads generation keywords first, then the supplied `generation_config`, then the model defaults. An effective `use_cache=False` bypasses packed cache creation. With caching enabled, any supplied `past_key_values` must be a `TurboQuantDynamicCache` with the same policy as the model.
+- The wrapper reads generation keywords first, then the supplied `generation_config`, then the model defaults. An effective `use_cache=False` bypasses packed cache creation. With caching enabled, a supplied `cache` must be a `TurboQuantDynamicCache` with the same policy as the model. `model.generate()` also accepts `past_key_values` as a legacy spelling.
 - Cache keys and values must have matching shapes, devices, and FP16, BF16, or FP32 dtypes. Beam reorder, batch selection, and explicit batch repeats operate on packed data and the frozen key mean. Cache cropping, offloading, and conversion from a prepopulated dense cache are unsupported.
 
 The cache stores packed codes and FP32 per-vector RMS values between attention calls. With QJL enabled, it also stores an FP16 key residual norm and a packed one-bit residual sketch. Each attention layer materializes its keys and values transiently in the activation dtype. If readout fails, the cache restores the sequence length, packed chunks, and centering state from the last successful update.
 
 For Llama-3.1-8B at 8K context, the reported peak allocation above the pre-forward baseline was 3,100 MiB with the dense cache and 2,320 MiB with 4-bit keys and 3-bit values. The cache payload fell from 1,024 MiB to 244 MiB in that run.
 
-In the reported 32K-token benchmark on Qwen2.5-0.5B with 4-bit keys and values, key centering lowered prefill perplexity from 253.93 to 33.74 with the default QJL key quantizer and from 154.90 to 20.27 with `use_qjl=False`. The dense cache scored 13.77. On Llama-3.1-8B at 4/3 with QJL, prefill perplexity was 7.7089 without centering and 7.7113 with it. [Benchmark protocol and results](https://github.com/ModelCloud/GPTQModel/blob/efc323957a05d633af0e4fbd8b047c8803299f12/docs/turboquant.md#validation)
+In the reported 32K-token benchmark on Qwen2.5-0.5B with 4-bit keys and values, key centering lowered prefill perplexity from 253.93 to 33.74 with the default QJL key quantizer and from 154.90 to 20.27 with `use_qjl=False`. The dense cache scored 13.77. On Llama-3.1-8B at 4/3 with QJL, prefill perplexity was 7.7089 without centering and 7.7113 with it. [Benchmark protocol and results](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/docs/turboquant.md#validation)
 
 ## Source and further reading
 
-- [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/efc323957a05d633af0e4fbd8b047c8803299f12/docs/turboquant.md)
-- [Runtime cache implementation](https://github.com/ModelCloud/GPTQModel/blob/efc323957a05d633af0e4fbd8b047c8803299f12/gptqmodel/utils/turboquant.py)
+- [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/docs/turboquant.md)
+- [Runtime cache implementation](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/gptqmodel/utils/turboquant.py)

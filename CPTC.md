@@ -18,7 +18,7 @@ CPTC is a lossy weight quantization method. It encodes blocks of weights with a 
 
 CPTC was introduced by Muhammed Fatih Balın. Its encoder uses the tail-biting bitshift trellis construction from QTIP by Albert Tseng, Qingyao Sun, David Hou, and Christopher De Sa. [CPTC paper](https://arxiv.org/abs/2611.22019) · [QTIP paper](https://arxiv.org/abs/2406.11235)
 
-This page follows [source revision `43b999585`](https://github.com/ModelCloud/GPTQModel/tree/43b9995856e92c95736303576bed0ee89c8212e2). See the [implementation notes](https://github.com/ModelCloud/GPTQModel/blob/43b9995856e92c95736303576bed0ee89c8212e2/docs/cptc.md) for algorithm details and research measurements.
+This page follows [source revision `c5b5c45dd`](https://github.com/ModelCloud/GPTQModel/tree/c5b5c45dd26833ea9390360252895fe1bea1d560). See the [implementation notes](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/docs/cptc.md) for algorithm details and research measurements.
 
 ## Quantize, save, and reload
 
@@ -39,7 +39,7 @@ reloaded = GPTQModel.load(
 
 PyTorch uses the `cuda:0` device spelling for both NVIDIA CUDA and ROCm. Set `device="cpu"` in the config to encode on CPU, or in the reload call to run inference on CPU. A smaller `trellis_depth` reduces the number of states the encoder searches. For the complete field constraints and per-layer bit overrides, see [CPTCConfig](QuantizeConfig-Reference#cptcconfig).
 
-Load existing CPTC safetensors checkpoints with `GPTQModel.load()` and set `device="cpu"` for CPU inference. `cptc` is a GPT-QModel-only `quant_method`. Transformers' `AutoModelForCausalLM.from_pretrained()` can warn about an unknown quantization type and leave the packed layers unloaded. GPT-QModel warns about this when saving the checkpoint. See [Transformers checkpoint compatibility](HuggingFace-Integration#-loader-contract-and-transformers-523-ports).
+Load existing CPTC safetensors checkpoints with `GPTQModel.load()` and set `device="cpu"` for CPU inference. `cptc` is a GPT-QModel-only `quant_method`. Transformers' `AutoModelForCausalLM.from_pretrained()` can warn about an unknown quantization type and leave the packed layers unloaded. GPT-QModel warns about this when saving the checkpoint. See [Transformers checkpoint compatibility](HuggingFace-Integration#-loader-contract-and-model-ports).
 
 ## Optional YAQA calibration
 
@@ -68,9 +68,9 @@ YAQA rotates the weights and sketches with signed Hadamard transforms, then uses
 | Native tiled decode and FP32 matmul | Other input shapes and dtypes on the same GPUs when the extension is available, including larger prefills and FP32 inputs. |
 | Torch tiled decode and FP32 matmul | CPU, other CUDA or ROCm architectures, or a native extension build failure. |
 
-Both tiled routes decode temporary FP32 weight tiles. The fused route applies block scales in FP32. All routes add bias to the FP32 reduction before casting the output to the input dtype. The native encoder and inference operators build on first use, and a build failure logs a warning before falling back to Torch. The declared execution level is eager, with no graph capture support. [Backend implementation](https://github.com/ModelCloud/GPTQModel/blob/43b9995856e92c95736303576bed0ee89c8212e2/gptqmodel/nn_modules/qlinear/cptc.py) · [Native extension dispatch](https://github.com/ModelCloud/GPTQModel/blob/43b9995856e92c95736303576bed0ee89c8212e2/gptqmodel/utils/cptc.py)
+Both tiled routes decode temporary FP32 weight tiles. The fused route applies block scales in FP32. All routes add bias to the FP32 reduction before casting the output to the input dtype. The native encoder and inference operators build on first use, and a build failure logs a warning before falling back to Torch. The declared execution level is eager, with no graph capture support. [Backend implementation](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/gptqmodel/nn_modules/qlinear/cptc.py) · [Native extension dispatch](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/gptqmodel/utils/cptc.py)
 
-On a host with a supported GPU, call `gptqmodel.extension.load("cptc")` to build or load the native operators explicitly and surface build errors. [Extension API](https://github.com/ModelCloud/GPTQModel/blob/43b9995856e92c95736303576bed0ee89c8212e2/gptqmodel/extension.py)
+On a host with a supported GPU, call `gptqmodel.extension.load("cptc")` to build or load the native operators explicitly and surface build errors. [Extension API](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/gptqmodel/extension.py)
 
 ## Encoding and checkpoint layout
 
@@ -89,10 +89,10 @@ The checkpoint uses `METHOD.CPTC` and `FORMAT.CPTC`, both serialized as `"cptc"`
 
 For YAQA, the quantization config records `yaqa` and `yaqa_seed`. Inference transforms the input before multiplying by the rotated weights and inverts the output transform before adding bias and casting to the activation dtype.
 
-The scale adds 0.25 bits per weight for a full 128-value block or 0.125 for a full 256-value block. End padding for direct packing, sign vectors for YAQA, per-layer tables, coefficients, bias, and unquantized tensors contribute to total checkpoint size. [Codec implementation](https://github.com/ModelCloud/GPTQModel/blob/43b9995856e92c95736303576bed0ee89c8212e2/gptqmodel/quantization/cptc.py)
+The scale adds 0.25 bits per weight for a full 128-value block or 0.125 for a full 256-value block. End padding for direct packing, sign vectors for YAQA, per-layer tables, coefficients, bias, and unquantized tensors contribute to total checkpoint size. [Codec implementation](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/gptqmodel/quantization/cptc.py)
 
 ### Direct encoder storage device
 
 In `gptqmodel.quantization.cptc.quantize_weight()`, `device` selects where the trellis search runs. The optional `storage_device` (`torch.device` or string) selects where the returned packed blocks, codebook, coefficients, and FP32 scales live. It defaults to `weight.device`, so a CPU weight can be encoded on a GPU while the payload stays on CPU.
 
-If the weight and encoder are on different CUDA or ROCm device ordinals, pass `storage_device` explicitly. Use `storage_device=device` to keep the payload on the encoder or `storage_device=weight.device` to store it with the input weight. Omitting it in this case or passing a `meta` storage device raises `ValueError`. The returned payload owns a copy of any supplied codebook, so refitting that codebook leaves previously encoded weights intact. The model's direct packing path uses the layer's resolved storage device automatically. [Storage device contract](https://github.com/ModelCloud/GPTQModel/blob/43b9995856e92c95736303576bed0ee89c8212e2/docs/cptc.md#storage-device-contract).
+If the weight and encoder are on different CUDA or ROCm device ordinals, pass `storage_device` explicitly. Use `storage_device=device` to keep the payload on the encoder or `storage_device=weight.device` to store it with the input weight. Omitting it in this case or passing a `meta` storage device raises `ValueError`. The returned payload owns a copy of any supplied codebook, so refitting that codebook leaves previously encoded weights intact. The model's direct packing path uses the layer's resolved storage device automatically. [Storage device contract](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/docs/cptc.md#storage-device-contract).
