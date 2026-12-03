@@ -41,7 +41,7 @@ Extend GPT-QModel without guessing where a change belongs. This guide is for con
 | A new packed execution path | [Add a backend](#add-an-inference-backend) | [Kernel contracts](Kernel-Backends-Reference) · [Packing](Packing-Formats-and-Compatibility) |
 | A new architecture | [Add a definition](#add-a-model-definition) | [Module plans and tests](Module-Plan-Guide) |
 
-**Before editing:** read the [public AGENTS.md at the target revision](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/AGENTS.md) and the skills relevant to your subsystem. This page retains detailed historical references; the pinned source and its current rules govern implementation. Keep NVIDIA CUDA and AMD ROCm contracts explicit; declarations and mocked dispatch do not qualify numerical behavior on actual hardware.
+**Before editing:** read the [public AGENTS.md at the target revision](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/AGENTS.md) and the skills relevant to your subsystem. This page retains detailed historical references; the pinned source and its current rules govern implementation. Keep NVIDIA CUDA and AMD ROCm contracts explicit; declarations and mocked dispatch do not qualify numerical behavior on actual hardware.
 
 **Next:** choose one focused path above, preserve its invariants, and use [Running tests](#running-tests) plus the [review checklist](#pitfalls-and-review-checklist). End users can skip this page and start at [Quickstart](Installation-and-Quickstart).
 
@@ -49,7 +49,7 @@ Extend GPT-QModel without guessing where a change belongs. This guide is for con
 
 GPT-QModel separates model architecture descriptions, quantization algorithms, the layer-processing lifecycle, checkpoint formats, and inference kernels. A contribution usually touches more than one of these boundaries. An algorithm is not an inference backend; a checkpoint format is not a kernel; and adding a model to a registry does not prove its calibration or generation is correct.
 
-This guide describes the source tree at revision [`1d58e66db`](https://github.com/ModelCloud/GPTQModel/tree/1d58e66dbd94cb6a2653f38048ba671668872688), whose `gptqmodel/version.py` declares `7.12.4`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
+This guide describes the source tree at revision [`5a2a1cf7d`](https://github.com/ModelCloud/GPTQModel/tree/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248), whose `gptqmodel/version.py` declares `7.12.4`. Dependency ranges, support declarations, and CI infrastructure are revision-specific. Use the files in your checkout when contributing to another release.
 
 Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors](Looper-Processors), [QuantizeConfig Reference](QuantizeConfig-Reference), and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree). This page explains how to extend those systems and what must be validated before a change is ready.
 
@@ -143,7 +143,7 @@ Start with [Quantization Lifecycle](Quantization-Lifecycle), [Looper Processors]
 
 ## Set up a development environment
 
-The package declares Python `>=3.11`, setuptools `>=84.2.1,<85`, and dynamic dependencies from `requirements.txt`. At this revision those include `torch>=2.15.0`, `transformers>=5.23.0,<5.24`, `tokenicer>=0.0.21`, and `ninja>=1.13.2`. These are the checked-in requirements, not a claim that an older release has the same minimums.
+The package declares Python `>=3.11`, setuptools `>=84.2.1,<85`, and dynamic dependencies from `requirements.txt`. At this revision those include `torch>=2.15.0`, `transformers>=5.23.0,<5.24`, `tokenicer>=0.0.24`, and `ninja>=1.13.2`. These are the checked-in requirements, not a claim that an older release has the same minimums.
 
 Install an appropriate PyTorch build for the target platform, then install the checkout and development extras in an isolated environment:
 
@@ -176,13 +176,13 @@ See [Installation and Quickstart](Installation-and-Quickstart), [MLX Apple Silic
 
 ### Claiming issues with an AI agent
 
-Before claiming a GitHub issue, the agent needs a current verdict from the Public Repos external issue security screen. Its GitHub App must have applied both `scanned` and `safe` after the latest title or body edit, and `unsafe` must be absent. If a verdict is missing, stale, or unverifiable, wait for the external screen to review the current issue. [Issue-claim security requirements](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/docs/issue-claim-security-screen.md)
+Before claiming a GitHub issue, the agent needs a current verdict from the Public Repos external issue security screen. Its GitHub App must have applied both `scanned` and `safe` after the latest title or body edit, and `unsafe` must be absent. If a verdict is missing, stale, or unverifiable, wait for the external screen to review the current issue. [Issue-claim security requirements](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/docs/issue-claim-security-screen.md)
 
-Then run the claim helper's local `screen <issue-number>` check and follow the author and ownership rules. The helper omits blocked issues from `scan --available` and checks the external verdict again when confirming, renewing, or verifying a claim. If the verdict becomes stale or is revoked while work is underway, stop and release the claim. [Issue-claim workflow](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/.agents/skills/gptqmodel-issue-claims/SKILL.md#workflow)
+Then run the claim helper's local `screen <issue-number>` check and follow the author and ownership rules. The helper omits blocked issues from `scan --available` and checks the external verdict again when confirming, renewing, or verifying a claim. If the verdict becomes stale or is revoked while work is underway, stop and release the claim. [Issue-claim workflow](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/.agents/skills/gptqmodel-issue-claims/SKILL.md#workflow)
 
-For claimed issues, include measured before/after results for applicable memory, performance, and accuracy by the time the PR is ready. After marking it ready, verify the current head’s CI and code-quality checks, address review feedback, and recheck mergeability against the current base. [Agent PR workflow](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/.agents/skills/gptqmodel-agent-workflow/SKILL.md)
+For claimed issues, include measured before/after results for applicable memory, performance, and accuracy by the time the PR is ready. After marking it ready, verify the current head’s CI and code-quality checks, address review feedback, and recheck mergeability against the current base. [Agent PR workflow](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/.agents/skills/gptqmodel-agent-workflow/SKILL.md)
 
-For audits and reviews, prioritize quantization math and calibration, checkpoint packing and round trips, and inference accuracy. Trace verified defects to the owning code and affected entry points. Submit validated fixes to the upstream repository that owns the behavior, including for defects found in forks or integrations. [Audit and review guide](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/.agents/skills/gptqmodel-audit-and-review/SKILL.md) · [Upstream ownership guide](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/.agents/skills/gptqmodel-agent-workflow/SKILL.md#contribute-fixes-and-features-upstream)
+For audits and reviews, prioritize quantization math and calibration, checkpoint packing and round trips, and inference accuracy. Trace verified defects to the owning code and affected entry points. Submit validated fixes to the upstream repository that owns the behavior, including for defects found in forks or integrations. [Audit and review guide](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/.agents/skills/gptqmodel-audit-and-review/SKILL.md) · [Upstream ownership guide](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/.agents/skills/gptqmodel-agent-workflow/SKILL.md#contribute-fixes-and-features-upstream)
 
 ### Quantized persistent storage
 
@@ -309,7 +309,7 @@ Subclass `LoopProcessor` and declare a `ProcessorLifecycleConfig` for forward, c
 
 The current GPTQ processor explicitly enables subset early stop and post-process replay. AWQ and Paro also need activation capture. Weight-only processing does not need calibration forwarding. Copying one processor's flags without its lifecycle requirements can silently change the activations received by later layers.
 
-`CalibrationTypes` declares module-input coverage and `CheckpointSupport` declares the processor's primary/secondary role; unsupported chains fail before quantization starts. `QuantizationRunPlan` records the ordered chain, backends, and format for inspection through `model.quantization_run_plan.describe()`. A module's first matching ordered `dynamic` rule becomes an immutable `ResolvedModuleConfig` snapshot; `ModuleConstructorConfig` carries its effective packing/restore settings, including method-specific options. See the [lifecycle contracts](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/docs/quantization-lifecycle-contracts.md) and [Looper Processors](Looper-Processors#forward-calibration-and-lifecycle-contracts).
+`CalibrationTypes` declares module-input coverage and `CheckpointSupport` declares the processor's primary/secondary role; unsupported chains fail before quantization starts. `QuantizationRunPlan` records the ordered chain, backends, and format for inspection through `model.quantization_run_plan.describe()`. A module's first matching ordered `dynamic` rule becomes an immutable `ResolvedModuleConfig` snapshot; `ModuleConstructorConfig` carries its effective packing/restore settings, including method-specific options. See the [lifecycle contracts](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/docs/quantization-lifecycle-contracts.md) and [Looper Processors](Looper-Processors#forward-calibration-and-lifecycle-contracts).
 
 The main override points are:
 
@@ -342,7 +342,7 @@ def process(
 
 `submodule_finalize()` and `finalize()` are invoked in reverse processor order. Do not destroy state before a following processor such as EoRA consumes it. Handle concurrent devices, stream synchronization, shared input caches, and cleanup without assuming single-threaded execution.
 
-`DeviceThreadPool` task and warmup failures now propagate through `future.result()` rather than calling `os._exit(1)`, so caller `try/finally`, checkpoint cleanup, and interpreter teardown can run. A failed warmup remains a cached worker error. Shutdown drains already accepted work and rejects later submissions; multi-lock scopes acquire each distinct lock once. These are error/lifecycle contracts, not new runtime switches. See [worker error propagation](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/docs/thread-pool-error-contract.md).
+`DeviceThreadPool` task and warmup failures now propagate through `future.result()` rather than calling `os._exit(1)`, so caller `try/finally`, checkpoint cleanup, and interpreter teardown can run. A failed warmup remains a cached worker error. Shutdown drains already accepted work and rejects later submissions; multi-lock scopes acquire each distinct lock once. These are error/lifecycle contracts, not new runtime switches. See [worker error propagation](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/docs/thread-pool-error-contract.md).
 
 ### 5. Wire model orchestration and exports
 
@@ -401,7 +401,7 @@ Add a canonical method-specific value to `BACKEND` in `utils/backend.py`. Add le
 
 Kernel discovery imports qlinear modules lazily and skips module imports that raise `ImportError` or `OSError`. Use `get_kernel_inventory()` from `gptqmodel.utils.importer` to confirm that a class is in the inventory used by explicit lookup, AUTO selection, and portable fallback. For introspection, `iter_quant_linear_kernels()` also lists unregistered subclasses that declare `SUPPORTS_FORMATS` in their own class body and allow backend selection.
 
-For a downstream kernel, call `register_kernel(MyLinear)` or use `@register_kernel` after declaring the required `SUPPORTS_*` capabilities in the concrete class body, including backends, methods, and integer format priorities. Registration rejects classes with `SUPPORTS_BACKEND_SELECTION=False` and checks for conflicts after resolving backend aliases for each method. For example, `TORCH` and `GPTQ_TORCH` claim the same backend for GPTQ. A positive format priority makes the class an AUTO candidate. Priority `0` allows explicit lookup and can participate in portable fallback with the corresponding fallback declaration. [Kernel registration contract and example](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/docs/backend-selection.md#kernel-membership-and-registration)
+For a downstream kernel, call `register_kernel(MyLinear)` or use `@register_kernel` after declaring the required `SUPPORTS_*` capabilities in the concrete class body, including backends, methods, and integer format priorities. Registration rejects classes with `SUPPORTS_BACKEND_SELECTION=False` and checks for conflicts after resolving backend aliases for each method. For example, `TORCH` and `GPTQ_TORCH` claim the same backend for GPTQ. A positive format priority makes the class an AUTO candidate. Priority `0` allows explicit lookup and can participate in portable fallback with the corresponding fallback declaration. [Kernel registration contract and example](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/docs/backend-selection.md#kernel-membership-and-registration)
 
 `AUTO_BACKEND_KERNEL_MAPPING` and `BACKEND_TO_METHOD_FORMAT_MAPPING` remain importable through a module `__getattr__` backed by `get_auto_backend_kernel_mapping()` and `get_backend_to_method_format_mapping()`; a real module attribute of the same name overrides the cached value, so test monkeypatching keeps working. The optional-dependency probes are deferred the same way: `BITSANDBYTES_AVAILABLE` and `BITBLAS_AVAILABLE` are lazy cached module attributes, and bitsandbytes, BitBLAS, and llama-cpp are no longer imported by a bare `import gptqmodel`. Prefer the `bitsandbytes_available()` / `bitblas_available()` functions in new code — `BITBLAS_AVAILABLE is False` never evaluates true as a lazy attribute.
 
@@ -478,7 +478,7 @@ The complete parser/annotation contract is documented in [Model Definitions and 
 ### Register and validate
 
 1. Import the definition in `models/auto.py` and map the model config's exact lowercase `model_type` in `MODEL_MAP`. `SUPPORTED_MODELS` is derived from that map.
-2. Provide a package-owned `LocalModelLoader` that points to the config and modeling classes under `gptqmodel/models/ports/` and targets the Transformers 5.23 ABI. Follow the [model port policy](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/docs/transformers5-model-ports.md).
+2. Provide a package-owned `LocalModelLoader` that points to the config and modeling classes under `gptqmodel/models/ports/` and targets the Transformers 5.23 ABI. Follow the [model port policy](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/docs/transformers5-model-ports.md).
 3. Identify language layers, norm/head paths, unsupported/bypassed modules, tied parameters, experts, modality-specific components, batch support, and processor requirements from the real model implementation.
 4. Declare model-specific processors or tokenizer classes on the local loader as needed. Keep reusable tokenizer normalization in Tokenicer.
 5. Add structural tests under `tests/module_tree/` and model integration coverage under `tests/models/`. For MoE/multimodal models, verify routed experts and representative modality calibration, not only dense text linears.
@@ -556,7 +556,7 @@ Calibrate identical work on the target machine before interpreting a comparison:
 python scripts/bench_ab.py --self-check
 ```
 
-For custom workloads, import `ab` and `format_result` from `scripts.bench_ab` and supply the two callables. The default synchronizer targets PyTorch's current CUDA device; for another device pass both `warm_gpu_device` and a matching `sync` callable. For CPU timing on a GPU host, pass `sync=lambda: None` and `warm_gpu_seconds=0`. Record the exact workload, round medians/spread, self-control noise, and whether the result measures a kernel or a model forward. See the [benchmark methodology](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/docs/benchmark-methodology.md) and [helper source](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/scripts/bench_ab.py) for the protocol and parameters.
+For custom workloads, import `ab` and `format_result` from `scripts.bench_ab` and supply the two callables. The default synchronizer targets PyTorch's current CUDA device; for another device pass both `warm_gpu_device` and a matching `sync` callable. For CPU timing on a GPU host, pass `sync=lambda: None` and `warm_gpu_seconds=0`. Record the exact workload, round medians/spread, self-control noise, and whether the result measures a kernel or a model forward. See the [benchmark methodology](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/docs/benchmark-methodology.md) and [helper source](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/scripts/bench_ab.py) for the protocol and parameters.
 
 ## Formatting and lint
 
@@ -591,9 +591,9 @@ Replace the second path with actual changed files. Configuration of formatter op
 | `setuptools_compatibility_reusable.yml` | Enumerates setuptools versions in `>=84.2.1,<85` and checks build compatibility. |
 | `release.yml` | Published releases, repository dispatch, manual dispatch; selects self-hosted or GitHub-hosted source release flow and upload settings. |
 
-Unit-test workflow settings include forced JIT rebuilds, a multi-architecture CUDA target list, one visible CUDA device by default, and disabled LogBar animation. The reusable job selects Python `3.14.10t` and installs Torch `2.15.0+cu132` from its CI requirements. Public requirements are Python `>=3.11` and Torch `>=2.15.0`. [Reusable workflow](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/.github/workflows/unit_tests_reusable.yml) · [CI Torch requirements](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/.github/ci/torch-cu132.txt)
+Unit-test workflow settings include forced JIT rebuilds, a multi-architecture CUDA target list, one visible CUDA device by default, and disabled LogBar animation. The reusable job selects Python `3.14.10t` and installs Torch `2.15.0+cu132` from its CI requirements. Public requirements are Python `>=3.11` and Torch `>=2.15.0`. [Reusable workflow](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/.github/workflows/unit_tests_reusable.yml) · [CI Torch requirements](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/.github/ci/torch-cu132.txt)
 
-The free-threaded API probe reports `SKIP` for CUDA row gather on CPU-only hosts. On a single-GPU host, that probe uses the available device. [Probe implementation](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/scripts/gil0_api_probe.py)
+The free-threaded API probe reports `SKIP` for CUDA row gather on CPU-only hosts. On a single-GPU host, that probe uses the available device. [Probe implementation](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/scripts/gil0_api_probe.py)
 
 The default dispatched unit runner is self-hosted infrastructure; copying the workflow to a fork does not provision its private services, containers, caches, or GPUs. The ordinary unit workflow is not a blanket push/PR gate in this revision. A green lint check is neither a numerical test nor complete source-tree lint coverage.
 
@@ -635,7 +635,7 @@ Before publishing, check Markdown links and anchors, SVG XML and text bounds, ex
 
 ## Source files
 
-- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/1d58e66dbd94cb6a2653f38048ba671668872688/AGENTS.md)
+- [`AGENTS.md`](https://github.com/ModelCloud/GPTQModel/blob/5a2a1cf7d7006ffafe422e6f64b76f6f8d055248/AGENTS.md)
 - `.agents/skills/gptqmodel-torch-oracle-numerics/SKILL.md`
 - `.agents/skills/gptqmodel-tokenizer-normalization/SKILL.md`
 - `gptqmodel/__init__.py`, `gptqmodel/version.py`, `gptqmodel/extension.py`
