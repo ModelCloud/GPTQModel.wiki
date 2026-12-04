@@ -46,7 +46,7 @@ quantized = GPTQModel.load(
 
 With the uniform grid and 1D tiling, eligible inference calls reuse the Torch fused GEMV and small-batch GEMM paths on NVIDIA Ada and supported ROCm families. These paths consume packed weights directly. The Torch streaming path decodes a tile at a time. All three paths require the scaled weight to fit the activation dtype. The dense fallback uses a temporary weight decoded and scaled in the activation dtype when it fits, or an FP32/FP64 decode and reduction when it would overflow.
 
-With `tiling_mode="2d"` or an NF3/NF4 codebook, the Torch forward decodes and multiplies one tile of output columns at a time. For 2D tiling, each scale row applies to its own output block. The decoder sizes each tile for up to 1,048,576 FP32 weight values (4 MiB), with a minimum width of one output column. For FP16 and BF16 activations, the forward reduces in FP32, adds the stored bias once if present, and casts the result back to the activation dtype. [Tiled decode flow](https://github.com/ModelCloud/GPTQModel/blob/1c34e2fbbf75739a19fb7921544370897431c0ff/docs/sinq.md#tiled-decode-flow)
+With `tiling_mode="2d"` or an NF3/NF4 codebook, the Torch forward decodes and multiplies one tile of output columns at a time. For 2D tiling, each scale row applies to its own output block. The decoder sizes each tile for up to 1,048,576 FP32 weight values (4 MiB), with a minimum width of one output column. For FP16 and BF16 activations, the forward reduces in FP32, adds the stored bias once if present, and casts the result back to the activation dtype. [Tiled decode flow](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/docs/sinq.md#tiled-decode-flow)
 
 ## Fused linear throughput
 
@@ -63,13 +63,13 @@ The benchmark compares a single SINQ linear forward with the Torch GPTQ fused fo
 
 Single-row GEMV applies `sinq_scale` per input channel. Small-batch GEMM applies the scale per weight element during decode, which adds more work on the measured ROCm path. Fused eligibility depends on the device, input shape, and dtype, so use the benchmark to check which rows run fused on your device.
 
-From the source checkout, run `PYTHONPATH="$PWD" python scripts/benchmark_sinq_fused.py --device cuda:0`. Use `--batches` for a comma-separated list of input row counts and `--dtype` to select `float16` or `bfloat16`. [Benchmark source](https://github.com/ModelCloud/GPTQModel/blob/1c34e2fbbf75739a19fb7921544370897431c0ff/scripts/benchmark_sinq_fused.py) · [Reported results](https://github.com/ModelCloud/GPTQModel/blob/1c34e2fbbf75739a19fb7921544370897431c0ff/docs/sinq.md#fused-linear-throughput)
+From the source checkout, run `PYTHONPATH="$PWD" python scripts/benchmark_sinq_fused.py --device cuda:0`. Use `--batches` for a comma-separated list of input row counts and `--dtype` to select `float16` or `bfloat16`. [Benchmark source](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/scripts/benchmark_sinq_fused.py) · [Reported results](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/docs/sinq.md#fused-linear-throughput)
 
 ## A-SINQ with calibration
 
 Set `SINQConfig(awq=True)` and pass representative samples in `CalibrationConfig.dataset`. A-SINQ supports the default `tiling_mode="1d"` and optional `tiling_mode="2d"`. In 2D mode, calibration applies each column-scale vector to its own output-row tile, including a partial last tile, before scoring reconstruction.
 
-A-SINQ sets `offload_to_disk=False` and logs a warning if disk offload was enabled. Its calibration pre-pass forwards the full dense model, which must fit on the calibration device. Weight-only quantization then runs layer by layer. Plain SINQ keeps the default `offload_to_disk=True`. [SINQ configuration](https://github.com/ModelCloud/GPTQModel/blob/1c34e2fbbf75739a19fb7921544370897431c0ff/gptqmodel/quantization/config.py)
+A-SINQ sets `offload_to_disk=False` and logs a warning if disk offload was enabled. Its calibration pre-pass forwards the full dense model, which must fit on the calibration device. Weight-only quantization then runs layer by layer. Plain SINQ keeps the default `offload_to_disk=True`. [SINQ configuration](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/gptqmodel/quantization/config.py)
 
 ```python
 import torch
@@ -85,7 +85,9 @@ model.quantize(calibration=CalibrationConfig(dataset=calibration_texts))
 model.save_quantized("Qwen3-0.6B-a-sinq")
 ```
 
-The pre-pass captures linear inputs and scores AWQ-style per-input-channel scale candidates by reconstruction error on those inputs. When a candidate improves on plain SINQ, the quantizer folds the scale into the weight before fitting the low-bit grid, skips Sinkhorn for that module, and stores the inverse in `sinq_scale`. Modules that receive no usable activations or for which plain SINQ scores best keep the calibration-free path. Reload the saved model with `GPTQModel.load` as in the example above.
+The pre-pass captures linear inputs and searches AWQ-style per-input-channel scale candidates. By default, `awq_search="two-stage"` ranks the `awq_grid=20` candidates with an activation-weighted quantization-step proxy, then evaluates the best `awq_topk=4` candidates with SINQ's affine fit and reconstruction error. Plain SINQ is also scored as a baseline. Set `awq_search="full"` to evaluate every grid candidate. Two-stage ranking applies to 1D uniform SINQ. The 2D and NF3/NF4 modes evaluate the full grid. With the default 1D uniform settings, the search performs five fits per target, including the plain baseline. Setting `awq_topk` at or above `awq_grid` evaluates the full grid.
+
+When a candidate improves on plain SINQ, the quantizer folds the scale into the weight before fitting the low-bit grid, skips Sinkhorn for that module, and stores the inverse in `sinq_scale`. Modules that receive no usable activations or for which plain SINQ scores best keep the calibration-free path. Reload the saved model with `GPTQModel.load` as in the example above.
 
 The pre-pass supports both `torch.nn.Linear` and Transformers `Conv1D` projections. It transposes the `Conv1D` weight to the `[out_features, in_features]` layout for the scale search. If the model has no eligible targets after exclusions, GPT-QModel logs a warning and uses plain SINQ.
 
@@ -102,15 +104,17 @@ The pre-pass supports both `torch.nn.Linear` and Transformers `Conv1D` projectio
 | `codebook` | `"uniform"` | `"uniform"` fits an asymmetric affine grid. `"nf4"` requires `bits=4`; `"nf3"` requires `bits=3`. |
 | `awq` | `False` | Boolean. Set `True` for A-SINQ with `CalibrationConfig.dataset`. |
 | `awq_samples` | `16` | Positive integer. Maximum number of prepared calibration batches used by A-SINQ. At `batch_size=1` each batch contains one prepared sample. |
-| `awq_grid` | `20` | Integer of at least `2`. Number of A-SINQ scale candidates evaluated per target, in addition to plain SINQ. |
+| `awq_grid` | `20` | Integer of at least `2`. Number of A-SINQ scale candidates generated per target, in addition to plain SINQ. |
+| `awq_search` | `"two-stage"` | `"two-stage"` ranks candidates with a proxy and fully scores the top candidates for 1D uniform SINQ. `"full"` evaluates every grid candidate. 2D tiling and NF3/NF4 use the full grid. |
+| `awq_topk` | `4` | Positive integer. Maximum number of proxy-ranked candidates fully scored in two-stage mode, capped at `awq_grid`. |
 
 On the plain SINQ path, both scopes apply Sinkhorn to all the tiles of a module that passes the gate. If it fails and `gate_scope="group"`, the quantizer checks each tile in the selected geometry, including partial edge tiles. Tiles above the threshold or with non-finite kurtosis use the selected codebook without Sinkhorn and store a column multiplier of one. With `codebook="uniform"`, this is plain asymmetric RTN. Set `gate_scope="module"` for one decision per module.
 
-Try `SINQConfig(bits=3, group_size=128, tiling_mode="2d")` to compare square tiles against the 1D default on your model. The [2D tiling benchmark](https://github.com/ModelCloud/GPTQModel/blob/1c34e2fbbf75739a19fb7921544370897431c0ff/docs/sinq.md#two-dimensional-tiling-ab) saw lower perplexity for both tested models at 3-bit with group size 128, mixed results at other settings, and 1.2× to 3.5× longer quantization times across the sweep.
+Try `SINQConfig(bits=3, group_size=128, tiling_mode="2d")` to compare square tiles against the 1D default on your model. The [2D tiling benchmark](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/docs/sinq.md#two-dimensional-tiling-ab) saw lower perplexity for both tested models at 3-bit with group size 128, mixed results at other settings, and 1.2× to 3.5× longer quantization times across the sweep.
 
 `QuantizeConfig(method="sinq", ...)` also constructs a `SINQConfig`. SINQ uses `torch.int32` packing, `sym=False`, and `desc_act=False`. It validates any supplied `mse` value before disabling MSE search. Per-module `dynamic` rules can set the group size or exclude modules. With the uniform grid, they can also select the bit width. Set the codebook and Sinkhorn controls on the run-level config. For example, use `SINQConfig(bits=3, codebook="nf3")` for NF3. See [QuantizeConfig Reference](QuantizeConfig-Reference#sinqconfig).
 
-The NF3 and NF4 quantization step has a floor based on the tile magnitude and the checkpoint's smallest positive FP16 scale (`2**-24`). This preserves resolution for small weights, including tiles rescaled by A-SINQ, and keeps the step positive for constant weights. The fit rescales extreme tiles before centering to keep the calculation within FP32 range. A tile whose resulting scale or reconstructed values still exceed FP32 range raises `ValueError` during quantization. [Codebook fit](https://github.com/ModelCloud/GPTQModel/blob/1c34e2fbbf75739a19fb7921544370897431c0ff/gptqmodel/quantization/sinq.py)
+The NF3 and NF4 quantization step has a floor based on the tile magnitude and the checkpoint's smallest positive FP16 scale (`2**-24`). This preserves resolution for small weights, including tiles rescaled by A-SINQ, and keeps the step positive for constant weights. The fit rescales extreme tiles before centering to keep the calculation within FP32 range. A tile whose resulting scale or reconstructed values still exceed FP32 range raises `ValueError` during quantization. [Codebook fit](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/gptqmodel/quantization/sinq.py)
 
 ## Checkpoint layout and compatibility
 
@@ -124,13 +128,13 @@ With NF3 or NF4, `qweight` holds codebook indices and `qzeros` is a placeholder.
 
 Fresh quantization writes `sinq_scale` in FP32. The loader also accepts FP16 or BF16 with the same shape and requires finite, positive values. Both in-memory and file-based dequantization apply the column scale when reconstructing the dense weight. The config stores `tiling_mode` at the top level and under `meta.weight_only`. Checkpoints without this field default to 1D. With `group_size=-1`, all input channels share one affine group and the packer derives an all-zero `g_idx` if you omit it.
 
-When A-SINQ is enabled, the saved config records `awq`, `awq_samples`, and `awq_grid` at the top level and under `meta.weight_only`. Loading uses the saved scales and needs no calibration data.
+When A-SINQ is enabled, the saved config records `awq`, `awq_samples`, `awq_grid`, `awq_search`, and `awq_topk` at the top level and under `meta.weight_only`. These are run-level settings. Loading uses the saved scales and needs no calibration data.
 
 Saved metadata uses `quant_method: "gptqmodel_sinq"` and `"sinq"` for the method and format. The writer adds `"gptqmodel": {"load_with": "GPTQModel.load", "hf_compatible": false}` inside `config.json`'s `quantization_config` and at the top level of `quantize_config.json`. Transformers' SINQ reader expects a separate `W_q` / `meta` layout. See [Hugging Face integration](HuggingFace-Integration#gpt-qmodel-only-quant_method-names).
 
 ## Source and further reading
 
-- [SINQ implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/1c34e2fbbf75739a19fb7921544370897431c0ff/docs/sinq.md)
-- [Quantizer](https://github.com/ModelCloud/GPTQModel/blob/1c34e2fbbf75739a19fb7921544370897431c0ff/gptqmodel/quantization/sinq.py) and [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/1c34e2fbbf75739a19fb7921544370897431c0ff/gptqmodel/nn_modules/qlinear/sinq.py)
-- [A-SINQ calibration and scale search](https://github.com/ModelCloud/GPTQModel/blob/1c34e2fbbf75739a19fb7921544370897431c0ff/gptqmodel/quantization/sinq_awq.py)
+- [SINQ implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/docs/sinq.md)
+- [Quantizer](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/gptqmodel/quantization/sinq.py) and [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/gptqmodel/nn_modules/qlinear/sinq.py)
+- [A-SINQ calibration and scale search](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/gptqmodel/quantization/sinq_awq.py)
 - [Packing formats and compatibility](Packing-Formats-and-Compatibility#sinq)

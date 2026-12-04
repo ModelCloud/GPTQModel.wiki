@@ -48,6 +48,8 @@ Gain-centroid fitting is deterministic for the same weights and configuration. A
 
 Use `TetraConfig(...)` or `QuantizeConfig(method="tetra", ...)`. Tetra fixes `bits=2`, `group_size=-1`, `desc_act=False`, and `sym=True`. Each code covers 24 weights regardless of the `group_size` sentinel.
 
+Each selected projection must have a positive input width whose odd factor is at most 255. Compute the odd factor by dividing the width by the largest power of two that divides it. For example, width 4,096 has odd factor 1 and width 4,080 has odd factor 255, while width 4,095 exceeds the limit. Tetra checks this before constructing the rotation, and both Torch and Triton backends enforce it during kernel validation. The bound limits the dense `k × k` rotation matrix stored per projection and its QR construction cost. Use `dynamic` exclusions to keep incompatible projections dense. [Rotation width validation](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/gptqmodel/quantization/tetra_codec.py)
+
 Set Tetra options on the run-level config. To keep a projection dense, use a `dynamic` exclusion such as `dynamic={"-:proj": {}}`. New configs reject per-module override values. Loading an older config discards those values and preserves the matching rules.
 
 | Field | Default | Behavior |
@@ -73,7 +75,9 @@ For an interrupted quantization run, Tetra supports layer-boundary continuation 
 
 Casting the model to FP16 or BF16 before its first forward preserves FP32 storage for the Tetra row scales, gain centroids, rotation tensors, and optional tail and bias.
 
-With eight or fewer PyTorch intra-op threads on CPU, the Torch kernel decodes and multiplies one output-row tile at a time. It targets 4 MiB of temporary FP32 decoded weights per tile, with a minimum of one output row. Larger CPU thread pools and accelerator devices decode the full packed portion of the projection in one operation per forward. [Portable decoder](https://github.com/ModelCloud/GPTQModel/blob/137795beb3ea11d3a658628a31ad847dc340c84b/docs/tetra.md#portable-decoder)
+With eight or fewer PyTorch intra-op threads on CPU, the Torch kernel decodes and multiplies one output-row tile at a time. It targets 4 MiB of temporary FP32 decoded weights per tile, with a minimum of one output row. Larger CPU thread pools and accelerator devices decode the full packed portion of the projection in one operation per forward. [Portable decoder](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/docs/tetra.md#portable-decoder)
+
+Within each runtime decode, canonical-point lookup is vectorized in blocks of up to 1,024 packed words to bound the gather-index scratch. The decoder builds the FP32 point matrix once and scales it in place using the gain centroid and row scale. [Runtime codec](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/gptqmodel/quantization/tetra_codec.py)
 
 On NVIDIA CUDA or AMD ROCm with the `triton` package installed, set `backend=BACKEND.TETRA_TRITON` (or `backend="tetra_triton"`) in the reload example to opt into the fused kernel. It reads the same checkpoint and combines activation rotation, 48-bit code decoding, and matrix multiplication in one launch. It accepts FP16, BF16, and FP32 activations, accumulates in FP32, and returns the input dtype. This backend runs eagerly. A layer falls back to the portable Torch kernel if its padded input width exceeds 8,192 columns or its rotation requires more than 128 padded chunks.
 
@@ -83,5 +87,5 @@ The encoder uses lexicographic rank order to break ties at the code table cutoff
 
 ## Source and further reading
 
-- [Tetra implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/137795beb3ea11d3a658628a31ad847dc340c84b/docs/tetra.md)
-- [Tetra quantizer](https://github.com/ModelCloud/GPTQModel/blob/137795beb3ea11d3a658628a31ad847dc340c84b/gptqmodel/quantization/tetra.py), [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/137795beb3ea11d3a658628a31ad847dc340c84b/gptqmodel/nn_modules/qlinear/tetra_torch.py), and [Triton kernel](https://github.com/ModelCloud/GPTQModel/blob/137795beb3ea11d3a658628a31ad847dc340c84b/gptqmodel/nn_modules/qlinear/tetra_triton.py)
+- [Tetra implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/docs/tetra.md)
+- [Tetra quantizer](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/gptqmodel/quantization/tetra.py), [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/gptqmodel/nn_modules/qlinear/tetra_torch.py), and [Triton kernel](https://github.com/ModelCloud/GPTQModel/blob/67e956812493e2eb2d1b1129fdac85e9d2634443/gptqmodel/nn_modules/qlinear/tetra_triton.py)
