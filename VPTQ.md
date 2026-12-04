@@ -88,7 +88,7 @@ This uses a supported model from the repository's VPTQ example. Access to the mo
 
 ```python
 import torch
-from datasets import load_dataset
+from datashoal.hf_compat import load_dataset
 from gptqmodel import CalibrationConfig, GPTQModel
 from gptqmodel.quantization import VPTQConfig
 from gptqmodel.utils.backend import BACKEND
@@ -96,11 +96,14 @@ from gptqmodel.utils.backend import BACKEND
 model_id = "meta-llama/Llama-3.2-1B-Instruct"
 output_path = "Llama-3.2-1B-Instruct-VPTQ"
 
-calibration = load_dataset(
+dataset = load_dataset(
     "allenai/c4",
     data_files="en/c4-train.00001-of-01024.json.gz",
+    local_only=False,
     split="train",
-).select(range(256))["text"]
+    streaming=True,
+)
+calibration = [row["text"] for row in dataset.take(256)]
 
 qcfg = VPTQConfig(
     vector_lens=[-1, 8],
@@ -218,9 +221,9 @@ For length-`L` real weight vectors `vᵢ`, length-`L` codebook entries `cⱼ`, a
 
 Here `L` is the vector length down the output axis. In Hessian mode, `αᵢ` comes from the input column’s Hessian diagonal; uniform mode uses equal weights. A residual table adds a selected residual centroid `r[bᵢ]` to the selected main centroid: `v̂ᵢ = c[aᵢ] + r[bᵢ]`. Lloyd iteration and nearest-centroid assignment are local optimization steps, not proof of a global optimum.
 
-Nearest-centroid assignment preserves exact codebook matches even when another centroid differs by one storage ULP. Earlier expanded-distance arithmetic could erase that gap, store the neighboring index, and report a zero residual despite the mismatch. Assignment now uses direct squared differences for small problems and rechecks ambiguous candidates in larger searches. True ties choose the lowest codebook index, and the returned squared distance is computed directly from the selected centroid. Re-quantize from the source model to regenerate codebooks and indices affected by the earlier behavior. See the [assignment implementation](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/gptqmodel/quantization/vptq.py).
+Nearest-centroid assignment preserves exact codebook matches even when another centroid differs by one storage ULP. Earlier expanded-distance arithmetic could erase that gap, store the neighboring index, and report a zero residual despite the mismatch. Assignment now uses direct squared differences for small problems and rechecks ambiguous candidates in larger searches. True ties choose the lowest codebook index, and the returned squared distance is computed directly from the selected centroid. Re-quantize from the source model to regenerate codebooks and indices affected by the earlier behavior. See the [assignment implementation](https://github.com/ModelCloud/GPTQModel/blob/0c280a46599ee60d9fe0e97d90c90957c3003920/gptqmodel/quantization/vptq.py).
 
-Each Lloyd update divides a centroid’s weighted sum by its actual total weight, even when that total is tiny. For subnormal totals, it rescales the weights and divisor together to reduce underflow in the weighted products. A bucket with zero or negative total weight keeps its previous centroid. This fixes shrunken centroids when Hessian-weighted calibration assigns very small positive weights to a bucket. Re-quantize from the source model to regenerate affected codebooks. See the [weighted k-means implementation](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/gptqmodel/quantization/vptq.py).
+Each Lloyd update divides a centroid’s weighted sum by its actual total weight, even when that total is tiny. For subnormal totals, it rescales the weights and divisor together to reduce underflow in the weighted products. A bucket with zero or negative total weight keeps its previous centroid. This fixes shrunken centroids when Hessian-weighted calibration assigns very small positive weights to a bucket. Re-quantize from the source model to regenerate affected codebooks. See the [weighted k-means implementation](https://github.com/ModelCloud/GPTQModel/blob/0c280a46599ee60d9fe0e97d90c90957c3003920/gptqmodel/quantization/vptq.py).
 
 For real activation matrix `X` of shape `T × n`, weights `W` and reconstructed weights `Ŵ` of shape `m × n`, `H = XᵀX / T`, and `E = Ŵ − W`, the sequential compensation pass uses the input Hessian to account for error across columns. The reported normalized reconstruction loss is
 
@@ -229,9 +232,9 @@ For real activation matrix `X` of shape `T × n`, weights `W` and reconstructed 
 {\left|\operatorname{tr}(WHW^T)\right|},
 ```
 
-where `T` counts captured activation/token rows, `n` is the input width, and `m` is the output width. The loss uses the actual positive reference energy. For zero reference energy it reports zero when the error energy is also zero and positive infinity otherwise. Hessian preprocessing, normalization, and damping are described in the internals below. This loss is not perplexity, and disabling residuals does not disable Hessian compensation. See the [weighted k-means, sequential pass, and loss implementation](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/gptqmodel/quantization/vptq.py).
+where `T` counts captured activation/token rows, `n` is the input width, and `m` is the output width. The loss uses the actual positive reference energy. For zero reference energy it reports zero when the error energy is also zero and positive infinity otherwise. Hessian preprocessing, normalization, and damping are described in the internals below. This loss is not perplexity, and disabling residuals does not disable Hessian compensation. See the [weighted k-means, sequential pass, and loss implementation](https://github.com/ModelCloud/GPTQModel/blob/0c280a46599ee60d9fe0e97d90c90957c3003920/gptqmodel/quantization/vptq.py).
 
-Weighted k-means uses a local deterministic segment reduction for centroid sums and counts: stable bucket sorting followed by `torch.segment_reduce(..., "sum", lengths=...)` in FP64, rounded once to the source dtype. Each bucket reduces independently without floating-point atomics or a floating CUDA `cumsum`, which is itself nondeterministic. It does not toggle PyTorch's process-wide deterministic-algorithm setting, so a concurrent quantization worker's policy is preserved. With fixed inputs and seeds, repeated codebooks are bitwise reproducible on the same device; CUDA and ROCm codebooks need not match because their device `randperm` streams can differ. No new `VPTQConfig` option is required. See the [quantizer](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/gptqmodel/quantization/vptq.py).
+Weighted k-means uses a local deterministic segment reduction for centroid sums and counts: stable bucket sorting followed by `torch.segment_reduce(..., "sum", lengths=...)` in FP64, rounded once to the source dtype. Each bucket reduces independently without floating-point atomics or a floating CUDA `cumsum`, which is itself nondeterministic. It does not toggle PyTorch's process-wide deterministic-algorithm setting, so a concurrent quantization worker's policy is preserved. With fixed inputs and seeds, repeated codebooks are bitwise reproducible on the same device; CUDA and ROCm codebooks need not match because their device `randperm` streams can differ. No new `VPTQConfig` option is required. See the [quantizer](https://github.com/ModelCloud/GPTQModel/blob/0c280a46599ee60d9fe0e97d90c90957c3003920/gptqmodel/quantization/vptq.py).
 
 ### Method, format, and runtime identifiers
 
@@ -348,7 +351,7 @@ The actual group/outlier sizes are resolved separately for each layer's input wi
 
 ### Quantizer APIs
 
-`materialize_hessian(target_device=None)` is cumulative and repeatable: it merges pending per-device sums with the sample-weighted finalized `H2` rather than discarding prior capture or normalizing twice. Repeated calls with no new samples preserve statistics; a different target device receives a moved result without relocating the cached matrix. This also applies to QQQ's corresponding Hessian API. See [calibration materialization](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/docs/calibration-hessian-materialization.md).
+`materialize_hessian(target_device=None)` is cumulative and repeatable: it merges pending per-device sums with the sample-weighted finalized `H2` rather than discarding prior capture or normalizing twice. Repeated calls with no new samples preserve statistics; a different target device receives a moved result without relocating the cached matrix. This also applies to QQQ's corresponding Hessian API. See [calibration materialization](https://github.com/ModelCloud/GPTQModel/blob/0c280a46599ee60d9fe0e97d90c90957c3003920/docs/calibration-hessian-materialization.md).
 
 The source exposes these `VPTQ` method signatures:
 
@@ -399,7 +402,7 @@ Quantization needs FP64 Hessian accumulation and Cholesky support on its executi
 | Reconstruction | Restore original input order, undo normalization, and round consistently with stored codebook/model dtype |
 | Reporting | Return reconstructed replay weights, codebooks/indices/metadata, normalized Hessian-weighted loss, and stats |
 
-With `enable_norm=True, norm_dim=0`, the sequential error-feedback pass uses the transformed Hessian `D H D`, where `D` contains the per-input-channel normalization scales in the same order as any input permutation. This makes compensation minimize reconstruction error in the original weight space rather than biasing it toward channels with larger normalization factors. Both the first and residual passes use that Hessian; reported loss still uses the original Hessian after reconstruction. Per-output-row normalization (`norm_dim=1`) is a different geometry. See [normalization/error-feedback contracts](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/docs/checkpoint-and-runtime-contracts.md#6-vptq-per-channel-normalization).
+With `enable_norm=True, norm_dim=0`, the sequential error-feedback pass uses the transformed Hessian `D H D`, where `D` contains the per-input-channel normalization scales in the same order as any input permutation. This makes compensation minimize reconstruction error in the original weight space rather than biasing it toward channels with larger normalization factors. Both the first and residual passes use that Hessian; reported loss still uses the original Hessian after reconstruction. Per-output-row normalization (`norm_dim=1`) is a different geometry. See [normalization/error-feedback contracts](https://github.com/ModelCloud/GPTQModel/blob/0c280a46599ee60d9fe0e97d90c90957c3003920/docs/checkpoint-and-runtime-contracts.md#6-vptq-per-channel-normalization).
 
 `_weighted_kmeans()` seeds a device-local generator, initializes from a random permutation of training vectors, assigns nearest centroids in chunks, and updates centroids with weighted means. Empty clusters retain their previous centroids. The stopping condition compares inertia change to `kmeans_tol * max(abs(previous_inertia), epsilon)`.
 
@@ -593,7 +596,7 @@ For developers constructing `VPTQLinear` directly, its low-level defaults are no
 
 Torch inference unpacks indices, gathers main/residual/outlier centroids, removes padding, restores input order and normalization, then calls `F.linear` using the input dtype/device. Bias is converted to the activation dtype if needed; an adapter is applied afterward. Empty inputs return an appropriately shaped empty linear output.
 
-The Torch reader sums codebooks in FP32 before rounding the reconstruction. A BF16 forward with FP16 codebooks rounds directly to BF16, so a finite centroid sum above the FP16 limit stays usable. For FP16 activations, a conservative range check covers base/residual sums, outliers, and normalization. If the reconstruction may overflow FP16, the Torch path keeps the decode, product, and bias addition in FP32 with autocast disabled until the final FP16 cast. [Torch VPTQ reader](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/gptqmodel/nn_modules/qlinear/vptq_torch.py)
+The Torch reader sums codebooks in FP32 before rounding the reconstruction. A BF16 forward with FP16 codebooks rounds directly to BF16, so a finite centroid sum above the FP16 limit stays usable. For FP16 activations, a conservative range check covers base/residual sums, outliers, and normalization. If the reconstruction may overflow FP16, the Torch path keeps the decode, product, and bias addition in FP32 with autocast disabled until the final FP16 cast. [Torch VPTQ reader](https://github.com/ModelCloud/GPTQModel/blob/0c280a46599ee60d9fe0e97d90c90957c3003920/gptqmodel/nn_modules/qlinear/vptq_torch.py)
 
 Layer-local `optimize()` compiles the dequantization graph, **not its dense output**. It chooses `inductor` by default except on MPS (`aot_eager`). It skips the layer-local compile on NPU and when Python's GIL is actually disabled, avoiding a Dynamo cache race between layers. If the GIL is enabled on a free-threaded build, this gate does not skip compilation. Every forward still reconstructs weights from the live packed indices/codebooks without retaining a dense cache.
 
@@ -601,7 +604,7 @@ Portable `BACKEND.VPTQ_TORCH` still permits model-level `optimize()` and [automa
 
 ### CUDA dispatch
 
-`BACKEND.AUTO` prefers `VPTQ_CUDA` on a compatible NVIDIA device: its VPTQ format priority is **110**, above portable Torch's **100**. Validation probes the native runtime before selection, so an unavailable JIT extension falls back to `VPTQ_TORCH` during loading instead of failing on the first forward. Placements that require CPU execution use the portable implementation. Explicit `BACKEND.VPTQ_TORCH` remains available for reference comparisons; both backends read the same checkpoint. See [runtime selection](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/docs/vptq.md#inference-and-checkpoint-compatibility).
+`BACKEND.AUTO` prefers `VPTQ_CUDA` on a compatible NVIDIA device: its VPTQ format priority is **110**, above portable Torch's **100**. Validation probes the native runtime before selection, so an unavailable JIT extension falls back to `VPTQ_TORCH` during loading instead of failing on the first forward. Placements that require CPU execution use the portable implementation. Explicit `BACKEND.VPTQ_TORCH` remains available for reference comparisons; both backends read the same checkpoint. See [runtime selection](https://github.com/ModelCloud/GPTQModel/blob/0c280a46599ee60d9fe0e97d90c90957c3003920/docs/vptq.md#inference-and-checkpoint-compatibility).
 
 `VPTQCudaLinear.validate_once()` rejects ROCm with an actionable `NotImplementedError` pointing at `VPTQ_TORCH`: the extension is built from CUDA sources and CUDA-only intrinsics that hipcc cannot compile, and because ROCm exposes the CUDA device namespace, `torch.cuda.is_available()` alone cannot be the gate. AUTO on AMD GPUs therefore selects the portable `VPTQ_TORCH`.
 
@@ -619,7 +622,7 @@ The dispatch counts **flattened activation rows**, so `[batch, sequence, hidden]
 
 The four-row threshold is `_VPTQ_CUDA_FUSED_MAX_ROWS = 4`; it applies across vector lengths and outlier configurations in the Python dispatcher, not just the vector-length-4 optimized native case. A dtype mismatch selects the reconstruction route instead of the fused route. Optional bias and adapter application are preserved.
 
-Both Torch and CUDA wrappers narrow stored FP32 bias to FP16/BF16 only when all current values survive exactly. Otherwise the bias is added to an FP32 reduction before a single output cast, with autocast disabled; the CUDA wrapper bypasses its fused small-row route for that call. Exactly representable bias can still use the fused kernel, whose accumulation adds bias before output rounding. The value check is not cached, so in-place bias edits are respected. Compilation or CUDA graph capture conservatively chooses the wide route instead of performing the synchronizing exactness check. These precision rules do not change codebook storage or activation/output dtype. See [low-precision bias epilogues](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/docs/low-precision-bias-epilogue.md).
+Both Torch and CUDA wrappers narrow stored FP32 bias to FP16/BF16 only when all current values survive exactly. Otherwise the bias is added to an FP32 reduction before a single output cast, with autocast disabled; the CUDA wrapper bypasses its fused small-row route for that call. Exactly representable bias can still use the fused kernel, whose accumulation adds bias before output rounding. The value check is not cached, so in-place bias edits are respected. Compilation or CUDA graph capture conservatively chooses the wide route instead of performing the synchronizing exactness check. These precision rules do not change codebook storage or activation/output dtype. See [low-precision bias epilogues](https://github.com/ModelCloud/GPTQModel/blob/0c280a46599ee60d9fe0e97d90c90957c3003920/docs/low-precision-bias-epilogue.md).
 
 The fused route reads packed indices/codebooks without first materializing a persistent full weight. The larger-row route temporarily reconstructs a dense weight once for that forward so GEMM can reuse it across rows. It does **not** cache the dense result between calls. Do not describe the backend as fused for every batch size or as uniformly avoiding temporary dense allocations.
 
@@ -757,7 +760,7 @@ The script reports synchronized GPU-event timing and wall-clock latency, includi
 
 ## Source files
 
-Configuration and backend behavior were checked against [`c5b5c45dd`](https://github.com/ModelCloud/GPTQModel/tree/c5b5c45dd26833ea9390360252895fe1bea1d560/). Source citations use that implementation revision; they do not establish current hardware benchmark qualification. Key source paths:
+Configuration and backend behavior were checked against [`0c280a465`](https://github.com/ModelCloud/GPTQModel/tree/0c280a46599ee60d9fe0e97d90c90957c3003920/). Source citations use that implementation revision; they do not establish current hardware benchmark qualification. Key source paths:
 
 | Path | Responsibility |
 | --- | --- |
