@@ -69,6 +69,8 @@ For an interrupted quantization run, Tetra supports layer-boundary continuation 
 
 Casting the model to FP16 or BF16 before its first forward preserves FP32 storage for the Tetra row scales, gain centroids, rotation tensors, and optional tail and bias.
 
+With eight or fewer PyTorch intra-op threads on CPU, the Torch kernel decodes and multiplies one output-row tile at a time. It targets 4 MiB of temporary FP32 decoded weights per tile, with a minimum of one output row. Larger CPU thread pools and accelerator devices decode the full packed portion of the projection in one operation per forward. [Portable decoder](https://github.com/ModelCloud/GPTQModel/blob/e036bc996ddae8eb4342f225381b66ad211a4e15/docs/tetra.md#portable-decoder)
+
 On NVIDIA CUDA or AMD ROCm with the `triton` package installed, set `backend=BACKEND.TETRA_TRITON` (or `backend="tetra_triton"`) in the reload example to opt into the fused kernel. It reads the same checkpoint and combines activation rotation, 48-bit code decoding, and matrix multiplication in one launch. It accepts FP16, BF16, and FP32 activations, accumulates in FP32, and returns the input dtype. This backend runs eagerly. A layer falls back to the portable Torch kernel if its padded input width exceeds 8,192 columns or its rotation requires more than 128 padded chunks.
 
 Pass the same `backend` argument to `model.quantize(...)` to select the Triton runtime for the newly packed layers in the live model.
@@ -77,5 +79,5 @@ The encoder uses lexicographic rank order to break ties at the code table cutoff
 
 ## Source and further reading
 
-- [Tetra implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/9ae77ad307c56dd44d1cd03050b68c45f4be8cd3/docs/tetra.md)
-- [Tetra quantizer](https://github.com/ModelCloud/GPTQModel/blob/9ae77ad307c56dd44d1cd03050b68c45f4be8cd3/gptqmodel/quantization/tetra.py), [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/9ae77ad307c56dd44d1cd03050b68c45f4be8cd3/gptqmodel/nn_modules/qlinear/tetra_torch.py), and [Triton kernel](https://github.com/ModelCloud/GPTQModel/blob/9ae77ad307c56dd44d1cd03050b68c45f4be8cd3/gptqmodel/nn_modules/qlinear/tetra_triton.py)
+- [Tetra implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/e036bc996ddae8eb4342f225381b66ad211a4e15/docs/tetra.md)
+- [Tetra quantizer](https://github.com/ModelCloud/GPTQModel/blob/e036bc996ddae8eb4342f225381b66ad211a4e15/gptqmodel/quantization/tetra.py), [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/e036bc996ddae8eb4342f225381b66ad211a4e15/gptqmodel/nn_modules/qlinear/tetra_torch.py), and [Triton kernel](https://github.com/ModelCloud/GPTQModel/blob/e036bc996ddae8eb4342f225381b66ad211a4e15/gptqmodel/nn_modules/qlinear/tetra_triton.py)
