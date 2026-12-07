@@ -13,6 +13,7 @@
 - [Installation and version boundaries](#installation-and-version-boundaries)
 - [🔬 Go deeper: HTTP contract and engine adapters](#-go-deeper-http-contract-and-engine-adapters)
 - [Built-in OpenAI-like HTTP server](#built-in-openai-like-http-server)
+- [Continuous generation](#continuous-generation)
 - [External-runtime checkpoint compatibility](#external-runtime-checkpoint-compatibility)
 - [vLLM integration](#vllm-integration)
 - [SGLang integration](#sglang-integration)
@@ -35,19 +36,19 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 | Path | What GPT-QModel provides | What it does not provide |
 |---|---|---|
-| `model.serve()` | A small FastAPI/Uvicorn HTTP shim around an already-loaded model's `generate()`, with optional bearer-token authentication and a `chat.completion` response shape. | Streaming/SSE, an engine scheduler or request batching, TLS configuration, and the rest of the OpenAI API surface (`/v1/models`, text completions, embeddings, Responses). |
+| `model.serve()` | A small FastAPI/Uvicorn HTTP shim with optional bearer-token authentication, a `chat.completion` response shape, and [opt-in continuous batching](#continuous-generation) for native text generation. | Streaming/SSE, TLS configuration, and the rest of the OpenAI API surface (`/v1/models`, text completions, embeddings, Responses). |
 | `BACKEND.VLLM` | Checkpoint loading into a vLLM `LLM`, HF-style sampling conversion, prompt/token handling, and a token-tensor result adapter. | Starting vLLM's HTTP server or full compatibility with every HF generation kwarg. |
 | `BACKEND.SGLANG` | Checkpoint loading into SGLang `Engine` or legacy `Runtime`, runtime-option normalization, prompt/token handling, and text extraction. | Starting SGLang's HTTP server or making legacy Runtime support every Engine feature. |
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`b48a7ecf6`](https://github.com/ModelCloud/GPTQModel/tree/b48a7ecf6c994b92f38fabd180a239d9db9dacaf). [Loading and Inference](Loading-and-Inference) covers the common load API. [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`3018cb76f`](https://github.com/ModelCloud/GPTQModel/tree/3018cb76f12f042ba0d50b69b799c0ac8a354364). [Loading and Inference](Loading-and-Inference) covers the common load API. [Inference Backends](Inference-Backends) covers backend selection.
 
 ## 🧭 Choose the service boundary
 
 | Need | Choose this when | Consider another path when |
 | --- | --- | --- |
-| Small local HTTP integration | `model.serve()` has the endpoint/auth shape you need | You need streaming, batching, request scheduling, TLS configuration, or a complete OpenAI API |
+| Small local HTTP integration | `model.serve()` has the endpoint/auth shape you need | You need streaming, continuous batching with HTTP sampling controls, TLS configuration, or a complete OpenAI API |
 | vLLM inside Python | Your format/runtime satisfies the vLLM adapter gates | You want HTTP serving; use that engine's own server separately |
 | SGLang inside Python | Your format/runtime satisfies the SGLang adapter gates | You expect HF-compatible token-tensor output; this adapter returns text |
 
@@ -105,14 +106,14 @@ For a background application, use `async_mode=True`, wait with `serve_wait_until
 Next: [checkpoint compatibility](#external-runtime-checkpoint-compatibility), [quality validation](Evaluation), or the [built-in limitations](#response-schema-and-compatibility).
 
 
-Implementation references for the [built-in server](https://github.com/ModelCloud/GPTQModel/blob/b48a7ecf6c994b92f38fabd180a239d9db9dacaf/gptqmodel/utils/openai_server.py), [vLLM adapter](https://github.com/ModelCloud/GPTQModel/blob/b48a7ecf6c994b92f38fabd180a239d9db9dacaf/gptqmodel/utils/vllm.py), [SGLang adapter](https://github.com/ModelCloud/GPTQModel/blob/b48a7ecf6c994b92f38fabd180a239d9db9dacaf/gptqmodel/utils/sglang.py), and [server exposure controls](https://github.com/ModelCloud/GPTQModel/blob/b48a7ecf6c994b92f38fabd180a239d9db9dacaf/docs/openai-server-exposure.md).
+Implementation references for the [built-in server](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/utils/openai_server.py), [vLLM adapter](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/utils/vllm.py), [SGLang adapter](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/utils/sglang.py), and [server exposure controls](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/docs/openai-server-exposure.md).
 
 <!-- workflow:start -->
 ## Workflow at a glance
 
 ![Three separate serving paths. Choose the local HTTP shim or an in-process engine adapter.](https://raw.githubusercontent.com/wiki/ModelCloud/GPTQModel/assets/diagrams/serving.svg)
 
-**Reading the diagram:** Lanes are alternatives. The HTTP shim dispatches through `model.generate()` and can sit on an adapter; legacy SGLang Runtime accepts text only.
+By default, the HTTP shim dispatches through `model.generate()` and can sit on an adapter. Legacy SGLang Runtime accepts text only.
 
 <details>
 <summary>Text version of the workflow</summary>
@@ -128,7 +129,7 @@ Implementation references for the [built-in server](https://github.com/ModelClou
 
 ## Installation and version boundaries
 
-Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/b48a7ecf6c994b92f38fabd180a239d9db9dacaf/docs/engine-extras.md).
+Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/docs/engine-extras.md).
 
 | Component | Declared extra/dependencies at this revision | Missing-package behavior |
 |---|---|---|
@@ -164,7 +165,8 @@ def serve(self,
            port: int = 80,
            async_mode: bool = False,
            api_key: Optional[Union[str, List[str]]] = None,
-           allowed_hosts: Optional[List[str]] = None):
+           allowed_hosts: Optional[List[str]] = None,
+           continuous_batching: bool = False):
 
 def serve_shutdown(self):
 
@@ -174,7 +176,8 @@ def serve_wait_until_ready(self, timeout: int = 30, check_interval: float = 0.1)
 `OpenAiServer` takes the key at construction and has a different asynchronous default:
 
 ```python
-def __init__(self, model, api_key: str = None, allowed_hosts: list = None):
+def __init__(self, model, api_key: str = None, allowed_hosts: list = None,
+             continuous_batching: bool = False):
 
 def start(self, host: str = "127.0.0.1", port: int = 80, async_mode: bool = True):
 
@@ -190,6 +193,7 @@ def wait_until_ready(self, timeout: int = 30, check_interval: float = 0.1):
 | `async_mode` | `False` | False runs Uvicorn synchronously and blocks; true starts a **non-daemon** thread. |
 | `api_key` | `None` | Bearer key or list of keys for the inference routes. `None` falls back to `GPTQMODEL_OPENAI_API_KEY`; an explicit empty list disables authentication even when the variable is set. Blank entries are dropped. |
 | `allowed_hosts` | `None` | Override the default allowed HTTP Host names. See [authentication, health, and shutdown policy](#authentication-health-and-shutdown-policy). |
+| `continuous_batching` | `False` | Enable the [native continuous batcher](#continuous-generation) for compatible text-generation chat requests. |
 | Readiness `timeout` | `30` seconds | Deadline waiting for `uvicorn_server.started`. |
 | Readiness `check_interval` | `0.1` seconds | Poll interval for that flag. |
 
@@ -199,7 +203,7 @@ These are Python method arguments. `openai_server.py` does not define a standalo
 
 When at least one key is configured, a pure-ASGI `AuthenticationMiddleware` requires `Authorization: Bearer <key>` on every path under `/v1`, `/v2`, and `/inference`; failures return `401` with `WWW-Authenticate: Bearer`. `/`, `/health`, and CORS `OPTIONS` preflight stay open. Keys are SHA-256 digested before a constant-work `secrets.compare_digest` loop, so neither key length nor which entry matched is exposed. `OpenAiServer.start()` **refuses** a non-loopback bind without a key, raising `ValueError` before Uvicorn starts.
 
-Loopback listeners accept only `Host` names `localhost`, `127.0.0.1`, and `::1` by default, protecting against DNS rebinding. An explicitly authenticated non-loopback bind accepts any host by default. Direct `OpenAiServer(..., allowed_hosts=[...])` construction can narrow that policy; `model.serve()` does not expose that constructor argument. Bodies larger than **1 MiB**, including chunked bodies without a declared length, receive HTTP 413.
+Loopback listeners accept only `Host` names `localhost`, `127.0.0.1`, and `::1` by default, protecting against DNS rebinding. An explicitly authenticated non-loopback bind accepts any host by default. Pass `allowed_hosts=[...]` to `model.serve()` or `OpenAiServer(...)` to narrow that policy. Bodies larger than **1 MiB**, including chunked bodies without a declared length, receive HTTP 413.
 
 `GET /shutdown` is privileged: with keys configured it accepts only a valid bearer token; without keys it accepts loopback callers only, because any browser page open on the host could otherwise issue a cross-site GET. Other callers get HTTP 403.
 
@@ -245,7 +249,7 @@ class OpenAiRequest(BaseModel):
 | `n` | `1` | Range 1–16; passed as `num_return_sequences`. `n != 1` with `temperature=0` is rejected with HTTP 400 because Transformers refuses multiple greedy sequences. |
 | `stop` | `None` | String or list of strings; empty entries are dropped. Native generation gets `stop_strings` plus the tokenizer; runtime adapters get the OpenAI-style `stop` argument. Matched text is trimmed from the response. |
 | `stream` | `False` | False is accepted; True returns HTTP 400 because streaming is not implemented. |
-| `seed` | `None` | Forwarded to external runtime adapters. Native Transformers generation captures, seeds and restores CPU/already-initialized accelerator RNG state inside the generation lock, including restoration on failure. |
+| `seed` | `None` | Forwarded to external runtime adapters. On the standard native generation route, GPT-QModel captures, seeds and restores CPU/already-initialized accelerator RNG state inside the generation lock. The continuous greedy route does not use a seed. |
 
 Requests that fail the Pydantic schema checks, including unknown request fields or more than 256 messages, return HTTP 422. Message objects and content parts are checked inside the route. Backend validation failures return HTTP 500 with `detail=str(exception)`.
 
@@ -279,7 +283,7 @@ The implementation supplies a UUID string ID and Unix timestamp. `finish_reason`
 
 ### Tokenizer and generation pipeline
 
-The built-in server accepts `messages[].content` as plain text or an array of OpenAI text parts such as `[{"type": "text", "text": "Hello"}]`. It concatenates the text in order without inserting separators before applying the chat template. The array can also contain plain strings, and a part object with a string `text` field can omit `type`. Missing or null content becomes an empty string. Malformed message objects or content parts and non-text parts such as `image_url` return HTTP 400. [Message normalization](https://github.com/ModelCloud/GPTQModel/blob/b48a7ecf6c994b92f38fabd180a239d9db9dacaf/gptqmodel/utils/openai_server.py)
+The built-in server accepts `messages[].content` as plain text or an array of OpenAI text parts such as `[{"type": "text", "text": "Hello"}]`. It concatenates the text in order without inserting separators before applying the chat template. The array can also contain plain strings, and a part object with a string `text` field can omit `type`. Missing or null content becomes an empty string. Malformed message objects or content parts and non-text parts such as `image_url` return HTTP 400. [Message normalization](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/utils/openai_server.py)
 
 The route passes the normalized messages to the tokenizer:
 
@@ -291,7 +295,7 @@ model_inputs = self.tokenizer.apply_chat_template(
 )
 ```
 
-It supports a tensor or a mapping-like tokenizer result exposing `.to(...)` and `input_ids`, moves the result to `self.model.device`, and determines the prompt length from token IDs. The endpoint is a synchronous `def`, so it runs in the threadpool instead of stalling the event loop, and a `threading.Lock` admits one generation at a time. It then invokes the wrapper with:
+It supports a tensor or a mapping-like tokenizer result exposing `.to(...)` and `input_ids`, moves the result to `self.model.device`, and determines the prompt length from token IDs. The synchronous endpoint runs in a threadpool. With the default `continuous_batching=False`, a `threading.Lock` admits one `model.generate()` call at a time with these arguments:
 
 | Generation argument | Value |
 |---|---|
@@ -307,7 +311,7 @@ A tensor result is sliced as `outputs[:, prompt_length:]` and decoded with `batc
 
 Important consequences:
 
-- The shim dispatches through `model.generate()`, so it also serves `GPTQModel.load(..., backend=BACKEND.VLLM or SGLang)` wrappers: adapters get `max_new_tokens` and the OpenAI-style `stop` argument, and their text/`GenerationResult` returns are coerced. Feature depth still trails the engines' own servers — no streaming, engine-specific sampling parity, or `/v1/models`.
+- The default route also serves wrappers loaded with `BACKEND.VLLM` or `BACKEND.SGLANG`. Adapters get `max_new_tokens` and the OpenAI-style `stop` argument, and their text or `GenerationResult` returns are coerced.
 - `temperature=0` with `n != 1` is rejected with HTTP 400 before generation instead of surfacing a Transformers error.
 - A valid model-specific chat template is required. Arbitrary multimodal message parts or tool schemas are not normalized by this route.
 
@@ -315,11 +319,56 @@ Important consequences:
 
 `wait_until_ready()` polls the Uvicorn `started` flag, sleeping for the configured interval, and raises `TimeoutError` after the deadline. Call it after starting the server. This indicates that Uvicorn started, not that a GPU warmup or test completion succeeded.
 
-`model.serve_shutdown()` and `GET /shutdown` request Uvicorn exit and release the server's references to the model and tokenizer. The Python wrapper also clears `model.server`. Requests that already hold the model can finish. A chat request that reaches the handler after those references are cleared receives HTTP 503. The server releases its references when Uvicorn exits on its own as well. A model reference held by the application keeps the model loaded.
+`model.serve_shutdown()` and `GET /shutdown` request Uvicorn exit and release the server's references to the model and tokenizer. The Python wrapper also clears `model.server`. Requests already running via `model.generate()` can finish. Continuous batching shutdown closes the worker and cancels outstanding futures. A chat request that reaches the handler after those references are cleared receives HTTP 503. The server releases its references when Uvicorn exits on its own as well. A model reference held by the application keeps the model loaded.
 
 Shutdown is asynchronous with respect to the server thread and socket. The non-daemon server thread can keep the process alive until Uvicorn exits. Calling `model.serve_shutdown()` again is safe.
 
-The synchronous endpoint runs in the threadpool and the lock admits one generation at a time; concurrent requests queue rather than batch. This code provides no batching scheduler, rate limiting, TLS, or CORS policy beyond the bearer gate described above. Bind to a trusted/local interface or place it behind a properly configured service boundary — when no API key is configured, generation is unauthenticated and `/shutdown` accepts any loopback caller.
+The server provides no rate limiting, TLS, or CORS policy beyond the bearer gate described above. Bind to a trusted local interface or place it behind a properly configured service boundary. Without an API key, generation is unauthenticated and `/shutdown` accepts any loopback caller.
+
+## Continuous generation
+
+Use a supported native generation head in evaluation mode with unquantized KV. The model must be resident on a single CPU or GPU exposed as a PyTorch `cuda` device, with CPU-offload hooks absent. Support depends on the loaded generation head and its forward/cache interface. For example, Llama and Qwen3 support text decoding. The scheduler also supports eligible encoder-decoder, multimodal, recurrent, and diffusion heads.
+
+### Python API
+
+```python
+with model.continuous_batcher() as batcher:
+    first = batcher.submit([1, 42, 73], max_new_tokens=32, eos_token_ids=[2])
+    second = batcher.submit([1, 42, 91], max_new_tokens=16, eos_token_ids=[2])
+    first_tokens = first.result()
+    second_tokens = second.result()
+```
+
+Text submissions need a nonempty prompt of token IDs and a positive `max_new_tokens`. They return a cancellable future for the new tokens. To drive the loop yourself, use `model.continuous_dispatch()`, submit with a unique request ID as the first argument, and call `step()` to receive `(request_id, token_id, finished)` events for text generation.
+
+| Argument | Default | Applies to |
+| --- | --- | --- |
+| `max_batch_size` | `8` | Active request limit. Each step groups compatible requests for execution. |
+| `page_size` | `16` | Cache page size for paged dispatch, including diffusion and standalone MusicGen decoders. |
+| `max_prefix_pages` | `256` | Bounds the reusable page index for eligible autoregressive text requests, in addition to active KV storage. Use `0` to disable sharing. |
+| `generation_kwargs` | `None` | Native sampler options for diffusion and standalone MusicGen decoders. Ordinary autoregressive text selects tokens greedily. |
+
+For eligible text requests, matching prefixes can reuse completed pages, while each request owns its partial page. Some attention backends gather pages into temporary tensors. Models that require the whole prompt in one forward keep private state. Recurrent and hybrid models preserve recurrent state across steps. BLT recomputes its growing prefix because new bytes can change earlier patch boundaries.
+
+### Conditioned and model-specific requests
+
+For a supported decoder-only multimodal model, pass the processor's mapping with the corresponding text tokens:
+
+```python
+inputs = processor(text=prompt, images=image, return_tensors="pt")
+with model.continuous_batcher() as batcher:
+    tokens = batcher.submit(
+        inputs["input_ids"][0], processor_inputs=inputs, max_new_tokens=32
+    ).result()
+```
+
+For an encoder-decoder model, submit the decoder prompt, typically `[decoder_start_token_id]`, and pass the encoder inputs in `processor_inputs`. Conditioned requests retain private pages, positional state, and encoder outputs. LocateAnything dispatch uses the greedy language head. Use the model's native generation method for multi-token localization.
+
+Diffusion dispatch emits committed tokens using the model's native refinement rules. Parakeet RNN-T and TDT return transcription tokens and durations. Standalone MusicGen and MusicGen Melody decoders return aligned codebook frames. These audio schedulers expose completion events through `step()`. [Dispatch model resolver](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/models/dispatch.py) · [Dispatcher selection](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/models/base.py)
+
+### HTTP chat requests
+
+Start `model.serve(continuous_batching=True)` with a compatible text-generation model. The endpoint accepts one tokenized text prompt per request with `temperature=0`, `n=1`, and no `stop` strings, and returns a regular non-streaming chat completion. Requests for sampling, multiple choices, or stop strings receive HTTP 400. For an encoder-decoder text request, the server uses the rendered prompt as encoder input and takes the decoder start token from the generation config or model config.
 
 ## External-runtime checkpoint compatibility
 
@@ -596,6 +645,8 @@ Legacy default-backend registration is process-global behavior; do not assume th
 | `gptqmodel/utils/vllm.py` | Optional import/version diagnostics, vLLM construction, config/device compatibility, sampling conversion, input/mask normalization, padded token results. |
 | `gptqmodel/utils/sglang.py` | Optional import diagnostics, Engine/Runtime selection, runtime aliases, sampling conversion, legacy frontend restrictions, text extraction. |
 | `gptqmodel/models/base.py` | `serve*`, `generate`, `_generate_with_runtime`, tokenizer wrapper. |
+| `gptqmodel_torch/dispatch.py` | Paged KV, prefix reuse, manual stepping, and the continuous batching worker. |
+| `gptqmodel/models/dispatch.py`, `gptqmodel_torch/conditional_dispatch.py` | Model selection, cache interfaces, and per-request processor and rotary state. |
 | `gptqmodel/models/loader.py` | External format gates, checkpoint/tokenizer resolution, engine kwargs and wrapper creation. |
 | `gptqmodel/models/auto.py` | Public loader dispatch. |
 | `gptqmodel/utils/backend.py` | External backend enum values and normalization. |

@@ -1,4 +1,4 @@
-# TurboQuant
+# TurboQuant and SealKV
 
 <!-- navigation:start -->
 [🏠 Home](Home) · [🧭 Choose a method](Choosing-a-Method-and-Dtype) · [🚀 Quickstart](Installation-and-Quickstart) · [🧰 Help](Troubleshooting-and-FAQ)
@@ -9,12 +9,13 @@
 - [Enable TurboQuant](#enable-turboquant)
 - [Configuration](#configuration)
 - [Attention and generation support](#attention-and-generation-support)
+- [SealKV](#sealkv)
 - [Source and further reading](#source-and-further-reading)
 
 </details>
 <!-- navigation:end -->
 
-TurboQuant compresses the key/value cache that grows with context during standard softmax attention. Enable it per loaded model for generation with dense or quantized weights. The policy lives in memory for the current session. Saved weights and checkpoint metadata are unchanged.
+TurboQuant and SealKV compress the key/value cache that grows with context during standard softmax attention. Both work with dense or quantized weights on supported models. GPT-QModel keeps the cache policy on the loaded model for the current session.
 
 ## Enable TurboQuant
 
@@ -22,11 +23,11 @@ TurboQuant compresses the key/value cache that grows with context during standar
 from gptqmodel import GPTQModel, TurboQuantConfig
 
 policy = TurboQuantConfig(key_bits=4, value_bits=3)
-model = GPTQModel.load("Qwen/Qwen3-0.6B", kv_quant=policy)
+model = GPTQModel.load("Qwen/Qwen3-0.6B", kv=policy)
 output = model.generate("Explain grouped-query attention.", max_new_tokens=64)
 ```
 
-TurboQuant is off by default. Call `model.enable_kv_quant(policy)` to enable it after loading or `model.enable_kv_quant(None)` to use the ordinary cache for new generations. Set the policy before creating the cache. To manage the cache yourself, create a `TurboQuantDynamicCache` with `gptqmodel.utils.turboquant.make_turboquant_cache(model.config, policy)`. Pass it as `cache` to `model.generate()` and reuse it with the same policy.
+The default `kv=None` uses the ordinary cache. The loader still accepts `kv_quant=` as a deprecated alias. Call `model.enable_kv_quant(policy)` to set either policy after loading, or pass `None` to restore the ordinary cache for new generations. Set the policy before creating a cache. To manage the cache yourself, call `gptqmodel.utils.turboquant.make_kv_quant_cache(model.config, policy)`. It returns a `TurboQuantDynamicCache` for TurboQuant or a `SealKVDynamicCache` for SealKV. Pass it as `cache` to `model.generate()` and reuse it with the same policy.
 
 ## Configuration
 
@@ -45,7 +46,7 @@ When centering applies, each cache layer averages the first non-empty chunk acro
 ## Attention and generation support
 
 - Use a decoder-only model with at least one standard full-attention dynamic cache layer and a power-of-two attention head dimension of at least eight. Llama 3.1, Llama 3.2, Qwen2.5, and full-attention Qwen3 ports are examples.
-- Sliding-window, chunked, and hybrid attention, as well as MLA and compressed or indexed cache layouts, are unsupported. TurboQuant and [LeapQuant](LeapQuant) cannot be enabled together.
+- Sliding-window, chunked, and hybrid attention, as well as MLA and compressed or indexed cache layouts, are unsupported. Neither KV compression policy can be enabled together with [LeapQuant](LeapQuant).
 - Use eager generation with the default cache implementation or `cache_implementation="dynamic"`. Generation rejects static or offloaded caches, compile requests, assistant decoding, prompt lookup, early-exit decoding, multi-token prediction, and custom generation callbacks. For an eager call, leave `compile_config` unset and use `disable_compile=True` if needed.
 - The wrapper reads generation keywords first, then the supplied `generation_config`, then the model defaults. An effective `use_cache=False` bypasses packed cache creation. With caching enabled, a supplied `cache` must be a `TurboQuantDynamicCache` with the same policy as the model. `model.generate()` also accepts `past_key_values` as a legacy spelling.
 - Cache keys and values must have matching shapes, devices, and FP16, BF16, or FP32 dtypes. Beam reorder, batch selection, and explicit batch repeats operate on packed data and the frozen key mean. Cache cropping, offloading, and conversion from a prepopulated dense cache are unsupported.
@@ -54,9 +55,32 @@ The cache stores packed codes and FP32 per-vector RMS values between attention c
 
 For Llama-3.1-8B at 8K context, the reported peak allocation above the pre-forward baseline was 3,100 MiB with the dense cache and 2,320 MiB with 4-bit keys and 3-bit values. The cache payload fell from 1,024 MiB to 244 MiB in that run.
 
-In the reported 32K-token benchmark on Qwen2.5-0.5B with 4-bit keys and values, key centering lowered prefill perplexity from 253.93 to 33.74 with the default QJL key quantizer and from 154.90 to 20.27 with `use_qjl=False`. The dense cache scored 13.77. On Llama-3.1-8B at 4/3 with QJL, prefill perplexity was 7.7089 without centering and 7.7113 with it. [Benchmark protocol and results](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/docs/turboquant.md#validation)
+In the reported 32K-token benchmark on Qwen2.5-0.5B with 4-bit keys and values, key centering lowered prefill perplexity from 253.93 to 33.74 with the default QJL key quantizer and from 154.90 to 20.27 with `use_qjl=False`. The dense cache scored 13.77. On Llama-3.1-8B at 4/3 with QJL, prefill perplexity was 7.7089 without centering and 7.7113 with it. [Benchmark protocol and results](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/docs/turboquant.md#validation)
+
+## SealKV
+
+```python
+from gptqmodel import GPTQModel, SealKVConfig
+
+policy = SealKVConfig(key_bits=4, value_bits=2)
+model = GPTQModel.load("Qwen/Qwen3-0.6B", kv=policy)
+output = model.generate("Explain grouped-query attention.", max_new_tokens=64)
+```
+
+SealKV keeps the first 128 tokens and up to 256 recent tokens in the input dtype. It compresses the middle into 16-token blocks, with block means and per-token scales stored alongside the packed codes.
+
+| Field | Default | Behavior |
+| --- | --- | --- |
+| `key_bits`, `value_bits` | `4`, `4` | Independent packed payload widths per coordinate. Each accepts the integers `2`, `3`, and `4`. |
+| `seed` | `0` | Integer seed for the rotation signs. |
+| `codebook` | `"cptc"` | Use the CPTC table or select `"1mad"` for the QTIP variant. |
+
+SealKV uses the same full-attention and eager-generation cache requirements described above. With Triton on NVIDIA SM80+ and a power-of-two head width between 8 and 256, CUDA kernels accelerate Viterbi encoding and packed row replay. Other eligible devices and widths use the PyTorch codec.
+
+Native Llama and Qwen3 with eager or SDPA attention can read the packed cache directly during eligible single-token CUDA decode. The fused attention combines compressed blocks with the dense first and recent tokens under one softmax. Prefill, shorter caches, attention-weight requests, and other ports use the ordinary attention implementation with transiently reconstructed K/V. See the [SealKV paper](https://arxiv.org/abs/2612.02036) and [reference benchmarks](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/docs/turboquant.md#sealkv-quality-versus-bf16).
 
 ## Source and further reading
 
-- [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/docs/turboquant.md)
-- [Runtime cache implementation](https://github.com/ModelCloud/GPTQModel/blob/c5b5c45dd26833ea9390360252895fe1bea1d560/gptqmodel/utils/turboquant.py)
+- [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/docs/turboquant.md)
+- [Runtime cache implementation](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/utils/turboquant.py)
+- [SealKV runtime cache](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/utils/sealkv.py) · [CUDA kernels](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/utils/sealkv_cuda.py)

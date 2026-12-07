@@ -86,7 +86,7 @@ Method pages follow this progression while retaining their detailed references. 
 | Calibration-free weight packing | [SINQ](SINQ) · [BitsAndBytes NF4 / FP4 / INT8](BitsAndBytes) · [CPTC direct packing](CPTC) · [GGUF block families](GGUF) · [RTN](GPTQ) |
 | Exact BF16 weight compression | [NF12](NF12) — variable escape overhead; not guaranteed fixed-size lossy 12-bit quantization |
 | Shared-exponent block floats / card execution | [Tenstorrent](Tenstorrent) — distinguish model checkpoints, native card routes, and standalone CPU `bf8_b` / `bf4_b` / `bf2_b` kernels |
-| Runtime attention-cache compression | [TurboQuant for softmax attention](TurboQuant) · [LeapQuant for recurrent state](LeapQuant) |
+| Runtime attention-cache compression | [TurboQuant and SealKV for softmax attention](TurboQuant) · [LeapQuant for recurrent state](LeapQuant) |
 
 GGUF is not one dtype. FP4, NF4, MXFP4 and NVFP4 are not interchangeable. See [Dtypes and Formats](Dtypes-and-Formats) before comparing bit-width labels.
 
@@ -134,12 +134,14 @@ For contributors and readers debugging the pipeline; you do not need these pages
 
 ## Documentation scope
 
-The main branch declares [GPT-QModel 7.15.0](https://github.com/ModelCloud/GPTQModel/blob/d1ae491fc7e0eb934365afc270751fe114edbcc7/gptqmodel/version.py) at [source revision `d1ae491fc`](https://github.com/ModelCloud/GPTQModel/tree/d1ae491fc7e0eb934365afc270751fe114edbcc7). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
+The main branch declares [GPT-QModel 7.15.0](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/version.py) at [source revision `3018cb76f`](https://github.com/ModelCloud/GPTQModel/tree/3018cb76f12f042ba0d50b69b799c0ac8a354364). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
+
+The unreleased 7.15.0 source includes [SealKV cache compression](TurboQuant#sealkv), [continuous generation across native model families](Serving#continuous-generation), and [standalone AWQ projection quantization](AWQ#quantize-a-standalone-pytorch-linear).
 
 GPT-QModel 7.14.0 is the latest [PyPI release](https://pypi.org/project/gptqmodel/7.14.0/). The [7.14.0 highlights](https://github.com/ModelCloud/GPTQModel/blob/d1ae491fc7e0eb934365afc270751fe114edbcc7/README.md#L36-L46) cover [SINQ and A-SINQ](SINQ), [TWLA](TWLA), [Tetra](Tetra), [TurboQuant KV-cache compression](TurboQuant), the [`package()` API](GGUF#export-a-standalone-gguf-file-for-llamacpp), and [native weight loading and placement](Loading-and-Inference).
 
 Set [`CalibrationConfig(spill_path=...)`](Memory-Offload-and-Multi-GPU#spill-calibration-layer-inputs-to-disk) to store eligible calibration activations on disk. [Per-layer checkpoint saves](Packing-Formats-and-Compatibility#writer-behavior-and-container-files) are available again with `model.save(..., split_by="layer")`. Keep the default `split_by=None` for SGLang.
 
-For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/d1ae491fc7e0eb934365afc270751fe114edbcc7/docs/changelog/recent.md).
+For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/docs/changelog/recent.md).
 
 Workflow SVGs have text alternatives. Their lanes describe alternatives, independent concerns, or nested loops; they complement rather than replace API validation rules.

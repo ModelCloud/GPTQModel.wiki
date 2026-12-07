@@ -45,7 +45,7 @@
 - [EoRA adapters](EoRA)
 - [Rotation, Smoothing, Norm Tuning](Rotation-Smoothing-and-Norm-Tuning)
 - [Projection Fusion](Projection-Fusion)
-- [TurboQuant KV cache](TurboQuant)
+- [TurboQuant and SealKV KV caches](TurboQuant)
 
 **🧠 3 · Theory and advanced reference**
 - [Quantization Lifecycle](Quantization-Lifecycle)
