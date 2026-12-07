@@ -134,7 +134,7 @@ For contributors and readers debugging the pipeline; you do not need these pages
 
 ## Documentation scope
 
-The main branch declares [GPT-QModel 7.15.0](https://github.com/ModelCloud/GPTQModel/blob/15a3ea71770dcc10a8ab867729b154f098ebfb8c/gptqmodel/version.py) at [source revision `15a3ea717`](https://github.com/ModelCloud/GPTQModel/tree/15a3ea71770dcc10a8ab867729b154f098ebfb8c). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
+The main branch declares [GPT-QModel 7.15.0](https://github.com/ModelCloud/GPTQModel/blob/df095757a398256509faf08efac9efff2c95ccca/gptqmodel/version.py) at [source revision `df095757a`](https://github.com/ModelCloud/GPTQModel/tree/df095757a398256509faf08efac9efff2c95ccca). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
 
 The unreleased 7.15.0 source includes [LLVQ 2-bit quantization with CUDA acceleration](LLVQ), [standalone checkpoint conversion and inference](Loading-and-Inference#standalone-4-bit-inference), [SealKV cache compression](TurboQuant#sealkv), [continuous generation across native model families](Serving#continuous-generation), and [Qwen4 MoE Engram table quantization](Multimodal-and-MoE-Models#compress-qwen4-moe-engram-tables).
 
@@ -142,6 +142,6 @@ GPT-QModel 7.14.0 is the latest [PyPI release](https://pypi.org/project/gptqmode
 
 Set [`CalibrationConfig(spill_path=...)`](Memory-Offload-and-Multi-GPU#spill-calibration-layer-inputs-to-disk) to store eligible calibration activations on disk. [Per-layer checkpoint saves](Packing-Formats-and-Compatibility#writer-behavior-and-container-files) are available again with `model.save(..., split_by="layer")`. Keep the default `split_by=None` for SGLang.
 
-For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/15a3ea71770dcc10a8ab867729b154f098ebfb8c/docs/changelog/recent.md).
+For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/df095757a398256509faf08efac9efff2c95ccca/docs/changelog/recent.md).
 
 Workflow SVGs have text alternatives. Their lanes describe alternatives, independent concerns, or nested loops; they complement rather than replace API validation rules.
