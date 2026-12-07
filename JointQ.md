@@ -15,7 +15,7 @@
 
 JointQ refines a calibrated GPTQ solution by optimizing each weight group's scale and integer codes together. It starts from GPTQ and clipping-based candidates, refits their scales, and searches for integer changes with the affected group's scale refit at each step. The solver uses the calibration Hessian to score reconstruction error.
 
-Source revision [`9ec8da22a`](https://github.com/ModelCloud/GPTQModel/tree/9ec8da22ad2fadf8d067ca77c8ecbec0e5c9aba4).
+Source revision [`9ec8da22a`](https://github.com/ModelCloud/GPTQModel/tree/39559862ca29a770c9f36b82ead3c47470448275).
 
 ## Enable JointQ
 
@@ -62,4 +62,6 @@ The GPTQ warm start inherits `damp_percent`, `mse`, `desc_act`, and `act_group_a
 - Saved checkpoints use the selected GPTQ layout with the usual `qweight`, `qzeros`, `scales`, and `g_idx` tensors. The run-level settings are saved as `meta.jointq` in the quantization config and `quant_method` remains `"gptq"`. Sequential quantization checkpoint continuation rejects JointQ, including when a dynamic rule enables it.
 - The refinement uses a wide Hessian and temporary reconstruction tensors. If these exceed device memory, try `JointQConfig(device="cpu")` or `JointQConfig(dtype="float32")`.
 
-See the [algorithm and validation notes](https://github.com/ModelCloud/GPTQModel/blob/9ec8da22ad2fadf8d067ca77c8ecbec0e5c9aba4/docs/jointq.md), [config source](https://github.com/ModelCloud/GPTQModel/blob/9ec8da22ad2fadf8d067ca77c8ecbec0e5c9aba4/gptqmodel/quantization/config.py), [solver source](https://github.com/ModelCloud/GPTQModel/blob/9ec8da22ad2fadf8d067ca77c8ecbec0e5c9aba4/gptqmodel/quantization/jointq.py), and [JointQ paper](https://arxiv.org/abs/2611.20384).
+Local search builds the layer reconstruction once and updates only the values accepted by each group proposal. When a scale refit is followed by another pass, the solver decodes the refitted rows directly from their updated scales. This reduces repeated full-layer decoding as group count grows and preserves small values after a large scale decrease. [Local search and validation](https://github.com/ModelCloud/GPTQModel/blob/39559862ca29a770c9f36b82ead3c47470448275/docs/jointq.md)
+
+See the [algorithm and validation notes](https://github.com/ModelCloud/GPTQModel/blob/39559862ca29a770c9f36b82ead3c47470448275/docs/jointq.md), [config source](https://github.com/ModelCloud/GPTQModel/blob/39559862ca29a770c9f36b82ead3c47470448275/gptqmodel/quantization/config.py), [solver source](https://github.com/ModelCloud/GPTQModel/blob/39559862ca29a770c9f36b82ead3c47470448275/gptqmodel/quantization/jointq.py), and [JointQ paper](https://arxiv.org/abs/2611.20384).
