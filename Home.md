@@ -82,7 +82,7 @@ Method pages follow this progression while retaining their detailed references. 
 | Existing FP8 weights | [FP8 loading](FP8-and-NVFP4#load-and-select-a-backend) (load-only) |
 | Four-bit floating-point weights | [NVFP4 with Schur Replay](FP8-and-NVFP4#nvfp4-weight-only-quantization) · [MACaQ / MXFP4](MACaQ) |
 | Low-precision activations | [QQQ: INT4 + INT8](QQQ) · [MACaQ: MXFP4](MACaQ) · [TWLA: ternary weights + 2/4/6/8-bit activations](TWLA#configuration) · [FP8 and NVFP4 streams](FP8-and-NVFP4) |
-| Alternative low-bit representations | [EXL3](EXL3) · [FITQ](FITQ) · [VPTQ](VPTQ) · [Tetra](Tetra) · [TWLA](TWLA) · [Paro](ParoQuant) |
+| Alternative low-bit representations | [EXL3](EXL3) · [FITQ](FITQ) · [VPTQ](VPTQ) · [LLVQ](LLVQ) · [Tetra](Tetra) · [TWLA](TWLA) · [Paro](ParoQuant) |
 | Calibration-free weight packing | [SINQ](SINQ) · [BitsAndBytes NF4 / FP4 / INT8](BitsAndBytes) · [CPTC direct packing](CPTC) · [GGUF block families](GGUF) · [RTN](GPTQ) |
 | Exact BF16 weight compression | [NF12](NF12) — variable escape overhead; not guaranteed fixed-size lossy 12-bit quantization |
 | Shared-exponent block floats / card execution | [Tenstorrent](Tenstorrent) — distinguish model checkpoints, native card routes, and standalone CPU `bf8_b` / `bf4_b` / `bf2_b` kernels |
@@ -134,7 +134,7 @@ For contributors and readers debugging the pipeline; you do not need these pages
 
 ## Documentation scope
 
-The main branch declares [GPT-QModel 7.15.0](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/version.py) at [source revision `3018cb76f`](https://github.com/ModelCloud/GPTQModel/tree/3018cb76f12f042ba0d50b69b799c0ac8a354364). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
+The main branch declares [GPT-QModel 7.15.0](https://github.com/ModelCloud/GPTQModel/blob/abf460c4c022639fe73c28e72f4c401ff6d6bdd7/gptqmodel/version.py) at [source revision `abf460c4c`](https://github.com/ModelCloud/GPTQModel/tree/abf460c4c022639fe73c28e72f4c401ff6d6bdd7). Individual pages and historical measurements have their own source pins. Check the source matching your installed version for exact behavior.
 
 The unreleased 7.15.0 source includes [SealKV cache compression](TurboQuant#sealkv), [continuous generation across native model families](Serving#continuous-generation), and [standalone AWQ projection quantization](AWQ#quantize-a-standalone-pytorch-linear).
 
@@ -142,6 +142,6 @@ GPT-QModel 7.14.0 is the latest [PyPI release](https://pypi.org/project/gptqmode
 
 Set [`CalibrationConfig(spill_path=...)`](Memory-Offload-and-Multi-GPU#spill-calibration-layer-inputs-to-disk) to store eligible calibration activations on disk. [Per-layer checkpoint saves](Packing-Formats-and-Compatibility#writer-behavior-and-container-files) are available again with `model.save(..., split_by="layer")`. Keep the default `split_by=None` for SGLang.
 
-For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/docs/changelog/recent.md).
+For release history, see [GitHub Releases](https://github.com/ModelCloud/GPTQModel/releases) and [earlier release notes](https://github.com/ModelCloud/GPTQModel/blob/abf460c4c022639fe73c28e72f4c401ff6d6bdd7/docs/changelog/recent.md).
 
 Workflow SVGs have text alternatives. Their lanes describe alternatives, independent concerns, or nested loops; they complement rather than replace API validation rules.

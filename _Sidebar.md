@@ -32,6 +32,7 @@
 - [CPTC](CPTC)
 - [FITQ](FITQ)
 - [VPTQ](VPTQ)
+- [LLVQ](LLVQ)
 - [Tetra](Tetra)
 - [TWLA](TWLA)
 - [Paro](ParoQuant)
