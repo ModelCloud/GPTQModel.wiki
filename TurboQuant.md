@@ -41,7 +41,7 @@ The default `kv=None` uses the ordinary cache. The loader still accepts `kv_quan
 | `center_keys` | `True` | Subtract a frozen per-channel key mean before packing and add it back when reconstructing keys for attention. |
 | `center_min_tokens` | `16` | Minimum length of the first non-empty key chunk used to estimate the mean. Accepts integers of at least `1`. A shorter first chunk disables centering for that cache layer until reset. |
 
-When centering applies, each cache layer averages the first non-empty chunk across its tokens and stores one FP16 vector per batch item and KV head. Later chunks reuse the same mean. Centering reduces the effect of large, consistent key offsets such as those measured in Qwen2.5. Each layer uses an additional `batch_size * kv_heads * head_dim * 2` bytes, about 2 KiB for one batch item with 8 KV heads and a head dimension of 128.
+When centering applies, each cache layer averages the first non-empty chunk across its tokens and stores one FP32 vector per batch item and KV head. Later chunks reuse the same mean. FP32 storage protects finite BF16 and FP32 key means beyond FP16's range. During packing, unusually large centered key vectors are halved to leave headroom for FP32 arithmetic. Readout adds the mean in the same units, then restores the original scale before clamping to the cache dtype. Each layer uses an additional `batch_size * kv_heads * head_dim * 4` bytes for the mean, or 4 KiB for one batch item with 8 KV heads and a head dimension of 128. [Centering implementation](https://github.com/ModelCloud/GPTQModel/blob/fdc641f1d1e9c78b6e26a48aa3e16aaa05aa8517/gptqmodel/utils/turboquant.py)
 
 ## Attention and generation support
 
@@ -55,7 +55,7 @@ The cache stores packed codes and FP32 per-vector RMS values between attention c
 
 For Llama-3.1-8B at 8K context, the reported peak allocation above the pre-forward baseline was 3,100 MiB with the dense cache and 2,320 MiB with 4-bit keys and 3-bit values. The cache payload fell from 1,024 MiB to 244 MiB in that run.
 
-In the reported 32K-token benchmark on Qwen2.5-0.5B with 4-bit keys and values, key centering lowered prefill perplexity from 253.93 to 33.74 with the default QJL key quantizer and from 154.90 to 20.27 with `use_qjl=False`. The dense cache scored 13.77. On Llama-3.1-8B at 4/3 with QJL, prefill perplexity was 7.7089 without centering and 7.7113 with it. [Benchmark protocol and results](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/docs/turboquant.md#validation)
+In the reported 32K-token benchmark on Qwen2.5-0.5B with 4-bit keys and values, key centering lowered prefill perplexity from 253.93 to 33.74 with the default QJL key quantizer and from 154.90 to 20.27 with `use_qjl=False`. The dense cache scored 13.77. On Llama-3.1-8B at 4/3 with QJL, prefill perplexity was 7.7089 without centering and 7.7113 with it. [Benchmark protocol and results](https://github.com/ModelCloud/GPTQModel/blob/fdc641f1d1e9c78b6e26a48aa3e16aaa05aa8517/docs/turboquant.md#validation)
 
 ## SealKV
 
@@ -77,10 +77,10 @@ SealKV keeps the first 128 tokens and up to 256 recent tokens in the input dtype
 
 SealKV uses the same full-attention and eager-generation cache requirements described above. With Triton on NVIDIA SM80+ and a power-of-two head width between 8 and 256, CUDA kernels accelerate Viterbi encoding and packed row replay. Other eligible devices and widths use the PyTorch codec.
 
-Native Llama and Qwen3 with eager or SDPA attention can read the packed cache directly during eligible single-token CUDA decode. The fused attention combines compressed blocks with the dense first and recent tokens under one softmax. Prefill, shorter caches, attention-weight requests, and other ports use the ordinary attention implementation with transiently reconstructed K/V. See the [SealKV paper](https://arxiv.org/abs/2612.02036) and [reference benchmarks](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/docs/turboquant.md#sealkv-quality-versus-bf16).
+Native Llama and Qwen3 with eager or SDPA attention can read the packed cache directly during eligible single-token CUDA decode. The fused attention combines compressed blocks with the dense first and recent tokens under one softmax. Prefill, shorter caches, attention-weight requests, and other ports use the ordinary attention implementation with transiently reconstructed K/V. See the [SealKV paper](https://arxiv.org/abs/2612.02036) and [reference benchmarks](https://github.com/ModelCloud/GPTQModel/blob/fdc641f1d1e9c78b6e26a48aa3e16aaa05aa8517/docs/turboquant.md#sealkv-quality-versus-bf16).
 
 ## Source and further reading
 
-- [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/docs/turboquant.md)
-- [Runtime cache implementation](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/utils/turboquant.py)
-- [SealKV runtime cache](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/utils/sealkv.py) · [CUDA kernels](https://github.com/ModelCloud/GPTQModel/blob/3018cb76f12f042ba0d50b69b799c0ac8a354364/gptqmodel/utils/sealkv_cuda.py)
+- [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/fdc641f1d1e9c78b6e26a48aa3e16aaa05aa8517/docs/turboquant.md)
+- [Runtime cache implementation](https://github.com/ModelCloud/GPTQModel/blob/fdc641f1d1e9c78b6e26a48aa3e16aaa05aa8517/gptqmodel/utils/turboquant.py)
+- [SealKV runtime cache](https://github.com/ModelCloud/GPTQModel/blob/fdc641f1d1e9c78b6e26a48aa3e16aaa05aa8517/gptqmodel/utils/sealkv.py) · [CUDA kernels](https://github.com/ModelCloud/GPTQModel/blob/fdc641f1d1e9c78b6e26a48aa3e16aaa05aa8517/gptqmodel/utils/sealkv_cuda.py)
