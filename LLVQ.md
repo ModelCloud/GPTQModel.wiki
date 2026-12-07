@@ -13,14 +13,14 @@
 </details>
 <!-- navigation:end -->
 
-LLVQ uses the Leech lattice for calibrated 2-bit weight quantization. It rotates each projection into a basis where it can encode full blocks of 24 weights as one 48-bit shape–gain word. The quantizer uses the calibration Hessian to compensate for each block's error in later columns. Rotation data, row scales, gain centroids, and a final partial block add storage beyond the nominal two bits per weight. [Original paper](https://arxiv.org/abs/2603.11021) · [BibTeX citation](https://github.com/ModelCloud/GPTQModel/blob/a4992ea68198b6f913c6025097c861e7bfa72d37/docs/citations.md#citations)
+LLVQ uses the Leech lattice for calibrated 2-bit weight quantization. It rotates each projection into a basis where it can encode full blocks of 24 weights as one 48-bit shape–gain word. The quantizer uses the calibration Hessian to compensate for each block's error in later columns. Rotation data, row scales, gain centroids, and a final partial block add storage beyond the nominal two bits per weight. [Original paper](https://arxiv.org/abs/2603.11021) · [BibTeX citation](https://github.com/ModelCloud/GPTQModel/blob/53a827bbb0151701966c887691cc38e7a74dae6b/docs/citations.md#citations)
 
 ## Quantize, save, and load
 
 ```python
-from gptqmodel import BACKEND, CalibrationConfig, GPTQModel, QuantizeConfig
+from gptqmodel import BACKEND, CalibrationConfig, GPTQModel, LLVQConfig
 
-config = QuantizeConfig(method="llvq", search_effort="balanced", device="cpu")
+config = LLVQConfig(device="cpu")
 model = GPTQModel.load("./dense-model", quantize_config=config)
 model.quantize(CalibrationConfig(dataset=calibration_texts))
 model.save("./model-llvq")
@@ -32,18 +32,20 @@ Use a supported dense checkpoint and representative text in `calibration_texts`.
 
 ## Configuration
 
-Use `QuantizeConfig(method="llvq")` or import `LLVQConfig` from `gptqmodel.quantization`. Both method and serialized format are `llvq`. The format fixes `bits=2`, `group_size=-1`, `desc_act=False`, and `sym=True`. The defaults are `rotation_seed=1234`, `percdamp=0.01`, and `damp_auto_increment=0.0`. Configure these options globally. Use `dynamic` rules to exclude entire projections.
+Import `LLVQConfig` and `CodeBookSearchConfig` from `gptqmodel` or `gptqmodel.quantization`. Both method and serialized format are `llvq`. The format fixes `bits=2`, `group_size=-1`, `desc_act=False`, and `sym=True`. The defaults are `rotation_seed=1234`, `percdamp=0.01`, and `damp_auto_increment=0.0`. Configure these options globally. Use `dynamic` rules to exclude entire projections.
 
-| `search_effort` | Trial shells | Golay candidates per parity and shell |
+| `codebook_search.preset` | Trial shells | Golay candidates per parity and shell |
 | --- | --- | --- |
 | `"fast"` | 12, 6 | 1 |
 | `"balanced"` (default) | 12, 11, 9, 6 | 4 |
-| `"paper"` | 12 down to 2 | 8 |
+| `"all_shells"` | 12 down to 2 | 8 |
 
-For each selected input width, divide out its largest power-of-two factor. The remaining odd factor must be at most 255. Exclude projections that exceed the limit. [Configuration source](https://github.com/ModelCloud/GPTQModel/blob/a4992ea68198b6f913c6025097c861e7bfa72d37/gptqmodel/quantization/config.py) · [Quantizer](https://github.com/ModelCloud/GPTQModel/blob/a4992ea68198b6f913c6025097c861e7bfa72d37/gptqmodel/looper/llvq_processor.py)
+To search all eleven shell radii, construct `LLVQConfig(codebook_search=CodeBookSearchConfig(preset="all_shells"))`. The checkpoint config records this as `"codebook_search": {"preset": "all_shells"}`. Replace the earlier `search_effort="paper"` quantization setting with this preset.
+
+For each selected input width, divide out its largest power-of-two factor. The remaining odd factor must be at most 255. Exclude projections that exceed the limit. [Configuration source](https://github.com/ModelCloud/GPTQModel/blob/53a827bbb0151701966c887691cc38e7a74dae6b/gptqmodel/quantization/config.py) · [Quantizer](https://github.com/ModelCloud/GPTQModel/blob/53a827bbb0151701966c887691cc38e7a74dae6b/gptqmodel/looper/llvq_processor.py)
 
 ## Checkpoint and inference
 
-Each `shell_codes` word occupies six little-endian bytes. Its high bit selects one of two gain centroids and the lower 47 bits select a lattice point in GPT-QModel's index order. The decoder normalizes the point and applies the gain centroid and row scale. The `tail` stores columns that do not fill a complete block, in the rotated basis. The `rotation_signs` tensor also carries the inverse scales used to compensate for unusually small input columns. Checkpoints with unit rotation magnitudes remain readable. [Index ordering and numerical results](https://github.com/ModelCloud/GPTQModel/blob/a4992ea68198b6f913c6025097c861e7bfa72d37/docs/llvq.md)
+Each `shell_codes` word occupies six little-endian bytes. Its high bit selects one of two gain centroids and the lower 47 bits select a lattice point in GPT-QModel's index order. The decoder normalizes the point and applies the gain centroid and row scale. The `tail` stores columns that do not fill a complete block, in the rotated basis. The `rotation_signs` tensor also carries the inverse scales used to compensate for unusually small input columns. Checkpoints with unit rotation magnitudes remain readable. [Index ordering and numerical results](https://github.com/ModelCloud/GPTQModel/blob/53a827bbb0151701966c887691cc38e7a74dae6b/docs/llvq.md)
 
-`GPTQModel.load()` supports `backend="llvq_torch"` on CPU and NVIDIA CUDA with FP16, BF16, or FP32 inputs. On NVIDIA GPUs with Triton installed, the same backend automatically uses a CUDA kernel to reconstruct packed lattice coordinates. Quantization on NVIDIA CUDA also uses Triton for candidate shortlisting, integer ranking, and reconstruction during Hessian feedback. CPU and NVIDIA CUDA installations without Triton use the Torch codec. Both paths read the same LLVQ layout. [Runtime backend](https://github.com/ModelCloud/GPTQModel/blob/a4992ea68198b6f913c6025097c861e7bfa72d37/gptqmodel/nn_modules/qlinear/llvq_torch.py) · [Codec dispatch](https://github.com/ModelCloud/GPTQModel/blob/a4992ea68198b6f913c6025097c861e7bfa72d37/gptqmodel/quantization/llvq_codec.py)
+`GPTQModel.load()` supports `backend="llvq_torch"` on CPU and NVIDIA CUDA with FP16, BF16, or FP32 inputs. On NVIDIA GPUs with Triton installed, the same backend automatically uses a CUDA kernel to reconstruct packed lattice coordinates. Quantization on NVIDIA CUDA also uses Triton for candidate shortlisting, integer ranking, and reconstruction during Hessian feedback. CPU and NVIDIA CUDA installations without Triton use the Torch codec. Both paths read the same LLVQ layout. [Runtime backend](https://github.com/ModelCloud/GPTQModel/blob/53a827bbb0151701966c887691cc38e7a74dae6b/gptqmodel/nn_modules/qlinear/llvq_torch.py) · [Codec dispatch](https://github.com/ModelCloud/GPTQModel/blob/53a827bbb0151701966c887691cc38e7a74dae6b/gptqmodel/quantization/llvq_codec.py)
