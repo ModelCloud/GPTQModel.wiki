@@ -41,7 +41,7 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`ed285d62c`](https://github.com/ModelCloud/GPTQModel/tree/ed285d62cc34761c93c5b0e757392148f1e7a8de). [Loading and Inference](Loading-and-Inference) covers the common load API. [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`b48a7ecf6`](https://github.com/ModelCloud/GPTQModel/tree/b48a7ecf6c994b92f38fabd180a239d9db9dacaf). [Loading and Inference](Loading-and-Inference) covers the common load API. [Inference Backends](Inference-Backends) covers backend selection.
 
 ## 🧭 Choose the service boundary
 
@@ -105,7 +105,7 @@ For a background application, use `async_mode=True`, wait with `serve_wait_until
 Next: [checkpoint compatibility](#external-runtime-checkpoint-compatibility), [quality validation](Evaluation), or the [built-in limitations](#response-schema-and-compatibility).
 
 
-Implementation references for the [built-in server](https://github.com/ModelCloud/GPTQModel/blob/ed285d62cc34761c93c5b0e757392148f1e7a8de/gptqmodel/utils/openai_server.py), [vLLM adapter](https://github.com/ModelCloud/GPTQModel/blob/ed285d62cc34761c93c5b0e757392148f1e7a8de/gptqmodel/utils/vllm.py), [SGLang adapter](https://github.com/ModelCloud/GPTQModel/blob/ed285d62cc34761c93c5b0e757392148f1e7a8de/gptqmodel/utils/sglang.py), and [server exposure controls](https://github.com/ModelCloud/GPTQModel/blob/ed285d62cc34761c93c5b0e757392148f1e7a8de/docs/openai-server-exposure.md).
+Implementation references for the [built-in server](https://github.com/ModelCloud/GPTQModel/blob/b48a7ecf6c994b92f38fabd180a239d9db9dacaf/gptqmodel/utils/openai_server.py), [vLLM adapter](https://github.com/ModelCloud/GPTQModel/blob/b48a7ecf6c994b92f38fabd180a239d9db9dacaf/gptqmodel/utils/vllm.py), [SGLang adapter](https://github.com/ModelCloud/GPTQModel/blob/b48a7ecf6c994b92f38fabd180a239d9db9dacaf/gptqmodel/utils/sglang.py), and [server exposure controls](https://github.com/ModelCloud/GPTQModel/blob/b48a7ecf6c994b92f38fabd180a239d9db9dacaf/docs/openai-server-exposure.md).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -128,12 +128,12 @@ Implementation references for the [built-in server](https://github.com/ModelClou
 
 ## Installation and version boundaries
 
-Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/ed285d62cc34761c93c5b0e757392148f1e7a8de/docs/engine-extras.md).
+Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/b48a7ecf6c994b92f38fabd180a239d9db9dacaf/docs/engine-extras.md).
 
 | Component | Declared extra/dependencies at this revision | Missing-package behavior |
 |---|---|---|
 | Built-in HTTP server | `openai`: `uvicorn>=0.54.0`, `fastapi>=0.161.1`, `pydantic>=2.14.1` | Import raises with `pip install gptqmodel[openai] --no-build-isolation`. |
-| vLLM | No `vllm` extra. A compatible engine release must support Python 3.11+, `torch>=2.15.0`, and `transformers>=5.25.1`. | Adapter raises `ValueError` with installation/import diagnostics. |
+| vLLM | No `vllm` extra. A compatible engine release must support Python 3.11+, `torch>=2.15.0`, and `transformers>=5.26.0`. | Adapter raises `ValueError` with installation/import diagnostics. |
 | SGLang | No `sglang` extra. The adapter remains, but the SGLang releases checked at this revision pin Transformers below the GPT-QModel minimum. | Adapter raises `ValueError` with installation/import diagnostics. |
 | GPT-QModel Python | `>=3.11` | Each engine can further restrict supported interpreters/platforms. |
 | Tokenizer normalization | Core `tokenicer>=0.0.28` | Checkpoint tokenizer construction routes through Tokenicer. |
@@ -279,7 +279,7 @@ The implementation supplies a UUID string ID and Unix timestamp. `finish_reason`
 
 ### Tokenizer and generation pipeline
 
-The built-in server accepts `messages[].content` as plain text or an array of OpenAI text parts such as `[{"type": "text", "text": "Hello"}]`. It concatenates the text in order without inserting separators before applying the chat template. The array can also contain plain strings, and a part object with a string `text` field can omit `type`. Missing or null content becomes an empty string. Malformed message objects or content parts and non-text parts such as `image_url` return HTTP 400. [Message normalization](https://github.com/ModelCloud/GPTQModel/blob/ed285d62cc34761c93c5b0e757392148f1e7a8de/gptqmodel/utils/openai_server.py)
+The built-in server accepts `messages[].content` as plain text or an array of OpenAI text parts such as `[{"type": "text", "text": "Hello"}]`. It concatenates the text in order without inserting separators before applying the chat template. The array can also contain plain strings, and a part object with a string `text` field can omit `type`. Missing or null content becomes an empty string. Malformed message objects or content parts and non-text parts such as `image_url` return HTTP 400. [Message normalization](https://github.com/ModelCloud/GPTQModel/blob/b48a7ecf6c994b92f38fabd180a239d9db9dacaf/gptqmodel/utils/openai_server.py)
 
 The route passes the normalized messages to the tokenizer:
 
