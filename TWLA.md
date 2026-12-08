@@ -69,17 +69,17 @@ Stage I of the E2M-ATQ weight fit uses FP64 internally when an FP32 intermediate
 
 The safetensors checkpoint saves method and format `twla`. Each packed projection stores an INT32 `qweight` with 16 lanes per word, FP16 `scales` and `shifts`, the `g_idx` group map, FP32 Kronecker factors, and the saved rotation and activation settings.
 
-The weight solve raises `ValueError` if a nonzero scale or shift would round to zero or overflow in the checkpoint's FP16 metadata. [Weight and activation quantizers](https://github.com/ModelCloud/GPTQModel/blob/ca16cae167ccde359a5f8ef72c10f1e3fe009265/gptqmodel/quantization/twla.py)
+The weight solve raises `ValueError` if a nonzero scale or shift would round to zero or overflow in the checkpoint's FP16 metadata. [Weight and activation quantizers](https://github.com/ModelCloud/GPTQModel/blob/2293e239700fc95afd556b69359b019732dc8473/gptqmodel/quantization/twla.py)
 
 Packing and loading raise `ValueError` with the offending buffer name if `scales`, `shifts`, `twla_l`, `twla_r`, or `act_clip` contain NaN or infinity.
 
-On load, every two-bit lane in `qweight` must use code 0, 1, or 2. The unused code 3 raises `ValueError` with the position of the first affected packed word. [TWLA load validation](https://github.com/ModelCloud/GPTQModel/blob/ca16cae167ccde359a5f8ef72c10f1e3fe009265/gptqmodel/nn_modules/qlinear/twla.py)
+On load, every two-bit lane in `qweight` must use code 0, 1, or 2. The unused code 3 raises `ValueError` with the position of the first affected packed word. [TWLA load validation](https://github.com/ModelCloud/GPTQModel/blob/2293e239700fc95afd556b69359b019732dc8473/gptqmodel/nn_modules/qlinear/twla.py)
 
 Use `GPTQModel.load` with `BACKEND.AUTO`, `BACKEND.TWLA_TORCH`, or its method-specific `BACKEND.TORCH` alias. `TwlaTorchLinear` supports CPU, NVIDIA CUDA, and AMD ROCm with FP16, BF16, or FP32 activations. It applies the saved rotation and optional activation quantization before the matrix multiplication.
 
-TWLA has an internal Metal runtime for Apple Silicon. The public MLX checkpoint converter rejects `FORMAT.TWLA` at this revision. Use `BACKEND.TWLA_TORCH` explicitly on a supported device. [Metal dispatch and loader support](MLX-Apple-Silicon#nvfp4-sinq-and-twla-metal-kernels)
+On Apple Silicon, the internal MLX layer automatically fuses packed ternary decode and FP32 accumulation for 1–8 flattened activation rows. Larger calls decode one weight group at a time for MLX matmul. Both paths apply the saved rotation and activation settings before the product and return the input dtype. The public MLX checkpoint converter rejects `FORMAT.TWLA` at this revision. Use `BACKEND.TWLA_TORCH` explicitly on a supported device. [Metal dispatch and loader support](MLX-Apple-Silicon#nvfp4-sinq-and-twla-metal-kernels)
 
-When Triton is available, eager inference on NVIDIA Ada or Blackwell and AMD RDNA4 automatically fuses packed ternary decode and matrix multiplication into a single launch. The kernel applies the saved group scales and shifts while reading the packed weights. CPU, other GPU families, and Dynamo traces use the portable Torch loop, which decodes one group at a time and accumulates in FP32. Both paths add the bias once and return the activation dtype. [Dispatch implementation](https://github.com/ModelCloud/GPTQModel/blob/ca16cae167ccde359a5f8ef72c10f1e3fe009265/gptqmodel/nn_modules/qlinear/twla.py) · [Decode and prefill benchmarks](https://github.com/ModelCloud/GPTQModel/blob/ca16cae167ccde359a5f8ef72c10f1e3fe009265/docs/twla.md#per-shape-throughput)
+When Triton is available, eager inference on NVIDIA Ada or Blackwell and AMD RDNA4 automatically fuses packed ternary decode and matrix multiplication into a single launch. The kernel applies the saved group scales and shifts while reading the packed weights. CPU, other GPU families, and Dynamo traces use the portable Torch loop, which decodes one group at a time and accumulates in FP32. Both paths add the bias once and return the activation dtype. [Dispatch implementation](https://github.com/ModelCloud/GPTQModel/blob/2293e239700fc95afd556b69359b019732dc8473/gptqmodel/nn_modules/qlinear/twla.py) · [Decode and prefill benchmarks](https://github.com/ModelCloud/GPTQModel/blob/2293e239700fc95afd556b69359b019732dc8473/docs/twla.md#per-shape-throughput)
 
 When lower-bit activation quantization is enabled, it computes the per-group range in FP64 to avoid overflow between extreme endpoints. It clamps infinities before fitting and clamps the reconstructed activations to the input dtype's finite bounds before casting back. NaNs propagate.
 
@@ -87,5 +87,5 @@ When lower-bit activation quantization is enabled, it computes the per-group ran
 
 ## Source and further reading
 
-- [TWLA implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/ca16cae167ccde359a5f8ef72c10f1e3fe009265/docs/twla.md)
-- [Configuration source](https://github.com/ModelCloud/GPTQModel/blob/ca16cae167ccde359a5f8ef72c10f1e3fe009265/gptqmodel/quantization/config.py#L8909-L8910) · [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/ca16cae167ccde359a5f8ef72c10f1e3fe009265/gptqmodel/nn_modules/qlinear/twla.py)
+- [TWLA implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/2293e239700fc95afd556b69359b019732dc8473/docs/twla.md)
+- [Configuration source](https://github.com/ModelCloud/GPTQModel/blob/2293e239700fc95afd556b69359b019732dc8473/gptqmodel/quantization/config.py#L8909-L8910) · [Torch kernel](https://github.com/ModelCloud/GPTQModel/blob/2293e239700fc95afd556b69359b019732dc8473/gptqmodel/nn_modules/qlinear/twla.py)
