@@ -42,7 +42,7 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`87e215050`](https://github.com/ModelCloud/GPTQModel/tree/87e215050d832657f325eec6fb4d3b3033148e8f). [Loading and Inference](Loading-and-Inference) covers the common load API. [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`53f8216bd`](https://github.com/ModelCloud/GPTQModel/tree/53f8216bdf604e8e2d144a9ff2ebfe7fe13d951d). [Loading and Inference](Loading-and-Inference) covers the common load API. [Inference Backends](Inference-Backends) covers backend selection.
 
 ## 🧭 Choose the service boundary
 
@@ -106,7 +106,7 @@ For a background application, use `async_mode=True`, wait with `serve_wait_until
 Next: [checkpoint compatibility](#external-runtime-checkpoint-compatibility), [quality validation](Evaluation), or the [built-in limitations](#response-schema-and-compatibility).
 
 
-Implementation references for the [built-in server](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/utils/openai_server.py), [vLLM adapter](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/utils/vllm.py), [SGLang adapter](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/utils/sglang.py), and [server exposure controls](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/docs/openai-server-exposure.md).
+Implementation references for the [built-in server](https://github.com/ModelCloud/GPTQModel/blob/53f8216bdf604e8e2d144a9ff2ebfe7fe13d951d/gptqmodel/utils/openai_server.py), [vLLM adapter](https://github.com/ModelCloud/GPTQModel/blob/53f8216bdf604e8e2d144a9ff2ebfe7fe13d951d/gptqmodel/utils/vllm.py), [SGLang adapter](https://github.com/ModelCloud/GPTQModel/blob/53f8216bdf604e8e2d144a9ff2ebfe7fe13d951d/gptqmodel/utils/sglang.py), and [server exposure controls](https://github.com/ModelCloud/GPTQModel/blob/53f8216bdf604e8e2d144a9ff2ebfe7fe13d951d/docs/openai-server-exposure.md).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -129,7 +129,7 @@ By default, the HTTP shim dispatches through `model.generate()` and can sit on a
 
 ## Installation and version boundaries
 
-Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/docs/engine-extras.md).
+Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/53f8216bdf604e8e2d144a9ff2ebfe7fe13d951d/docs/engine-extras.md).
 
 | Component | Declared extra/dependencies at this revision | Missing-package behavior |
 |---|---|---|
@@ -283,7 +283,7 @@ The implementation supplies a UUID string ID and Unix timestamp. `finish_reason`
 
 ### Tokenizer and generation pipeline
 
-The built-in server accepts `messages[].content` as plain text or an array of OpenAI text parts such as `[{"type": "text", "text": "Hello"}]`. It concatenates the text in order without inserting separators before applying the chat template. The array can also contain plain strings, and a part object with a string `text` field can omit `type`. Missing or null content becomes an empty string. Malformed message objects or content parts and non-text parts such as `image_url` return HTTP 400. [Message normalization](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/utils/openai_server.py)
+The built-in server accepts `messages[].content` as plain text or an array of OpenAI text parts such as `[{"type": "text", "text": "Hello"}]`. It concatenates the text in order without inserting separators before applying the chat template. The array can also contain plain strings, and a part object with a string `text` field can omit `type`. Missing or null content becomes an empty string. Malformed message objects or content parts and non-text parts such as `image_url` return HTTP 400. [Message normalization](https://github.com/ModelCloud/GPTQModel/blob/53f8216bdf604e8e2d144a9ff2ebfe7fe13d951d/gptqmodel/utils/openai_server.py)
 
 The route passes the normalized messages to the tokenizer:
 
@@ -348,7 +348,9 @@ Text submissions need a nonempty prompt of token IDs and a positive `max_new_tok
 | `max_prefix_pages` | `256` | Bounds the reusable page index for eligible autoregressive text requests, in addition to active KV storage. Use `0` to disable sharing. |
 | `generation_kwargs` | `None` | Native sampler options for diffusion and standalone MusicGen decoders. Ordinary autoregressive text selects tokens greedily. |
 
-For eligible text requests, matching prefixes can reuse completed pages, while each request owns its partial page. Some attention backends gather pages into temporary tensors. Models that require the whole prompt in one forward keep private state. Recurrent and hybrid models preserve recurrent state across steps. BLT recomputes its growing prefix because new bytes can change earlier patch boundaries.
+For eligible text requests, matching prefixes can reuse completed pages, while each request owns its partial page. Some attention backends gather pages into temporary tensors. Models that require the whole prompt in one forward keep private state. BLT recomputes its growing prefix because new bytes can change earlier patch boundaries.
+
+Paged dispatch keeps the current convolution, recurrent, and compression-tail state on each live request. A reusable prefix page also stores a snapshot at the end of its token span. A request admitted from a shared prefix restores that state, and eviction releases the snapshot even if an active request still holds the page's KV tensors. [Paged dispatch](https://github.com/ModelCloud/GPTQModel/blob/53f8216bdf604e8e2d144a9ff2ebfe7fe13d951d/gptqmodel_torch/dispatch.py) · [Compressed cache](https://github.com/ModelCloud/GPTQModel/blob/53f8216bdf604e8e2d144a9ff2ebfe7fe13d951d/gptqmodel_torch/compressed_cache.py)
 
 ### Conditioned and model-specific requests
 
@@ -364,7 +366,7 @@ with model.continuous_batcher() as batcher:
 
 For an encoder-decoder model, submit the decoder prompt, typically `[decoder_start_token_id]`, and pass the encoder inputs in `processor_inputs`. Conditioned requests retain private pages, positional state, and encoder outputs. LocateAnything dispatch uses the greedy language head. Use the model's native generation method for multi-token localization.
 
-Diffusion dispatch emits committed tokens using the model's native refinement rules. Parakeet RNN-T and TDT return transcription tokens and durations. Standalone MusicGen and MusicGen Melody decoders return aligned codebook frames. These audio schedulers expose completion events through `step()`. [Dispatch model resolver](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/models/dispatch.py) · [Dispatcher selection](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/models/base.py)
+Diffusion dispatch emits committed tokens using the model's native refinement rules. Parakeet RNN-T and TDT return transcription tokens and durations. Standalone MusicGen and MusicGen Melody decoders return aligned codebook frames. These audio schedulers expose completion events through `step()`. [Dispatch model resolver](https://github.com/ModelCloud/GPTQModel/blob/53f8216bdf604e8e2d144a9ff2ebfe7fe13d951d/gptqmodel/models/dispatch.py) · [Dispatcher selection](https://github.com/ModelCloud/GPTQModel/blob/53f8216bdf604e8e2d144a9ff2ebfe7fe13d951d/gptqmodel/models/base.py)
 
 ### HTTP chat requests
 
