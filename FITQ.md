@@ -40,7 +40,7 @@ FITQ uses the calibration inputs to estimate a Hessian and feeds each 16-column 
 
 To quantize entirely on a CPU, use `FITQConfig(bits=3, device="cpu")` in the same workflow. The JIT-built FITQ CPU extension encodes tiles in parallel and selects AVX-512, AVX2, or scalar execution according to the host CPU. If the extension fails to build, the Torch reference encoder takes over.
 
-On macOS, the CPU extension builds with Apple Clang's `-Xpreprocessor -fopenmp` flags and links against `libomp`. The JIT build needs access to that OpenMP library to use the native path. [FITQ CPU extension](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel/utils/fitq_cpu.py)
+On macOS, the CPU extension builds with Apple Clang's `-Xpreprocessor -fopenmp` flags and links against `libomp`. The JIT build needs access to that OpenMP library to use the native path. [FITQ CPU extension](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/utils/fitq_cpu.py)
 
 ## Code rates and encoder settings
 
@@ -56,19 +56,23 @@ On macOS, the CPU extension builds with Apple Clang's `-Xpreprocessor -fopenmp` 
 
 `FITQConfig.supported_bit_widths()` returns all seven rates as `(2, 2.5, 3, 3.5, 4, 5, 6)`.
 
-The Torch reference encoder breaks equal path costs by candidate index. If a tie spans the beam-width cutoff, the earlier candidates survive. This gives CPU and GPU the same beam selection for identical candidate costs on the Torch path. [FITQ codec](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel/quantization/fitq_codec.py)
+The Torch reference encoder breaks equal path costs by candidate index. If a tie spans the beam-width cutoff, the earlier candidates survive. This gives CPU and GPU the same beam selection for identical candidate costs on the Torch path. [FITQ codec](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/quantization/fitq_codec.py)
 
 For mixed rates, use a dynamic rule such as `dynamic={r"+:.*down_proj.*": {"bits": 3.5}}`. Per-module overrides accept only `bits`. Use exclusion rules to skip modules.
 
-Start with the default encoder settings. `scale_grid` supplies positive multipliers of the rotated row RMS and defaults to `(1.0,)`. The solver keeps the candidate with the lowest Hessian-weighted error. `refit_scales=True` also tries a closed-form scale update for the chosen codes. The refit is off by default. Check held-out model quality before using it. See the [config reference](QuantizeConfig-Reference#fitqconfig) for all FITQ-specific fields.
+Start with the default encoder settings. `scale_grid` supplies positive multipliers of the rotated row RMS and defaults to `(1.0,)`. With `scale_search="two-stage"` (the default), FITQ uses a beam width of 4 and Hessian-diagonal error to rank the candidates, then runs the full encoder and scores the best `scale_topk` candidates (default `4`). It uses this shortcut when the effective beam width exceeds 4 and the number of valid candidates exceeds `scale_topk`. If a shortlisted candidate's full error is more than 2% lower than the proxy winner's full error, FITQ also scores the rest of the grid. Set `scale_search="full"` to fully score every valid candidate.
+
+`refit_scales=True` also tries a closed-form scale update for each fully scored candidate when Hessian feedback is available. The refit is off by default. Check held-out model quality before using it. See the [config reference](QuantizeConfig-Reference#fitqconfig) for all FITQ-specific fields.
 
 FITQ skips a scale-grid candidate or optional refit if converting any of its row scales to FP16 produces a non-finite value. If every grid candidate fails, quantization raises a row-scale error. Keep the projection dense or choose a format with wider scales.
 
-FITQ scores candidates in FP64 using the ratio of Hessian-weighted reconstruction error to the actual reference energy. A zero-energy input channel has its weight column zeroed and uses the mean live diagonal only for the solve. Candidate ranking and the optional scale refit use the observed calibration Hessian with that placeholder removed. If every valid-scale candidate has a non-finite score, quantization raises a Hessian error. [FITQ quantizer](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel/quantization/fitq.py)
+FITQ scores candidates in FP64 using the ratio of Hessian-weighted reconstruction error to the actual reference energy. A zero-energy input channel has its weight column zeroed and uses the mean live diagonal only for the solve. Candidate ranking and the optional scale refit use the observed calibration Hessian with that placeholder removed. If every valid-scale candidate has a non-finite score, quantization raises a Hessian error. [FITQ quantizer](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/quantization/fitq.py)
 
 The encoder uses an FP16 scale floor of 2⁻¹⁴ and encodes an all-zero projection exactly with zero row scales. For other projections, FITQ measures the final squared weight reconstruction error divided by the squared source weight norm. Quantization raises if the ratio is non-finite or exceeds `max_weight_relative_error` (default `0.3`). The limit is a positive finite number set on `FITQConfig` for the run. Successful layers report the ratio in `stats["weight_relative_error"]`.
 
 If the error mentions the scale floor, some rows had scaled RMS values below 2⁻¹⁴. Keep the affected projection dense or use another quantization method. For other error-limit failures, check the calibration Hessian and held-out quality before raising the limit.
+
+During quantization, the encoder reuses the decoded weight buffer for error feedback and updates the remaining columns in chunks. This reduces peak scratch memory on wide projections. [FITQ encoder](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/quantization/fitq.py)
 
 ### Low-coverage fallback
 
@@ -83,21 +87,21 @@ Automatic selection prefers `fitq_cpu` on CPU and `fitq_cuda` on eligible Linux 
 | Backend | Execution |
 | --- | --- |
 | `fitq_cpu` | CPU-only eager inference. The JIT-built C++ decoder expands one tile of output rows at a time to FP32 in the rotated basis, and Torch multiplies it and releases it before decoding the next tile. |
-| `fitq_cuda` | For 1–8 input rows, decodes tiles in registers for GEMV with FP32 accumulation. For 9–64 rows with FP16 or BF16 activations, fuses tile decode with tensor-core GEMM in the activation dtype. For FP32 activations from 9 rows onward, or any supported dtype above 64 rows, decodes a temporary workspace in the activation dtype and runs vendor GEMM. [Native dispatch](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel_ext/fitq/fitq_kernels.cu) |
+| `fitq_cuda` | For 1–8 input rows, decodes tiles in registers for GEMV with FP32 accumulation. For 9–64 rows with FP16 or BF16 activations, fuses tile decode with tensor-core GEMM in the activation dtype. For FP32 activations from 9 rows onward, or any supported dtype above 64 rows, decodes a temporary workspace in the activation dtype and runs vendor GEMM. [Native dispatch](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel_ext/fitq/fitq_kernels.cu) |
 | `fitq_torch` | Portable Torch path for CPU, CUDA, ROCm, XPU, and MPS. Decodes FP32 tiles of output rows in the rotated basis during each forward and releases each tile after multiplication. |
 | `mlx` | Packed Metal inference on compatible MLX-LM architectures, with kernels tuned for Apple M5 Ultra and M6. Uses fused trellis decode and GEMV for 1–8 rows, then a temporary decoded workspace and MLX matmul from 9 rows onward. |
 
 These paths accept FP16, BF16, and FP32 activations. Request the CPU backend with `GPTQModel.load("granite-fitq-t3", device="cpu", backend="fitq_cpu")`. Select `backend="fitq_torch"` to use the portable eager path directly.
 
-When an input has zero logical rows, `fitq_cuda` returns an empty tensor with shape `x.shape[:-1] + (out_features,)` and the input's dtype and device. It skips the native kernel launch. [FITQ forward](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel/nn_modules/qlinear/fitq.py)
+When an input has zero logical rows, `fitq_cuda` returns an empty tensor with shape `x.shape[:-1] + (out_features,)` and the input's dtype and device. It skips the native kernel launch. [FITQ forward](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/nn_modules/qlinear/fitq.py)
 
-The CPU and portable Torch paths keep weights packed between forwards. They target 16 MiB of decoded FP32 weights per tile, with a minimum tile size of 16 output rows. Explicit `dequantize_weight()` calls return a dense matrix to the caller. [CPU decoder](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel_ext/fitq_cpu/fitq_cpu_decode.cpp)
+The CPU and portable Torch paths keep weights packed between forwards. They target 16 MiB of decoded FP32 weights per tile, with a minimum tile size of 16 output rows. Explicit `dequantize_weight()` calls return a dense matrix to the caller. [CPU decoder](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel_ext/fitq_cpu/fitq_cpu_decode.cpp)
 
-On NVIDIA GB10 (SM 12.1), `fitq_cuda` tunes split-K for small token batches and sizes the 9–64-row FP16/BF16 fused GEMM to the actual row count. With a visible SM 12.1 device and a CUDA 13+ PyTorch build, the JIT build can add a native `sm_121` target alongside Torch's resolved targets. The tuning applies automatically. See the [GB10 layer benchmarks](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/docs/fitq.md#gb10-sm-121).
+On NVIDIA GB10 (SM 12.1), `fitq_cuda` tunes split-K for small token batches and sizes the 9–64-row FP16/BF16 fused GEMM to the actual row count. With a visible SM 12.1 device and a CUDA 13+ PyTorch build, the JIT build can add a native `sm_121` target alongside Torch's resolved targets. The tuning applies automatically. See the [GB10 layer benchmarks](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/docs/fitq.md#gb10-sm-121).
 
 For Apple Metal inference, use `GPTQModel.load(checkpoint, backend="mlx")` with a model architecture supported by MLX-LM. A single checkpoint-wide rate can use any FITQ rate, including 2.5 and 3.5 bits. The MLX conversion check rejects fractional rates in nonempty dynamic rules. Use `fitq_torch` for those checkpoints. See [MLX setup and FITQ transfer](MLX-Apple-Silicon#native-fitq-inference).
 
-On M5 Ultra, MLX automatically raises the GEMV split target from 64 to 160 threadgroups. In the [single-layer benchmark](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/docs/fitq.md#apple-silicon-mlx-metal), a synthetic 4096 × 4096 `t3` layer with BF16 activations went from 0.410 to 0.291 ms at one token and from 0.500 to 0.325 ms at eight tokens.
+On M5 Ultra, MLX automatically raises the GEMV split target from 64 to 160 threadgroups. In the [single-layer benchmark](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/docs/fitq.md#apple-silicon-mlx-metal), a synthetic 4096 × 4096 `t3` layer with BF16 activations went from 0.410 to 0.291 ms at one token and from 0.500 to 0.325 ms at eight tokens.
 
 ## Checkpoint layout
 
@@ -110,13 +114,13 @@ On M5 Ultra, MLX automatically raises the GEMV split target from 64 to 160 threa
 | `fitq_sign_in`, `fitq_sign_out` | One-dimensional INT32 sign masks with one word per 32 entries in the corresponding projection dimension, rounded up |
 | `fitq_meta` | A length-four INT32 vector for the code index, input and output rotation widths, and FP32 decode-unit bits |
 
-During loading, the `fitq_torch`, `fitq_cpu`, and `fitq_cuda` layers validate the shape and dtype of all five buffers before interpreting their contents. A missing buffer or a shape or dtype mismatch raises `ValueError` identifying the buffer. The code index must be in range and match the configured code, the decode unit must be positive and finite, and each rotation width must be a power of two that divides the corresponding projection dimension. Row scales must decode to finite, nonnegative FP16 values. Before the first forward, changing the layer's execution dtype preserves the saved bias values and dtype. [FITQ layer](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel/nn_modules/qlinear/fitq.py)
+During loading, the `fitq_torch`, `fitq_cpu`, and `fitq_cuda` layers validate the shape and dtype of all five buffers before interpreting their contents. A missing buffer or a shape or dtype mismatch raises `ValueError` identifying the buffer. The code index must be in range and match the configured code, the decode unit must be positive and finite, and each rotation width must be a power of two that divides the corresponding projection dimension. Row scales must decode to finite, nonnegative FP16 values. Before the first forward, changing the layer's execution dtype preserves the saved bias values and dtype. [FITQ layer](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/nn_modules/qlinear/fitq.py)
 
 For an interrupted FITQ quantization run, use `CheckpointConfig` to resume at a saved layer boundary on an eligible source. Resume can rebuild completed FITQ projections and checks the packed buffers' shapes and dtypes before restoring them. See [quantization checkpoint requirements](Quantization-Lifecycle#9-checkpoints-and-continuationresume).
 
 ## Sources
 
 - [FITQ format specification](https://github.com/Morrowmake/fitq/blob/main/FORMAT.md)
-- [GPT-QModel FITQ implementation guide and Granite measurements](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/docs/fitq.md)
-- [Encoder](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel/quantization/fitq.py) · [Codec](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel/quantization/fitq_codec.py) · [Linear implementations](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel/nn_modules/qlinear/fitq.py) · [Native device checks](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel/utils/fitq.py)
-- [CPU encoder and decoder extension](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel/utils/fitq_cpu.py) · [MLX Metal kernels](https://github.com/ModelCloud/GPTQModel/blob/94c7fc491ea2aa58c8f9c6c0b0f73c60d16dbb3e/gptqmodel/nn_modules/qlinear/mlx_fitq.py)
+- [GPT-QModel FITQ implementation guide and Granite measurements](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/docs/fitq.md)
+- [Encoder](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/quantization/fitq.py) · [Codec](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/quantization/fitq_codec.py) · [Linear implementations](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/nn_modules/qlinear/fitq.py) · [Native device checks](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/utils/fitq.py)
+- [CPU encoder and decoder extension](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/utils/fitq_cpu.py) · [MLX Metal kernels](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/nn_modules/qlinear/mlx_fitq.py)
