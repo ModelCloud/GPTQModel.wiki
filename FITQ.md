@@ -58,7 +58,7 @@ On macOS, the CPU extension builds with Apple Clang's `-Xpreprocessor -fopenmp` 
 
 The Torch reference encoder breaks equal path costs by candidate index. If a tie spans the beam-width cutoff, the earlier candidates survive. This gives CPU and GPU the same beam selection for identical candidate costs on the Torch path. [FITQ codec](https://github.com/ModelCloud/GPTQModel/blob/750456a572b4756a24e9b3a2edd6a9c5f3e0426e/gptqmodel/quantization/fitq_codec.py)
 
-For mixed rates, use a dynamic rule such as `dynamic={r"+:.*down_proj.*": {"bits": 3.5}}`. Per-module overrides accept only `bits`. Use exclusion rules to skip modules.
+For mixed rates, use a dynamic rule such as `dynamic={r"+:.*\.mlp\.down$": {"bits": 3.5}}` for the down projection in a bundled Llama decoder. Per-module overrides accept only `bits`. Use exclusion rules to skip modules.
 
 Start with the default encoder settings. `scale_grid` supplies positive multipliers of the rotated row RMS and defaults to `(1.0,)`. With `scale_search="two-stage"` (the default), FITQ uses a beam width of 4 and Hessian-diagonal error to rank the candidates, then runs the full encoder and scores the best `scale_topk` candidates (default `4`). It uses this shortcut when the effective beam width exceeds 4 and the number of valid candidates exceeds `scale_topk`. If a shortlisted candidate's full error is more than 2% lower than the proxy winner's full error, FITQ also scores the rest of the grid. Set `scale_search="full"` to fully score every valid candidate.
 

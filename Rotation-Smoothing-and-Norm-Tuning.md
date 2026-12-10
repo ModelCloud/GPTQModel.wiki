@@ -1030,7 +1030,7 @@ Allow memory for both teacher and student plus full-vocabulary logits. Moving a 
 | Symptom or assumption | Check/action |
 | --- | --- |
 | Rotation constructor succeeds but quantization fails | Check the explicit model-type opt-in (`llama` or `qwen2`), selected backend, live tensor-device dispatch/extension requirements, and supported Hadamard dimensions. A subclass or registry alias does not inherit rotation support. Config metadata is not the runtime capability check. |
-| Rotated checkpoint produces wrong outputs in another engine | Confirm online `mlp.down_proj` Hadamard handling and retained rotation metadata; do not double-transform activations. |
+| Rotated checkpoint produces wrong outputs in another engine | Confirm the engine applies the online Hadamard transform once on the input to the down projection (`mlp.down` in the bundled Llama decoder) and retains the rotation metadata. |
 | Smoother appears to do nothing | Check actual quantizer/packer path, threshold versus effective group size, whether the descriptor is active, and whether fallback was selected. `ModulePreProcessor` itself only records plans. |
 | MAD results differ from an older shorthand configuration | Set `k=3.0` to reproduce the earlier parser default. Current shorthand and typed configs both use `2.75`. |
 | MSE smoothing runs on small groups | The default threshold is `0` in every form. Set a larger threshold to skip the search below that group size. |

@@ -207,7 +207,7 @@ The rotation stage updates angles/scales with a pseudo-quantizer; the fine-tunin
 | `"compute_block"` | Optimize selected linears together inside a replayed layer against preserved layer outputs. | Off. |
 | `"layer"` | Optimize the selected linears of an entire layer together against preserved layer outputs. | On. |
 
-Compute-block buckets are `attn_qkv` (`q_proj`, `k_proj`, `v_proj`), `attn_o` (`o_proj`), `mlp_gate_up` (`gate_proj`, `up_proj`), and `mlp_down` (`down_proj`). Other names receive individual `single:<module_name>` buckets. These names are implementation buckets, not additional `opt_scope` values.
+Compute-block buckets are `attn_qkv` (`q_proj`, `k_proj`, `v_proj`), `attn_o` (`o_proj`), `mlp_gate_up` (`gate_proj`, `up_proj`), and `mlp_down` (`down_proj`). Canonical runtime paths such as `self_attn.q` and `mlp.gate` currently receive individual `single:<module_name>` buckets.
 
 Set `opt_scope` on `ParoConfig`. With `"module"`, a `dynamic` rule can override optimizer fields such as `opt_batch_size`, `opt_rotation_lr`, or `opt_finetune_epochs` for one projection. With `"compute_block"` or `"layer"`, set shared optimizer and training controls on `ParoConfig` because the group uses one optimizer and dataset. A rule that tries to set a shared control or change `opt_scope` raises `ValueError`. Grouped scopes still honor per-module settings such as `krot`, `opt_pair_ratio`, `opt_seed`, and channel-scale clamps.
 

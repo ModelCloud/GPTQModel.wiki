@@ -176,7 +176,7 @@ It only accepts `Lora` and validates the output path as local. Calibration uses 
 
 #### Per-module rank overrides
 
-EoRA clones the base adapter descriptor for each module and reads `dynamic[pattern]["adapter"]["rank"]`. A dynamic exclusion skips EoRA for the corresponding module as well.
+EoRA clones the base adapter descriptor for each module and reads `dynamic[pattern]["adapter"]["rank"]`. A dynamic exclusion skips EoRA for the corresponding module as well. This example uses the bundled Llama decoder's projection paths.
 
 ```python
 qcfg = QuantizeConfig(
@@ -184,7 +184,7 @@ qcfg = QuantizeConfig(
     group_size=128,
     adapter=Lora(rank=64, path="./eora-adapter"),
     dynamic={
-        r".*self_attn\.(q_proj|k_proj|v_proj)$": {"adapter": {"rank": 32}},
+        r".*self_attn\.(q|k|v)$": {"adapter": {"rank": 32}},
     },
 )
 ```

@@ -176,11 +176,11 @@ Per-linear refinement optimizes each calibrated `nn.Linear` independently agains
 
 #### Module selection
 
-`GSQConfig.modules` is an optional tuple of regular expressions matched with `pcre.search` against the module's full name; a `None` value refines every eligible module. On the GPTQ processor path a `dynamic` override can also set `gsq` per module pattern (see [QuantizeConfig reference](QuantizeConfig-Reference#dynamic-per-layer-overrides)):
+`GSQConfig.modules` is an optional tuple of regular expressions matched with `pcre.search` against the module's full name; a `None` value refines every eligible module. On the GPTQ processor path a `dynamic` override can also set `gsq` per module pattern. This example uses the bundled Llama decoder's projection paths. See the [QuantizeConfig reference](QuantizeConfig-Reference#dynamic-per-layer-overrides).
 
 ```python
 dynamic={
-    r".*self_attn\.(q_proj|k_proj)$": {"gsq": {"enabled": True, "steps": 50}},
+    r".*self_attn\.(q|k)$": {"gsq": {"enabled": True, "steps": 50}},
     r"-:lm_head": {},                      # excluded entirely
 }
 ```
