@@ -602,7 +602,7 @@ Placement keeps individual decoder layers and vision blocks intact in the dense 
 
 For original Ovis (`model_type="ovis"`), pass `multimodal_max_length` to `GPTQModel.load()` to override the checkpoint's limit on the merged image and text sequence. The override works for both dense and quantized checkpoints. When omitted on quantized load, the checkpoint configuration supplies the limit. [Ovis load options](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/definitions/ovis.py)
 
-Ovis2.5 also reconstructs `VisionRotaryEmbedding` explicitly using the vision configuration because generic nonpersistent-buffer reconstruction cannot rebuild it correctly. These are architecture-specific materialization rules, not reasons to quantize the visual tokenizer.
+Before capturing the first calibration layer, Ovis2.5 rebuilds the visual tokenizer's `VisionRotaryEmbedding` with width `vit_config.hidden_size // vit_config.attention_heads // 2`. The typed config normalizes the checkpoint's `num_attention_heads` field to `attention_heads`. [Ovis2.5 calibration hook](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/definitions/ovis2_5.py)
 
 #### LLaVA checkpoint layout
 
