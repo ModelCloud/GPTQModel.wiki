@@ -38,6 +38,7 @@
 - [Paro](ParoQuant)
 - [FP8 and NVFP4](FP8-and-NVFP4)
 - [NF12: lossless BF16 storage](NF12)
+- [NF28 and NF57: lossless FP32 and FP64 storage](NF28-and-NF57)
 - [GGUF families](GGUF)
 - [BitsAndBytes: NF4 / FP4 / INT8](BitsAndBytes)
 
