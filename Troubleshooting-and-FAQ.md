@@ -43,7 +43,7 @@ Locate the failing boundary before changing your recipe or clearing caches. **Fo
 
 Most failures occur at a boundary: the installed package set versus the requested engine, checkpoint representation versus kernel capabilities, physical GPU visibility versus logical device indices, or calibration memory versus runtime inference memory. Diagnose that boundary before changing quantization parameters or deleting caches.
 
-This page is verified against source revision [`87e215050`](https://github.com/ModelCloud/GPTQModel/tree/87e215050d832657f325eec6fb4d3b3033148e8f), which declares GPT-QModel `7.15.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
+This page is verified against source revision [`c8223e2ac`](https://github.com/ModelCloud/GPTQModel/tree/c8223e2ace06f2b04032f33db82a747c78121385), which declares GPT-QModel `7.15.0`. The dependency ranges and flags below are revision-specific. Older releases, external engines, and model remote code can have different requirements.
 
 ## 🧭 Start with the symptom
 
@@ -70,7 +70,7 @@ This page is verified against source revision [`87e215050`](https://github.com/M
 NVIDIA CUDA and AMD ROCm are separate support families. On a HIP Torch build, `cuda:0` names an AMD logical device; neither that spelling nor Triton installation makes a NVIDIA-only backend available.
 
 
-Public source for this guide: [gptqmodel/extension.py](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/extension.py) · [gptqmodel/utils/importer.py](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/utils/importer.py) · [gptqmodel/nn_modules/qlinear/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/nn_modules/qlinear/__init__.py) · [gptqmodel/utils/p2p.py](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/utils/p2p.py). Examples and declarations target [revision `87e215050`](https://github.com/ModelCloud/GPTQModel/tree/87e215050d832657f325eec6fb4d3b3033148e8f).
+Public source for this guide: [gptqmodel/extension.py](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/extension.py) · [gptqmodel/utils/importer.py](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/utils/importer.py) · [gptqmodel/nn_modules/qlinear/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/nn_modules/qlinear/__init__.py) · [gptqmodel/utils/p2p.py](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/utils/p2p.py). Examples and declarations target [revision `c8223e2ac`](https://github.com/ModelCloud/GPTQModel/tree/c8223e2ace06f2b04032f33db82a747c78121385).
 
 ## First checks
 
@@ -102,20 +102,20 @@ gptqmodel doctor --model ./checkpoint --fail-on warn
 | `--fail-on {fail,warn}` | The default `fail` exits `1` if any check is `FAIL`. Use `warn` to also exit `1` on `WARN`. A report below the selected threshold exits `0`. |
 | `--trust-remote-code` | For a checkpoint whose config needs its own Python, review that code before opting in. The flag requires `GPTQ_BYPASS_SAFETY_CHECKS=1`. |
 
-If a missing runtime dependency raises `ImportError` during startup, the installed console script reports it and exits `2`. `python -m gptqmodel doctor` uses the same checks after the package imports successfully. Use the JSON file for automation because package startup can write logs to stdout. [CLI reference](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/docs/cli.md)
+If a missing runtime dependency raises `ImportError` during startup, the installed console script reports it and exits `2`. `python -m gptqmodel doctor` uses the same checks after the package imports successfully. Use the JSON file for automation because package startup can write logs to stdout. [CLI reference](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/docs/cli.md)
 
 For package metadata and an independent Torch device check, use:
 
 ```bash
 python -m pip check
-python -m pip show GPTQModel torch transformers tokenicer optimum
+python -m pip show GPTQModel torch transformers tokenizers optimum
 python - <<'PY'
 import importlib.metadata as metadata
 import platform
 import torch
 
 print("Python:", platform.python_version())
-for name in ("GPTQModel", "torch", "transformers", "tokenicer",
+for name in ("GPTQModel", "torch", "transformers", "tokenizers",
              "optimum", "bitblas", "triton", "vllm", "sglang"):
     try:
         print(name, metadata.version(name))
@@ -197,11 +197,11 @@ On older revisions, `GPTQModel.quantize()` could raise `AttributeError: 'NoneTyp
 
 ## Zamba2 shared blocks left on meta after quantization
 
-On older revisions, quantizing a Zamba2 checkpoint could end with `RuntimeError: Offload: modules remain on the meta device after quantization (...)`, naming `shared_transformer` modules. Defuser splits the shared blocks' fused `gate_up_proj` into `gate_proj` and `up_proj` after the model's construction-time tied-weight cache (`all_tied_weights_keys`) is built. The re-tie step in `materialize_remaining_meta_modules` then looked up parameter names the live model no longer owned, so the tied copies of the shared block stayed on meta. Use a build that includes the fix. Tied-weight snapshots now expand the declared mapping against the live parameter tree through `get_expanded_tied_weights_keys`. Zamba and Zamba2 calibration replay also reads `layer_idx` from the native mixer (`mamba` or `mamba_decoder.mamba`) when the decoder layer does not expose it. [PR #6931](https://github.com/ModelCloud/GPTQModel/pull/6931) · [tied-weight helper](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/utils/tied_weights.py) · [Zamba replay hook](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/models/definitions/zamba.py)
+On older revisions, quantizing a Zamba2 checkpoint could end with `RuntimeError: Offload: modules remain on the meta device after quantization (...)`, naming `shared_transformer` modules. Defuser splits the shared blocks' fused `gate_up_proj` into `gate_proj` and `up_proj` after the model's construction-time tied-weight cache (`all_tied_weights_keys`) is built. The re-tie step in `materialize_remaining_meta_modules` then looked up parameter names the live model no longer owned, so the tied copies of the shared block stayed on meta. Use a build that includes the fix. Tied-weight snapshots now expand the declared mapping against the live parameter tree through `get_expanded_tied_weights_keys`. Zamba and Zamba2 calibration replay also reads `layer_idx` from the native mixer (`mamba` or `mamba_decoder.mamba`) when the decoder layer does not expose it. [PR #6931](https://github.com/ModelCloud/GPTQModel/pull/6931) · [tied-weight helper](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/utils/tied_weights.py) · [Zamba replay hook](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/models/definitions/zamba.py)
 
 ## Apertus 1.5 token embedding left on meta
 
-On older revisions, Apertus 1.5 quantization could report `Offload: modules remain on the meta device after quantization` for `model.language_model.embed_tokens`. Its 266752 × 4096 BF16 token embedding takes about 2.04 GiB, exceeding the old 1 GiB materialization budget. The integrated and standalone loaders now use a 2.5 GiB limit per tensor for model weights. This covers the BF16 and FP16 versions of the embedding. Its FP32 version exceeds the limit. [Shared model-weight limit](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel_torch/datashoal_limits.py) · [PR #6927](https://github.com/ModelCloud/GPTQModel/pull/6927) · [PR #6990](https://github.com/ModelCloud/GPTQModel/pull/6990)
+On older revisions, Apertus 1.5 quantization could report `Offload: modules remain on the meta device after quantization` for `model.language_model.embed_tokens`. Its 266752 × 4096 BF16 token embedding takes about 2.04 GiB, exceeding the old 1 GiB materialization budget. The integrated and standalone loaders now use a 2.5 GiB limit per tensor for model weights. This covers the BF16 and FP16 versions of the embedding. Its FP32 version exceeds the limit. [Shared model-weight limit](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel_torch/datashoal_limits.py) · [PR #6927](https://github.com/ModelCloud/GPTQModel/pull/6927) · [PR #6990](https://github.com/ModelCloud/GPTQModel/pull/6990)
 
 ## macOS crash during CPU Hessian factorization
 
@@ -258,7 +258,7 @@ For a GPTQ or QQQ shrink-grid workspace failure, lower `MSEConfig.grid_budget` a
 
 Also check other processes, device visibility, host RAM/disk pressure, unexpected replicas, and stale application references. `PYTORCH_ALLOC_CONF=expandable_segments:True` may help supporting NVIDIA builds; it cannot solve an oversized live working set and is deliberately not enabled by default on ROCm because of observed corruption after cache release. `torch.cuda.empty_cache()` cannot free tensors still referenced by your program. Completed device-worker tasks and `StopForward` capture tracebacks now release their own references instead of pinning the last layer replica/intermediates.
 
-The loader disables `offload_to_disk` for the `xielu` activation construction path because activation initialization reads weights. Inspect the effective normalized config when diagnosing source-model memory use. [Loader implementation](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/models/loader.py)
+The loader disables `offload_to_disk` for the `xielu` activation construction path because activation initialization reads weights. Inspect the effective normalized config when diagnosing source-model memory use. [Loader implementation](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/models/loader.py)
 
 If allocated VRAM grows layer by layer on a secondary GPU during MoE quantization, check whether your checkout includes the [forward-replica cleanup fix](https://github.com/ModelCloud/GPTQModel/pull/6164). Earlier revisions could keep finished layer copies alive until Python's cyclic garbage collector ran. Setting `auto_forward_data_parallel=False` isolates replica memory pressure on an affected checkout. See [how the forward executor releases replicas](Memory-Offload-and-Multi-GPU#completed-work-and-retained-references).
 
@@ -378,7 +378,7 @@ For recent fixes, regenerate affected quantization artifacts rather than expecti
 
 Before changing quantization settings, run the original dense model with the same tokenizer, template, calibration/evaluation tasks, sequence lengths, generation settings and dependency versions. Compare exact rendered prompt text, input IDs, attention masks, special tokens and template behavior as well as scores.
 
-Reusable tokenizer/chat-template corrections belong in Tokenicer. `AGENTS.md` explicitly rejects accumulating GPT-QModel loader workarounds to avoid fixing that dependency. Task-specific few-shot/evaluation formatting belongs to the evaluator rather than a tokenizer normalization shim.
+Reusable tokenizer and chat-template corrections live in `gptqmodel_torch.tokenization`. The evaluator owns task-specific few-shot and evaluation formatting.
 
 For kernel numerical reports, distinguish arithmetic error from final FP16/BF16 rounding, and identify both the kernel actually executed and the independent reference. A low perplexity score alone does not validate packing, every activation dtype, or fallback correctness. See [Evaluation](Evaluation) and [Developer Guide](Developer-Guide).
 
@@ -388,7 +388,7 @@ The shared GPTQ `PackableQuantLinear.pack_block()`, `pack_gpu()`, and `pack_orig
 
 Inspect the named module's source weights and scales first. BF16/FP32 source weights can legitimately span a wider range, but changing the model dtype does not widen these stored scales. The check uses the cast result: FP32 `65505` still rounds to finite FP16 `65504`, while `65520` overflows; `2**-25` rounds to zero, while the next higher FP32 value survives as `2**-24`. Ordinary finite rounding and exact zero are not rejected by this storage guard.
 
-Do not suppress the error, clamp a scale, or edit checkpoint scale tensors without recomputing matching codes. This is a representation limit, not an OOM or kernel-build failure, and the same guard applies to all three shared pack paths. It is not a universal rule for every method's scale dtype; Torch AWQ preserves source scale precision separately. See [GPTQ's scale-storage contract](GPTQ#fp16-checkpoint-scale-range) and the [source guide](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/docs/gptq-scale-storage-range.md).
+Do not suppress the error, clamp a scale, or edit checkpoint scale tensors without recomputing matching codes. This is a representation limit, not an OOM or kernel-build failure, and the same guard applies to all three shared pack paths. It is not a universal rule for every method's scale dtype; Torch AWQ preserves source scale precision separately. See [GPTQ's scale-storage contract](GPTQ#fp16-checkpoint-scale-range) and the [source guide](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/docs/gptq-scale-storage-range.md).
 
 ## 🔬 Go deeper: dependency and build diagnostics
 
@@ -471,7 +471,7 @@ model = GPTQModel.load(
 
 The shared Torch ops loader records a failed build in `.gptqmodel_build_failed.json` inside that kernel's cache directory. Later processes reuse the recorded failure and take the fallback immediately. The record expires after 24 hours and is ignored when the tracked toolchain, `PATH`, compiler/toolkit environment, or launcher policy changes. After fixing a build problem, use the [one-off rebuild command](#inspect-or-rebuild-an-extension-without-loading-a-model) in a fresh process to retry immediately. `GPTQMODEL_KERNEL_REBUILD=1` or the extension's logged `*_FORCE_REBUILD` setting bypasses the record. A successful build clears it.
 
-On older Torch builds using `FileBaton`, the shared loader removes a leftover Torch build-lock file while holding its cross-process lock. Torch 2.14+ leaves an inert lock file after normal builds, which the loader preserves. See the [JIT build reference](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/docs/jit-kernel-builds.md) and [loader implementation](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/utils/cpp.py).
+On older Torch builds using `FileBaton`, the shared loader removes a leftover Torch build-lock file while holding its cross-process lock. Torch 2.14+ leaves an inert lock file after normal builds, which the loader preserves. See the [JIT build reference](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/docs/jit-kernel-builds.md) and [loader implementation](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/utils/cpp.py).
 
 ### Common build errors
 
@@ -490,15 +490,15 @@ On older Torch builds using `FileBaton`, the shared loader removes a leftover To
 
 The shared JIT resolver supports pip development wheels, explicit `ROCM_PATH` / `HIP_PATH` / Torch `ROCM_HOME`, versioned `/opt/rocm/core-*` SDKs, legacy `/opt/rocm`, and `/usr`, in that order. Within versioned SDKs it prefers the full/major-minor version reported by `torch.version.rocm` before other numeric versions. A sparse `_rocm_sdk_core` wheel containing HIP headers is not a complete development SDK.
 
-The resolver chooses one root with both development headers and the unversioned HIP library so include/link flags do not mix SDK versions. It derives `-I root/include` and `-L root/lib` from that root. If no complete root exists, a header-only fallback does not add `-L` from an unrelated library-only SDK. Device bitcode is resolved separately: `ROCM_HOME` is preferred, then only the selected complete toolkit root supplying `lib/llvm/amdgcn/bitcode/hip.bc`; an unrelated bitcode-only SDK is ignored. The selected directory supplies `--rocm-device-lib-path`. The Tenstorrent block-float HIP loader uses these shared flags rather than prepending a separate legacy `--rocm-path` / `-L`. TheRock's `hipcc` does not translate `ROCM_PATH`/`HIP_PATH` into `--rocm-path`, so setting an environment root alone is insufficient. If artifacts are missing, install/initialize the matching development SDK rather than borrowing headers from another version. See [ROCm JIT toolkit discovery](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/docs/rocm-jit-toolkit-paths.md).
+The resolver chooses one root with both development headers and the unversioned HIP library so include/link flags do not mix SDK versions. It derives `-I root/include` and `-L root/lib` from that root. If no complete root exists, a header-only fallback does not add `-L` from an unrelated library-only SDK. Device bitcode is resolved separately: `ROCM_HOME` is preferred, then only the selected complete toolkit root supplying `lib/llvm/amdgcn/bitcode/hip.bc`; an unrelated bitcode-only SDK is ignored. The selected directory supplies `--rocm-device-lib-path`. The Tenstorrent block-float HIP loader uses these shared flags rather than prepending a separate legacy `--rocm-path` / `-L`. TheRock's `hipcc` does not translate `ROCM_PATH`/`HIP_PATH` into `--rocm-path`, so setting an environment root alone is insufficient. If artifacts are missing, install/initialize the matching development SDK rather than borrowing headers from another version. See [ROCm JIT toolkit discovery](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/docs/rocm-jit-toolkit-paths.md).
 
 ### Deferred Torch compilation failures
 
 A compiled model can retrace on later calls when Dynamo guards change. A call through GPT-QModel's compiled wrapper that may trace can wait for an in-flight GPT-QModel forward or generation, or for another load's guarded Transformers initialization. The guard prevents the tracing error `NameError: module is not installed as a submodule` in concurrent GPT-QModel forwards. Once a graph is cached, calls that reuse it can overlap with eager inference. See [concurrent loading and inference](Loading-and-Inference#concurrent-loading-and-state-validation).
 
-`torch.compile()` is lazy: its wrapper can be created successfully and fail on the first model call. GPT-QModel's shared `torch_compile()` wrapper catches classified Dynamo/Inductor/compiler-worker failures at that invocation, logs the failure, releases the compiled callable, and uses eager execution on that call and subsequent calls. It does not repeatedly retry the compiler. Direct exceptions from user code still propagate. `BackendCompilerFailed`/`TorchRuntimeError` are eligible even with `fullgraph=True`; other capture failures fail closed in fullgraph mode. Without fullgraph, the wrapper also recognizes Dynamo exception chains and a narrow compiler-origin fallback: `RuntimeError`, or Dynamo's specific `Guard failed on the same frame it was created` assertion. A compiler-package frame alone does not justify swallowing `ValueError` or unrelated `AssertionError`. Eager fallback remains packed between operations; it does not retain dense weights. See the [decision contract](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/docs/checkpoint-and-runtime-contracts.md#3-torchcompile-eager-fallback).
+`torch.compile()` is lazy: its wrapper can be created successfully and fail on the first model call. GPT-QModel's shared `torch_compile()` wrapper catches classified Dynamo/Inductor/compiler-worker failures at that invocation, logs the failure, releases the compiled callable, and uses eager execution on that call and subsequent calls. It does not repeatedly retry the compiler. Direct exceptions from user code still propagate. `BackendCompilerFailed`/`TorchRuntimeError` are eligible even with `fullgraph=True`; other capture failures fail closed in fullgraph mode. Without fullgraph, the wrapper also recognizes Dynamo exception chains and a narrow compiler-origin fallback: `RuntimeError`, or Dynamo's specific `Guard failed on the same frame it was created` assertion. A compiler-package frame alone does not justify swallowing `ValueError` or unrelated `AssertionError`. Eager fallback remains packed between operations; it does not retain dense weights. See the [decision contract](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/docs/checkpoint-and-runtime-contracts.md#3-torchcompile-eager-fallback).
 
-`QuantizeConfig(compile=False)` disables the Torch kernel's dequantization compiler when layers are created from that config; the default is `True`. This field is runtime-only and is not saved into checkpoint metadata. The lower-level Torch layer constructor also accepts `compile=False`. The generic `GPTQModel.load()` API does not expose a dedicated compile keyword, so do not assume an arbitrary load keyword changes this config. For a process-wide Torch switch before importing/loading, use `TORCHDYNAMO_DISABLE=1`. Successful eager inference does not prove the compiler/toolchain was repaired. See [compile fallback and its exception boundaries](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/docs/torch-compile-fallback.md).
+`QuantizeConfig(compile=False)` disables the Torch kernel's dequantization compiler when layers are created from that config; the default is `True`. This field is runtime-only and is not saved into checkpoint metadata. The lower-level Torch layer constructor also accepts `compile=False`. The generic `GPTQModel.load()` API does not expose a dedicated compile keyword, so do not assume an arbitrary load keyword changes this config. For a process-wide Torch switch before importing/loading, use `TORCHDYNAMO_DISABLE=1`. Successful eager inference does not prove the compiler/toolchain was repaired. See [compile fallback and its exception boundaries](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/docs/torch-compile-fallback.md).
 
 ### Static-cache generation is slower than eager decoding
 
@@ -568,8 +568,8 @@ GPT-QModel model types resolve to their bundled implementation before any Transf
 | Wrapper attribute lookup raises `RecursionError` during initialization | Use a GPT-QModel revision containing the `BaseQModel.__getattr__` fix. It reads the optional `_modules` container directly from `__dict__`, so a wrapper without an initialized module container raises the original missing-attribute error instead of re-entering the hook. Wrapped-model attribute forwarding is preserved. |
 | Trust error on a local model directory | Local paths can still reference HF dynamic modules through config `auto_map`; local storage is not a guarantee of no custom code. |
 | `UnsafeModelArtifactError` or a checkpoint path error | Check the file and reason in the exception. Compare the GGUF, tokenizer or processor metadata, or shard index with the original publisher's trusted revision. Replace incomplete or invalid files with a verified copy. The [artifact checks](Loading-and-Inference#checkpoint-artifact-checks) remain active when checkpoint Python is permitted. |
-| `Unsafe chat template … cannot parse template` | Check the named template for invalid syntax or constructs unsupported by the DataShoal inspection parser. Check for a corrected revision from the publisher. This error occurs during static inspection, before the compatibility renderer can run. [Artifact security reference](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/docs/model-artifact-security.md#chat-inspection-and-rendering) |
-| Tokenizer/template mismatch after load | Establish prompt/input-ID baseline and follow Tokenicer ownership rules below; trust is not a tokenizer-normalization fix. |
+| `Unsafe chat template … cannot parse template` | Check the named template for invalid syntax or constructs unsupported by the DataShoal inspection parser. Check for a corrected revision from the publisher. This error occurs during static inspection, before the compatibility renderer can run. [Artifact security reference](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/docs/model-artifact-security.md#chat-inspection-and-rendering) |
+| Tokenizer/template mismatch after load | Establish prompt/input-ID baseline and check the [bundled tokenizer path](HuggingFace-Integration#tokenizer-normalization). |
 | Model version-dependent loader error | `loader.py` calls `check_versions(cls, cls.require_pkgs)` for model-definition package constraints. Follow the concrete required package/version, not a generic downgrade recipe. |
 
 See [Hugging Face Integration](HuggingFace-Integration) and [Model Definitions and Module Tree](Model-Definitions-and-Module-Tree).
@@ -585,7 +585,7 @@ An import-time `UnsafeTorchVersionError` means the runtime gate blocked your Tor
 | Torch | `>=2.15.0` |
 | Transformers | `transformers[chat-template]>=5.26.0` (see [model ports](Installation-and-Quickstart#transformers-and-model-ports)) |
 | DataShoal | `==0.1.5` for dataset loading, safetensors I/O, chat-template parsing, and Marlin and Machete source generation. |
-| Tokenicer | `>=0.0.29` |
+| Tokenizers | `>=0.23.1,<0.24` for the bundled tokenizer runtime. |
 | Optimum (`hf` extra) | `>=2.3.0`; not a core requirement. |
 | BitsAndBytes extra | `>=0.50.2` |
 | Triton extra | `>=3.8.0`, Python `<3.15` |
@@ -691,7 +691,7 @@ The tables enumerate its named consumers, dynamic JIT controls, and related oper
 | Variable | Default / accepted value | Effect and source |
 | --- | --- | --- |
 | `GPTQMODEL_KERNEL_REBUILD` | False; `env_flag` | Global force-rebuild control for `TorchOpsJitExtension`; `utils/cpp.py`. Remove it after diagnosis to avoid rebuilding every new process. |
-| `GPTQMODEL_TORCH_EXTENSIONS_DIR` | Unset | Parent directory for shared Torch ops builds. If unset, builds use `torch_extensions/<subdir>` under the GPT-QModel cache root. Extension-specific build roots take precedence. [Build-root resolution](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/utils/cpp.py) |
+| `GPTQMODEL_TORCH_EXTENSIONS_DIR` | Unset | Parent directory for shared Torch ops builds. If unset, builds use `torch_extensions/<subdir>` under the GPT-QModel cache root. Extension-specific build roots take precedence. [Build-root resolution](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/utils/cpp.py) |
 | `GPTQMODEL_TORCH_OPS_LOCK_TIMEOUT` | Unset: `max(600.0, 5.0 * compile_baseline_seconds)` seconds | Cross-process JIT lock wait scales with the extension's compile baseline; a missing baseline is zero. An explicit numeric value replaces the adaptive wait; negative values clamp to zero. Invalid text falls back to `600.0`, not the adaptive baseline. |
 | `GPTQMODEL_NVCC_COMPILE_LEVEL` | Unset; common compile default is `O3` | Case-insensitive `O0`, `O1`, `O2`, `O3`, or `NONE`, `NOOPT`, `NO_OPT`, `OFF`, `DISABLE`, `0`; surrounding whitespace and one leading `-` are stripped, and an empty value also disables optimization flags. Disable spellings remove the optimization-level flag; `O0` explicitly requests it. Other values raise `ValueError`. Despite its name, the shared helper normalizes C++ and CUDA optimization flags. |
 | `NVCC_THREADS` | `"8"` unless an explicit thread argument is passed | CUDA compiler `--threads` setting; not the number of concurrent Ninja build jobs. |
@@ -701,7 +701,7 @@ The tables enumerate its named consumers, dynamic JIT controls, and related oper
 | `TORCH_EXTENSIONS_DIR` | Torch-owned | Included in failure diagnostics; distinct from GPT-QModel's own explicit build-root control. Setting it alone does not replace `GPTQMODEL_TORCH_EXTENSIONS_DIR`. |
 | `CUDA_PATH` | Unset | Explicit CUDA toolkit root considered by shared build helpers in addition to Torch's detected CUDA home. |
 | `ROCM_PATH`, `HIP_PATH`, `ROCM_HOME` | Unset | ROCm-root candidates used by shared build helpers; detection also considers the Torch-provided ROCm home and `/opt/rocm`. |
-| `GPTQMODEL_CACHE_DIR` | Unset | Root for Marlin generated sources, Machete and Paro caches, and default Torch ops build directories. Falls back to `$XDG_CACHE_HOME/gptqmodel`, then `~/.cache/gptqmodel`. [Cache-root resolution](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/utils/cache.py) |
+| `GPTQMODEL_CACHE_DIR` | Unset | Root for Marlin generated sources, Machete and Paro caches, and default Torch ops build directories. Falls back to `$XDG_CACHE_HOME/gptqmodel`, then `~/.cache/gptqmodel`. [Cache-root resolution](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/utils/cache.py) |
 | `XDG_CACHE_HOME` | Unset | Fallback parent for the GPT-QModel cache when `GPTQMODEL_CACHE_DIR` is unset. |
 | `GPTQMODEL_OFFLINE` | False; `env_flag` | Suppresses Machete online precompiled-cache probing; it is **not** a global Hugging Face/dataset offline switch. |
 | `GPTQMODEL_CUTLASS_DIR` | Unset | Machete CUTLASS search override; it must contain the expected CUTLASS header tree. See `utils/machete.py`. |
@@ -749,7 +749,7 @@ Each row below names the complete override variables. Build-root variables defau
 
 #### Accelerator prewarm at shutdown
 
-A script that exits soon after `GPTQModel.load(..., quantize_config=...)` may still have accelerator prewarm running. On normal Python shutdown, GPT-QModel waits up to 30 seconds total for in-flight linear and quantization prewarm threads to finish. This reduces the chance of CUDA teardown aborting the process with `terminate called without an active exception` (`SIGABRT`, exit status 134). See the [shutdown handler](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/gptqmodel/utils/linalg_warmup.py#L423-L460).
+A script that exits soon after `GPTQModel.load(..., quantize_config=...)` may still have accelerator prewarm running. On normal Python shutdown, GPT-QModel waits up to 30 seconds total for in-flight linear and quantization prewarm threads to finish. This reduces the chance of CUDA teardown aborting the process with `terminate called without an active exception` (`SIGABRT`, exit status 134). See the [shutdown handler](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/utils/linalg_warmup.py#L423-L460).
 
 <a id="paroquant-flags"></a>
 ### Paro flags
@@ -789,7 +789,7 @@ Open an issue in [ModelCloud/GPTQModel](https://github.com/ModelCloud/GPTQModel/
 | Category | Required information |
 | --- | --- |
 | Source | GPT-QModel release/version and commit for source installs; whether local edits are present. |
-| Environment | OS, Python executable/version/GIL mode, Torch build, Transformers, Tokenicer, DataShoal, relevant optional backend/engine versions, `pip check` output. |
+| Environment | OS, Python executable/version/GIL mode, Torch build, Transformers, Tokenizers, DataShoal, relevant optional backend/engine versions, `pip check` output. |
 | Hardware/toolchain | GPU/accelerator model, in-process logical devices, capability, driver/toolkit/compiler versions, CUDA versus HIP build, host RAM/disk if relevant. |
 | Model | Model ID and revision or reproducible local layout, config `model_type`, trust setting, tokenizer/template revision, attention implementation. |
 | Quantization | Concrete config class and normalized settings: method, format, bits, group size, `desc_act`, `sym`, packing dtype, activation dtype, dynamic overrides, preprocessing/adapter options. |
@@ -804,8 +804,8 @@ Review environment values and local paths before sharing a `doctor.json` report.
 
 ## Source files
 
-- [`docs/cli.md`](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/docs/cli.md), `gptqmodel_cli.py`, `gptqmodel/cli/main.py`, `gptqmodel/cli/doctor.py` — environment diagnostics and launcher behavior.
-- [`docs/gptq-scale-storage-range.md`](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/docs/gptq-scale-storage-range.md), `gptqmodel/nn_modules/qlinear/__init__.py`, `tests/test_quant_scale_overflow.py` — FP16 scale-storage failures in the shared GPTQ packers.
+- [`docs/cli.md`](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/docs/cli.md), `gptqmodel_cli.py`, `gptqmodel/cli/main.py`, `gptqmodel/cli/doctor.py` — environment diagnostics and launcher behavior.
+- [`docs/gptq-scale-storage-range.md`](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/docs/gptq-scale-storage-range.md), `gptqmodel/nn_modules/qlinear/__init__.py`, `tests/test_quant_scale_overflow.py` — FP16 scale-storage failures in the shared GPTQ packers.
 - `gptqmodel/utils/env.py`, `logger.py`, `cpp.py`, `device_telemetry.py`
 - `gptqmodel/extension.py`, `gptqmodel/version.py`, `gptqmodel/__init__.py`
 - `gptqmodel/_alloc_conf.py`, `docs/multi_gpu_quantization.md`, `tests/test_alloc_conf.py`, `tests/test_layerwise_device_placement.py`
@@ -819,7 +819,7 @@ Review environment values and local paths before sharing a `doctor.json` report.
 - `gptqmodel/nn_modules/qlinear/__init__.py`, `torch.py`, `marlin.py`, `bitblas.py`, `exllamav2.py`, `tritonv2.py`, `gemm_awq.py`, `gemv_awq.py`, `gemv_fast_awq.py`, `qqq.py`, `paro.py`, `paro_triton.py`, `bitsandbytes.py`, `bitsandbytes_triton.py`, `gguf.py`, `gguf_cpp.py`
 - `gptqmodel/nn_modules/exllamav3_torch.py`, `gptqmodel/exllamav3/ext.py`
 - `gptqmodel/looper/loop_processor.py`, `awq_processor.py`, `gptq_checkpoint.py`, `checkpoint_store.py`, `checkpoint.py`
-- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/87e215050d832657f325eec6fb4d3b3033148e8f/checkpoint.md)
+- [`checkpoint.md`](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/checkpoint.md)
 - `requirements.txt`, `pyproject.toml`, `AGENTS.md`, `.agents/skills/`
 - `optimize/_common.py`, `hw/ascend_npu.md`, `tests/pytest.ini`
 - `.github/workflows/unit_tests.yml`, `unit_tests_reusable.yml`, `.github/scripts/ci_tests.py`, `docs/changelog/archive.md`
