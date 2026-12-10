@@ -113,6 +113,8 @@ The extractor accepts either a single `model.safetensors` file or a checkpoint w
 
 The MusicGen decoders produce audio codes. Load the matching audio codec separately to reconstruct the waveform. [Decoder implementation](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/ports/musicgen/__init__.py) · [Moshi temporal decoder](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/ports/moshi/__init__.py)
 
+If the bundled Moshi temporal decoder raises `AttributeError` for `output_class` during a forward pass, update to a build that includes the decoder fix. The temporal decoder now returns `BaseModelOutputWithPast`, with the cache when `use_cache=True`. [Moshi decoder fix](https://github.com/ModelCloud/GPTQModel/pull/7405) · [Shared decoder forward](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/ports/native/mistral/modeling_mistral.py)
+
 ### Compress Qwen4 MoE Engram tables
 
 Pass `engram=EngramConfig()` to `GPTQModel.load()` to pack tagged n-gram embedding tables in the per-layer embeddings (PLE) of released [Qwen4 MoE multimodal](Supported-Models#qwen4moeqmodel) and [text-only](Supported-Models#qwen4moetextqmodel) checkpoints. The option operates on weights at load time. Inference decodes only the rows requested by each embedding lookup.
