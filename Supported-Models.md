@@ -740,6 +740,7 @@ class BrumbyQModel(BaseQModel):
 - **Base weights (Hugging Face):** [`THUDM/chatglm3-6b`](https://huggingface.co/THUDM/chatglm3-6b), [`THUDM/glm-4-9b`](https://huggingface.co/THUDM/glm-4-9b)
 - **Definition:** [`gptqmodel/models/definitions/chatglm.py`](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/definitions/chatglm.py)
 - **Summary:** Text-only ChatGLM2/3 and GLM-4 dense chat models. The `chatglm` port rejects GLM-4V checkpoints that declare a vision tower. [ChatGLM config](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/ports/chatglm/configuration_chatglm.py)
+- **Native config:** `initializer_range` defaults to `0.02` and sets the standard deviation for initializing linear and embedding weights. [ChatGLM initialization](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/ports/chatglm/modeling_chatglm.py)
 
 ```text
 class ChatGLMQModel(BaseQModel):
@@ -1188,7 +1189,7 @@ class Gemma3nForConditionalGenerationGPTQ(BaseQModel):
 - **Base weights (Hugging Face):** [`google/gemma-3n-E4B-it`](https://huggingface.co/google/gemma-3n-E4B-it)
 - **Definition:** [`gptqmodel/models/definitions/gemma3n.py`](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/definitions/gemma3n.py)
 - **Summary:** Gemma 3n text decoder (MatFormer).
-- **Native config:** `config.ple` groups per-layer input vocabulary and width. The separate `config.altup` group holds alternate-stream prediction settings. Checkpoint JSON keeps flat fields such as `vocab_size_per_layer_input`, `hidden_size_per_layer_input`, and `altup_num_inputs`. [Gemma 3n config](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/ports/native/gemma3n/configuration_gemma3n.py)
+- **Native config:** `config.ple` groups per-layer input vocabulary and width. The separate `config.altup` group holds alternate-stream prediction settings. Checkpoint JSON keeps flat fields such as `vocab_size_per_layer_input` and `hidden_size_per_layer_input`. The flat AltUp fields default to `altup_num_inputs=4`, `altup_active_idx=0`, `altup_coef_clip=120.0`, and `altup_correct_scale=true`. [Gemma 3n config](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/ports/native/gemma3n/configuration_gemma3n.py) · [AltUp fields](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel_torch/gemma3n_altup_config.py)
 
 ```text
 class Gemma3nTextQModel(LlamaQModel):
@@ -1799,6 +1800,7 @@ The native Jamba config groups Mamba settings under `mixer`, including expansion
 - **Traits:** MoE · dynamic experts (`num_experts`)
 - **Definition:** [`gptqmodel/models/definitions/k2_horizon.py`](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/definitions/k2_horizon.py)
 - **Summary:** GPT-QModel definition for K2 Horizon dense and MoVA checkpoints.
+- **Native config:** `padding_idx` sets the token embedding's padding row and defaults to `None`. [K2 Horizon config](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/ports/k2_horizon/configuration_k2_horizon.py) · [Token embedding](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/ports/k2_horizon/modeling_k2_horizon.py)
 
 ```python
 class K2HorizonQModel(BaseQModel):
@@ -1825,6 +1827,7 @@ class KimiK3QModel(KimiLinearQModel):
 - **`model_type` key:** `kimi_linear`, when neither `use_attn_residuals` nor a non-None `attn_res_block_size` requests the legacy K3 layout.
 - **Definition:** [`gptqmodel/models/definitions/kimi_linear.py`](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/definitions/kimi_linear.py)
 - **Summary:** The bundled Kimi-Linear port uses the ordinary GPTQ looper for this layout. The tree covers KDA and MLA projections under `model.layers.#.self_attn`, dense first-layer MLP and routed/shared gate/up/down experts. Generic expert defusion expands fused 3-D parameters. Final norm is `model.norm`; expert count comes from `num_experts`.
+- **Native config:** `attention_dropout` defaults to `0.0`. [Kimi Linear config](https://github.com/ModelCloud/GPTQModel/blob/bb6cb7af82942165a9d513ac9e4370bb2e172866/gptqmodel/models/ports/kimi_k3/configuration_kimi_k3.py)
 
 ## `KimiLinearQModel`
 
