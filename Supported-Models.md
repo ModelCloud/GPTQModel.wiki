@@ -2320,6 +2320,7 @@ class MobileLLMQModel(LlamaQModel):
 - **Base weights (Hugging Face):** [`allenai/Molmo3-4B`](https://huggingface.co/allenai/Molmo3-4B), [`allenai/Molmo3-8B`](https://huggingface.co/allenai/Molmo3-8B)
 - **Definition:** [`gptqmodel/models/definitions/molmo3.py`](https://github.com/ModelCloud/GPTQModel/blob/91515bd154aa75199351e04f19b2a6f77ade8f6e/gptqmodel/models/definitions/molmo3.py)
 - **Summary:** Loads the Molmo3 multimodal model and its processor. Quantization targets the attention and MLP projections at `model.language_model.layers`. Vision, projection, grounding, and normalization modules outside those targets stay dense. See [multimodal coverage](Multimodal-and-MoE-Models#architecture-coverage-and-boundaries).
+- **Native config:** If `text_config.layer_types` is omitted or `null`, the decoder config defaults to one `"full_attention"` entry per hidden layer. [Molmo3 text config](https://github.com/ModelCloud/GPTQModel/blob/91515bd154aa75199351e04f19b2a6f77ade8f6e/gptqmodel/models/ports/molmo3/configuration_molmo3.py#L9-L30)
 
 ## `MossQModel`
 
@@ -2553,6 +2554,7 @@ class Ovis2_6_MoeQModel(Ovis2_5QModel):
 - **Base weights (Hugging Face):** [`ATH-MaaS/Ovis2.6-30B-A3B`](https://huggingface.co/ATH-MaaS/Ovis2.6-30B-A3B), [`ATH-MaaS/Ovis2.6-80B-A3B`](https://huggingface.co/ATH-MaaS/Ovis2.6-80B-A3B)
 - **Definition:** [`gptqmodel/models/definitions/ovis2_6_moe.py`](https://github.com/ModelCloud/GPTQModel/blob/91515bd154aa75199351e04f19b2a6f77ade8f6e/gptqmodel/models/definitions/ovis2_6_moe.py)
 - **Summary:** Ovis2.6-Next multimodal models.
+- **BF16 initialization:** The shared Qwen gated DeltaNet initializer samples strictly positive decay rates in FP32 and casts their logarithms to the parameter dtype. This keeps `A_log` finite when constructing a fresh BF16 model. [Decay initializer](https://github.com/ModelCloud/GPTQModel/blob/91515bd154aa75199351e04f19b2a6f77ade8f6e/gptqmodel_torch/qwen_delta.py#L159-L181) · [Ovis2.6-Next regression test](https://github.com/ModelCloud/GPTQModel/blob/91515bd154aa75199351e04f19b2a6f77ade8f6e/tests/test_ovis2_6_moe_local_port.py#L147-L153)
 
 ```text
 class Ovis2_6_NextQModel(Ovis2_6_MoeQModel):
