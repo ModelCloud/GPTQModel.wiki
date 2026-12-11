@@ -322,9 +322,9 @@ The `gptqmodel_torch.linalg` package provides a `*_supported()` predicate for ea
 
 The dense `solve` dispatcher can use the fused `solve_ex` kernel for `left=True` with contiguous FP32 MPS operands that do not require gradients. It accepts 64 × 64 systems with 1–8 right-hand sides and matching batch dimensions containing at most 16 systems. See the source measurements for this and other JIT operations on M5 Ultra. [Solve predicate](https://github.com/ModelCloud/GPTQModel/blob/1165802e35751d3914929233385057207e74079a/gptqmodel_torch/linalg/solve.py) · [Metal linear algebra benchmarks](https://github.com/ModelCloud/GPTQModel/blob/1165802e35751d3914929233385057207e74079a/docs/metal-linalg.md)
 
-For canonical NF12 or NF28 packed matrices, call the [packed NFX linear algebra helpers](NF28-and-NF57#run-linear-algebra-on-packed-matrices) to run eligible norms, Cholesky factorizations, solves, and inverses with Metal decode.
+Set `GPTQMODEL_DISABLE_METAL_LINALG=1` to force the integrated dense linear algebra calls onto Torch. `GPTQMODEL_DISABLE_MLX_LINALG=1` also disables the Metal Hessian factorization below. Both switches default to off. [Dispatch switches](https://github.com/ModelCloud/GPTQModel/blob/1165802e35751d3914929233385057207e74079a/gptqmodel_torch/linalg/_bridge.py)
 
-Set `GPTQMODEL_DISABLE_METAL_LINALG=1` to use Torch for these operations. `GPTQMODEL_DISABLE_MLX_LINALG=1` disables both these MLX paths and the Metal Hessian factorization below. Both switches default to off. [Dispatch switches](https://github.com/ModelCloud/GPTQModel/blob/1165802e35751d3914929233385057207e74079a/gptqmodel_torch/linalg/_bridge.py)
+The [packed NFX linear algebra helpers](NF28-and-NF57#run-linear-algebra-on-packed-matrices) select their execution path independently of these switches. They run eligible NF12 and NF28 norms, Cholesky factorizations, solves, and inverses with Metal decode.
 
 #### Metal Hessian factorization in Torch quantization
 
