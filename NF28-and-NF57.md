@@ -26,7 +26,7 @@ NF28 stores FP32 weights losslessly and NF57 stores FP64 weights losslessly. Bot
 
 The payload sizes exclude escapes, the shared exponent base, and any container overhead. The exponent distribution determines the actual storage savings. Use [NF12](NF12) for BF16 weights.
 
-This guide describes source revision [`bf7272777`](https://github.com/ModelCloud/GPTQModel/tree/bf7272777c02c6d7c7c6e69a4b9681a7b973145e). NF28 and NF57 are available through the standalone `gptqmodel_nfx` codec and projection APIs, outside the `QuantizeConfig` and `GPTQModel.load()` model lifecycle.
+This guide describes source revision [`76800dcb0`](https://github.com/ModelCloud/GPTQModel/tree/76800dcb068e43aa91cc4ecf0666ddb41905b287). NF28 and NF57 are available through the standalone `gptqmodel_nfx` codec and projection APIs, outside the `QuantizeConfig` and `GPTQModel.load()` model lifecycle.
 
 ## Encode and verify a weight matrix
 
@@ -42,7 +42,7 @@ restored = decode(packed, escapes, exp_base, dtype=weight.dtype)
 assert torch.equal(restored.view(torch.int32), weight.view(torch.int32))
 ```
 
-For NF57, use `torch.float64` weights and compare the bit patterns as `torch.int64`. The round trip preserves signed zeros, subnormals, infinities, and NaN payloads. Per-format `storage_bytes(packed, escapes)` in `gptqmodel_nfx.nf28` or `gptqmodel_nfx.nf57` counts the main stream and escape table in bytes, excluding metadata. Multiply that count by eight and divide by the number of weights to get the payload bits per weight including escapes. [Codec and shape checks](https://github.com/ModelCloud/GPTQModel/blob/bf7272777c02c6d7c7c6e69a4b9681a7b973145e/gptqmodel_nfx/core.py) · [Escape-rate benchmark](https://github.com/ModelCloud/GPTQModel/blob/bf7272777c02c6d7c7c6e69a4b9681a7b973145e/scripts/bench_nfx_escape.py)
+For NF57, use `torch.float64` weights and compare the bit patterns as `torch.int64`. The round trip preserves signed zeros, subnormals, infinities, and NaN payloads. Per-format `storage_bytes(packed, escapes)` in `gptqmodel_nfx.nf28` or `gptqmodel_nfx.nf57` counts the main stream and escape table in bytes, excluding metadata. Multiply that count by eight and divide by the number of weights to get the payload bits per weight including escapes. [Codec and shape checks](https://github.com/ModelCloud/GPTQModel/blob/76800dcb068e43aa91cc4ecf0666ddb41905b287/gptqmodel_nfx/core.py) · [Escape-rate benchmark](https://github.com/ModelCloud/GPTQModel/blob/76800dcb068e43aa91cc4ecf0666ddb41905b287/scripts/bench_nfx_escape.py)
 
 ## Run a packed projection
 
@@ -67,16 +67,18 @@ assert torch.equal(layer.decode().view(torch.int64), weight.view(torch.int64))
 torch.testing.assert_close(y, x @ weight.T)
 ```
 
-The CPU, CUDA, and ROCm modules use PyTorch's JIT extension tooling for native builds. The CUDA and ROCm modules also accept `from_weight(weight, device="cuda:0")` to choose the target explicitly. [CPU implementation](https://github.com/ModelCloud/GPTQModel/blob/bf7272777c02c6d7c7c6e69a4b9681a7b973145e/gptqmodel_nfx/cpu.py) · [Shared GPU module](https://github.com/ModelCloud/GPTQModel/blob/bf7272777c02c6d7c7c6e69a4b9681a7b973145e/gptqmodel_nfx/device.py)
+The CPU, CUDA, and ROCm modules use PyTorch's JIT extension tooling for native builds. The CUDA and ROCm modules also accept `from_weight(weight, device="cuda:0")` to choose the target explicitly. [CPU implementation](https://github.com/ModelCloud/GPTQModel/blob/76800dcb068e43aa91cc4ecf0666ddb41905b287/gptqmodel_nfx/cpu.py) · [Shared GPU module](https://github.com/ModelCloud/GPTQModel/blob/76800dcb068e43aa91cc4ecf0666ddb41905b287/gptqmodel_nfx/device.py)
+
+A cold CPU build requires a C++ compiler and Ninja. The loader can locate Ninja through `PATH` or the active Python environment. Once the CPU build has published a matching binary in the Torch extension cache, a worker using that cache can load it without either build tool. The published binary must match the runtime and native sources. [CPU cache and build checks](https://github.com/ModelCloud/GPTQModel/blob/76800dcb068e43aa91cc4ecf0666ddb41905b287/gptqmodel_nfx/cpu.py)
 
 ## Inference arithmetic and storage
 
 Lossless weight decoding guarantees the original weight bits. Projection results can differ across backends and reduction orders. Compare outputs with a dtype-appropriate tolerance.
 
-- **CUDA and ROCm.** The Torch GPU modules default to `fp32_mode="auto"` for NF28 and `fp64_mode="auto"` for NF57. Auto can select compensated or emulated arithmetic on eligible shapes. Set the corresponding mode to `"native"` to request native FP32 or FP64 arithmetic. The available paths depend on GPU architecture, shape, and the installed toolkit. [CUDA implementation](https://github.com/ModelCloud/GPTQModel/blob/bf7272777c02c6d7c7c6e69a4b9681a7b973145e/gptqmodel_nfx/cuda.py) · [ROCm implementation](https://github.com/ModelCloud/GPTQModel/blob/bf7272777c02c6d7c7c6e69a4b9681a7b973145e/gptqmodel_nfx/hip.py)
-- **Apple Silicon.** NF28 defaults to FP32 MLX matmul when MLX is using full FP32 and uses a Metal FP32 GEMV when MLX is using TF32. NF57 uses Metal to decode the exact weight bits and defaults to MLX CPU FP64 matmul (`backend="auto"`). Passing `backend="gpu"` to the NF57 layer call uses compensated FP32-limb arithmetic in Metal before assembling the output in CPU FP64. The Metal arithmetic is approximate and inherits FP32 range limits. Use `backend="cpu"` or `emulate=False` for CPU FP64 arithmetic. [MLX implementation](https://github.com/ModelCloud/GPTQModel/blob/bf7272777c02c6d7c7c6e69a4b9681a7b973145e/gptqmodel_nfx/mlx.py)
+- **CUDA and ROCm.** The Torch GPU modules default to `fp32_mode="auto"` for NF28 and `fp64_mode="auto"` for NF57. Auto can select compensated or emulated arithmetic on eligible shapes. Set the corresponding mode to `"native"` to request native FP32 or FP64 arithmetic. The available paths depend on GPU architecture, shape, and the installed toolkit. [CUDA implementation](https://github.com/ModelCloud/GPTQModel/blob/76800dcb068e43aa91cc4ecf0666ddb41905b287/gptqmodel_nfx/cuda.py) · [ROCm implementation](https://github.com/ModelCloud/GPTQModel/blob/76800dcb068e43aa91cc4ecf0666ddb41905b287/gptqmodel_nfx/hip.py)
+- **Apple Silicon.** NF28 defaults to FP32 MLX matmul when MLX is using full FP32 and uses a Metal FP32 GEMV when MLX is using TF32. NF57 uses Metal to decode the exact weight bits and defaults to MLX CPU FP64 matmul (`backend="auto"`). Passing `backend="gpu"` to the NF57 layer call uses compensated FP32-limb arithmetic in Metal before assembling the output in CPU FP64. The Metal arithmetic is approximate and inherits FP32 range limits. Use `backend="cpu"` or `emulate=False` for CPU FP64 arithmetic. [MLX implementation](https://github.com/ModelCloud/GPTQModel/blob/76800dcb068e43aa91cc4ecf0666ddb41905b287/gptqmodel_nfx/mlx.py)
 
-The codec groups eight weights around a matrix-wide exponent base. Each group uses five bytes for signs and four-bit exponent deltas, followed by the complete mantissas. A group escapes when its exponents fall outside the window or its metadata would match the reserved escape marker. That group stores an index into a side table containing the eight original bit patterns. [Native layout, dispatch, and measured throughput](https://github.com/ModelCloud/GPTQModel/blob/bf7272777c02c6d7c7c6e69a4b9681a7b973145e/gptqmodel_ext/nfx/README.md)
+The codec groups eight weights around a matrix-wide exponent base. Each group uses five bytes for signs and four-bit exponent deltas, followed by the complete mantissas. A group escapes when its exponents fall outside the window or its metadata would match the reserved escape marker. That group stores an index into a side table containing the eight original bit patterns. [Native layout, dispatch, and measured throughput](https://github.com/ModelCloud/GPTQModel/blob/76800dcb068e43aa91cc4ecf0666ddb41905b287/gptqmodel_ext/nfx/README.md)
 
 ## See also
 
