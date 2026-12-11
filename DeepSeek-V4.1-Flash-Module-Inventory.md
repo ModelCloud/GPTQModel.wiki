@@ -31,7 +31,7 @@ GPT-QModel loads the published DeepSeek V4.1 Flash and Flash-1017 checkpoints. U
 | Practical usage | [Load a checkpoint](#load-a-checkpoint) and [quantize selected projections](#quantize-selected-projections) | Placement, backend choices, and export |
 | Theory / advanced | [Decoder layer](#one-backbone-decoder-layer), [tags](#translating-evidence-into-definition-tags), [scale ownership](#saved-scales-versus-runtime-memory) | Source-to-runtime ownership |
 
-The registry maps `deepseek_v41` to `DeepSeekV41FlashQModel`. Its `LocalModelLoader` selects the bundled Flash config and model from `gptqmodel/models/ports/deepseek_v41_flash/` on the Transformers 5.26 ABI. [Registry](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/auto.py) · [Flash definition](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/definitions/deepseek_v41_flash.py)
+The registry maps `deepseek_v41` to `DeepSeekV41FlashQModel`. Its `LocalModelLoader` selects the bundled Flash config and model from `gptqmodel/models/ports/deepseek_v41_flash/` on the Transformers 5.26 ABI. [Registry](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/auto.py) · [Flash definition](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/definitions/deepseek_v41_flash.py)
 
 The [pinned inventory](#pinned-evidence) below describes the published Flash checkpoint.
 
@@ -46,9 +46,9 @@ model = GPTQModel.load(
 )
 ```
 
-`GPTQModel.load()` uses the selected checkpoint's tokenizer by default. Pass a compatible tokenizer object with `tokenizer=...` to override it. The Flash loader uses the selected tokenizer to initialize Engram. [Public dispatcher](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/auto.py) · [Flash loader](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/definitions/deepseek_v41_flash.py)
+`GPTQModel.load()` uses the selected checkpoint's tokenizer by default. Pass a compatible tokenizer object with `tokenizer=...` to override it. The Flash loader uses the selected tokenizer to initialize Engram. [Public dispatcher](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/auto.py) · [Flash loader](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/definitions/deepseek_v41_flash.py)
 
-Pass a Hub repository ID or a local indexed safetensors directory. `revision` selects a Hub revision and `subfolder` selects a nested checkpoint. The loader uses the same checkpoint selection for the index, config, weight shards, and default tokenizer. It accepts the published block-32 FP8/FP4 format and uses BF16 compute. Automatic placement keeps each decoder and draft layer on a single device; explicit module-path rules can pin those layers. Use `Placement.budget(...)` to set device byte limits. Disk placement, adapters, custom module trees, and projection fusion are not supported. [Loader](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/definitions/deepseek_v41_flash.py) · [Checkpoint resolution](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/ports/deepseek_v41_flash/checkpoint.py)
+Pass a Hub repository ID or a local indexed safetensors directory. `revision` selects a Hub revision and `subfolder` selects a nested checkpoint. The loader uses the same checkpoint selection for the index, config, weight shards, and default tokenizer. It accepts the published block-32 FP8/FP4 format and uses BF16 compute. Automatic placement keeps each decoder and draft layer on a single device; explicit module-path rules can pin those layers. Use `Placement.budget(...)` to set device byte limits. Disk placement, adapters, custom module trees, and projection fusion are not supported. [Loader](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/definitions/deepseek_v41_flash.py) · [Checkpoint resolution](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/ports/deepseek_v41_flash/checkpoint.py)
 
 Budget placement uses the stored dtypes of packed weights and scales to estimate each placement unit. Leave room on each device for the KV cache, activations, and execution workspace. See [VRAM estimates](Memory-Offload-and-Multi-GPU#vram-estimates-and-layer-sizes).
 
@@ -60,15 +60,15 @@ Budget placement uses the stored dtypes of packed weights and scales to estimate
 
 The Engram embedding and scale tables are mapped from safetensors and only requested hashed rows are decoded. Text inputs must be unpadded. Image prefill uses `input_ids` with the checkpoint's image placeholders, flattened RGB patches in `pixel_values`, and one `[1, patch_rows, patch_columns]` row per image in `image_grid_thw`. Include an image start token, a newline after each placeholder row, and an image end token. With `inputs_embeds`, supply matching `engram_input_ids` where Engram is used.
 
-The native text config exposes `text_config.engram` for hash and table geometry and `text_config.candidate_selection` for compressed-attention block selection. The checkpoint JSON retains flat `engram_*` and `candidate_*` fields inside `text_config`. At load time, `candidate_source_layer_id=-1` normalizes to `None`. [Native text config](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/ports/deepseek_v41_flash/configuration.py) · [Engram fields](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel_torch/deepseek_v41/engram_config.py) · [Candidate selection fields](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel_torch/deepseek_v41/candidate_config.py)
+The native text config exposes `text_config.engram` for hash and table geometry and `text_config.candidate_selection` for compressed-attention block selection. The checkpoint JSON retains flat `engram_*` and `candidate_*` fields inside `text_config`. At load time, `candidate_source_layer_id=-1` normalizes to `None`. [Native text config](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/ports/deepseek_v41_flash/configuration.py) · [Engram fields](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel_torch/deepseek_v41/engram_config.py) · [Candidate selection fields](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel_torch/deepseek_v41/candidate_config.py)
 
-The text config groups draft block geometry and expert overrides under `text_config.dspark`. Checkpoint JSON retains flat `dspark_*` fields. Draft expert overrides apply only to draft blocks. [dSpark config](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel_torch/deepseek_v41/dspark_config.py)
+The text config groups draft block geometry and expert overrides under `text_config.dspark`. Checkpoint JSON retains flat `dspark_*` fields. Draft expert overrides apply only to draft blocks. [dSpark config](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel_torch/deepseek_v41/dspark_config.py)
 
 Ordinary backbone execution does not invoke the published dSpark blocks. For explicit draft execution, request `output_mtp_features=True` and `use_cache=True` from the backbone, then pass the features and request cache to `model.model.forward_spec(input_ids, main_hidden, cache=cache)`. A continuation supplies the accepted features, the next draft input token per sequence, and `start_pos` equal to the count already accepted into the draft cache.
 
 ## Quantize selected projections
 
-If a checkpoint omits `gptqmodel_v41_projections` or sets it to `null`, the loader treats the projection override map as empty. An omitted or `null` `quantization_config` is treated as empty for checkpoint selection and stays absent when the config is saved. [Flash configuration](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/ports/deepseek_v41_flash/configuration.py) · [Checkpoint loader](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/ports/deepseek_v41_flash/checkpoint.py)
+If a checkpoint omits `gptqmodel_v41_projections` or sets it to `null`, the loader treats the projection override map as empty. An omitted or `null` `quantization_config` is treated as empty for checkpoint selection and stays absent when the config is saved. [Flash configuration](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/ports/deepseek_v41_flash/configuration.py) · [Checkpoint loader](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/ports/deepseek_v41_flash/checkpoint.py)
 
 ### GPTQ
 
@@ -94,7 +94,7 @@ reloaded = GPTQModel.from_quantized("deepseek-v41-flash-gptq", placement="accel:
 
 Calibration runs Engram but disables dSpark. Saved projections use Torch GPTQ v2 kernels on reload; the writer streams unchanged source tensors into the indexed safetensors export. Keep the original shards available through the save and use an empty output directory.
 
-Selected-projection quantization leaves the installed kernels in evaluation mode, so a forward before saving uses the inference path. This applies to both GPTQ and Q4NX EXL3. See [projection quantization](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/ports/deepseek_v41_flash/gptq.py).
+Selected-projection quantization leaves the installed kernels in evaluation mode, so a forward before saving uses the inference path. This applies to both GPTQ and Q4NX EXL3. See [projection quantization](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/ports/deepseek_v41_flash/gptq.py).
 
 ### Q4NX EXL3 for routed experts
 
@@ -119,9 +119,9 @@ model.save("deepseek-v41-flash-q4nx")
 
 The export records each replaced projection's rate and codebook under `gptqmodel_v41_projections` and saves its `trellis`, `suh`, `svh`, and `q4nx` marker in indexed safetensors. The loader rejects missing or unexpected Q4NX markers. The remaining weights use the published source format.
 
-Reload with `backend="auto"` for device-based dispatch, `backend="exl3_exllama_v3"` for native Q4NX projections on NVIDIA SM80+, or `backend="exl3_torch"` or `"torch"` for the Torch path. Native grouped routing requires BF16 input and a homogeneous bank of bias-free, unpadded Q4NX expert projections on NVIDIA SM80+. Gate and up share a rate, while down can use a different rate. Partially converted layers and other ineligible calls use the per-expert loop. [Grouped routing requirements](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/docs/exl3-routed-decode.md#deepseek-v41-flash-q4nx)
+Reload with `backend="auto"` for device-based dispatch, `backend="exl3_exllama_v3"` for native Q4NX projections on NVIDIA SM80+, or `backend="exl3_torch"` or `"torch"` for the Torch path. Native grouped routing requires BF16 input and a homogeneous bank of bias-free, unpadded Q4NX expert projections on NVIDIA SM80+. Gate and up share a rate, while down can use a different rate. Partially converted layers and other ineligible calls use the per-expert loop. [Grouped routing requirements](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/docs/exl3-routed-decode.md#deepseek-v41-flash-q4nx)
 
-See the [checkpoint loader](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/ports/deepseek_v41_flash/checkpoint.py), [model forward](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/ports/deepseek_v41_flash/modeling.py), [projection quantizer](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/ports/deepseek_v41_flash/gptq.py), [writer](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/ports/deepseek_v41_flash/writer.py), and [ownership and runtime flow](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/docs/deepseek-v41-module-inventory.md).
+See the [checkpoint loader](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/ports/deepseek_v41_flash/checkpoint.py), [model forward](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/ports/deepseek_v41_flash/modeling.py), [projection quantizer](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/ports/deepseek_v41_flash/gptq.py), [writer](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/ports/deepseek_v41_flash/writer.py), and [ownership and runtime flow](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/docs/deepseek-v41-module-inventory.md).
 
 ## Pinned evidence
 
@@ -186,7 +186,7 @@ checkpoint
 ```
 
 The following table pairs published vision keys with the registered runtime paths. The projection paths cover each tensor owned by the listed module.
-[Checkpoint key mapping](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/ports/deepseek_v41_flash/checkpoint.py#L30-L66)
+[Checkpoint key mapping](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/ports/deepseek_v41_flash/checkpoint.py#L30-L66)
 
 | Published path | Runtime path |
 | --- | --- |
@@ -198,7 +198,7 @@ The following table pairs published vision keys with the registered runtime path
 | `vision.blocks.N.norm2` | `vision.blocks.N.post_attention_layernorm` |
 | `vision.norm.weight` | `vision.final_layernorm.weight` |
 
-At this source revision, the Flash checkpoint loader still maps `wqkv` and `w1` to the former `qkv` and `gate_up` paths. Its inventory check can therefore reject released vision weights with `Unexpected DeepSeek V4.1 checkpoint tensor`. [Inventory validation](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/ports/deepseek_v41_flash/checkpoint.py#L30-L72) · [Vision module registrations](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel_torch/deepseek_v41/vision.py#L18-L41)
+The Flash loader translates the published vision keys before comparing them with the model’s tensor inventory. It recognizes `wqkv` and `w1` as the fused attention and feed-forward projections listed above. [Inventory validation](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/ports/deepseek_v41_flash/checkpoint.py#L30-L72)
 
 The module-plan implementation currently compiles decoder-relative owners.
 That does not automatically include `vision`, `aligner`, `mtp`, embeddings,
@@ -264,7 +264,7 @@ and Engram even if all its attention and expert projections resolve.
 
 ## Translating evidence into definition tags
 
-The [registered module tree](https://github.com/ModelCloud/GPTQModel/blob/f582413bb873f475ce386a62f6d8b500f2ea3e03/gptqmodel/models/definitions/deepseek_v41_flash.py) covers the backbone. `ffn:moe` owns the routed and shared expert projections `w1`, `w3`, and `w2`; `ffn.gate:!` is the preserved router, not the MLP gate projection. `attn:!` accounts for the attention sink without excluding its declared projections. The loader maps each layer's six `hc_*` parameters to the `attn_hc` and `ffn_hc` owners. Engram is marked for preservation, and `mtp.*` is loaded and saved outside the backbone projection plan.
+The [registered module tree](https://github.com/ModelCloud/GPTQModel/blob/0892fcb639143bf9093bad86158208d17c9e6b0e/gptqmodel/models/definitions/deepseek_v41_flash.py) covers the backbone. `ffn:moe` owns the routed and shared expert projections `w1`, `w3`, and `w2`; `ffn.gate:!` is the preserved router, not the MLP gate projection. `attn:!` accounts for the attention sink without excluding its declared projections. The loader maps each layer's six `hc_*` parameters to the `attn_hc` and `ffn_hc` owners. Engram is marked for preservation, and `mtp.*` is loaded and saved outside the backbone projection plan.
 
 ```mermaid
 flowchart TD
