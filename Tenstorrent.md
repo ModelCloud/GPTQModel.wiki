@@ -81,6 +81,8 @@ for fmt in ("bf8_b", "bf4_b", "bf2_b"):
 
 All three formats have CPU implementations with scalar, AVX2+FMA, and AVX-512 runtime selection. This standalone build is **separate from the package's on-demand HIP/CUDA extensions**. Installing GPT-QModel does not build this helper, and loading a CPU model does not automatically select it. See [execution details](#cuda-rocm-and-standalone-cpu-execution) before using a model checkpoint or assuming matching rounding across APIs.
 
+For repeated multiplication with the same CPU weights, pair `ttbfp.pack_transposed()` with `ttbfp.matmul_prepacked()`. For the `bf8_b` signed-byte layout, use `ttbfp.prepack_s8()` and `ttbfp.matmul_prepacked_s8()`. Both packing helpers write directly into the layout used by matmul when the native library provides `ttbfp_quantize_block_major`. Older builds pack to a temporary flat layout and then convert it. [TTBFP Python API](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/gptqmodel_ext/ttbfp/python/ttbfp/__init__.py)
+
 ### Install the Tenstorrent runtime
 
 Use an isolated CPython 3.12 environment and the repository's dedicated manifest and installer:
