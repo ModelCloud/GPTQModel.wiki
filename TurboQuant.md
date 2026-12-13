@@ -42,7 +42,7 @@ The default `kv=None` uses the ordinary cache. The loader still accepts `kv_quan
 | `center_keys` | `True` | Subtract a frozen per-channel key mean before packing and add it back when reconstructing keys for attention. |
 | `center_min_tokens` | `16` | Minimum length of the first non-empty key chunk used to estimate the mean. Accepts integers of at least `1`. A shorter first chunk disables centering for that cache layer until reset. |
 
-When centering applies, each cache layer averages the first non-empty chunk across its tokens and stores one FP32 vector per batch item and KV head. Later chunks reuse the same mean. FP32 storage protects finite BF16 and FP32 key means beyond FP16's range. During packing, unusually large centered key vectors are halved to leave headroom for FP32 arithmetic. Readout adds the mean in the same units, then restores the original scale before clamping to the cache dtype. Each layer uses an additional `batch_size * kv_heads * head_dim * 4` bytes for the mean, or 4 KiB for one batch item with 8 KV heads and a head dimension of 128. [Centering implementation](https://github.com/ModelCloud/GPTQModel/blob/9e09b7898613283ed4f196b878a3248236507000/gptqmodel/utils/turboquant.py)
+When centering applies, each cache layer averages the first non-empty chunk across its tokens and stores one FP32 vector per batch item and KV head. Later chunks reuse the same mean. FP32 storage protects finite BF16 and FP32 key means beyond FP16's range. During packing, unusually large centered key vectors are halved to leave headroom for FP32 arithmetic. Readout adds the mean in the same units, then restores the original scale before clamping to the cache dtype. Each layer uses an additional `batch_size * kv_heads * head_dim * 4` bytes for the mean, or 4 KiB for one batch item with 8 KV heads and a head dimension of 128. [Centering implementation](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/gptqmodel/utils/turboquant.py)
 
 ## Attention and generation support
 
@@ -58,7 +58,7 @@ The cache stores packed codes and FP32 per-vector RMS values between attention c
 
 For Llama-3.1-8B at 8K context, the reported peak allocation above the pre-forward baseline was 3,100 MiB with the dense cache and 2,320 MiB with 4-bit keys and 3-bit values. The cache payload fell from 1,024 MiB to 244 MiB in that run.
 
-In the reported 32K-token benchmark on Qwen2.5-0.5B with 4-bit keys and values, key centering lowered prefill perplexity from 253.93 to 33.74 with the default QJL key quantizer and from 154.90 to 20.27 with `use_qjl=False`. The dense cache scored 13.77. On Llama-3.1-8B at 4/3 with QJL, prefill perplexity was 7.7089 without centering and 7.7113 with it. [Benchmark protocol and results](https://github.com/ModelCloud/GPTQModel/blob/9e09b7898613283ed4f196b878a3248236507000/docs/turboquant.md#validation)
+In the reported 32K-token benchmark on Qwen2.5-0.5B with 4-bit keys and values, key centering lowered prefill perplexity from 253.93 to 33.74 with the default QJL key quantizer and from 154.90 to 20.27 with `use_qjl=False`. The dense cache scored 13.77. On Llama-3.1-8B at 4/3 with QJL, prefill perplexity was 7.7089 without centering and 7.7113 with it. [Benchmark protocol and results](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/docs/turboquant.md#validation)
 
 ## SealKV
 
@@ -80,7 +80,18 @@ SealKV keeps the first 128 tokens and up to 256 recent tokens in the input dtype
 
 SealKV uses the same full-attention and eager-generation cache requirements described above. With Triton on NVIDIA SM80+ and a power-of-two head width between 8 and 256, CUDA kernels accelerate Viterbi encoding and packed row replay. On Apple Silicon, Torch MPS caches use the MLX/Metal codec for those head widths. Other eligible CUDA configurations and CPU caches use the PyTorch codec. [Apple Silicon codec](MLX-Apple-Silicon#sealkv-on-torch-mps)
 
-Native Llama and Qwen3 with eager or SDPA attention can read the packed cache directly during eligible single-token CUDA decode. The fused attention combines compressed blocks with the dense first and recent tokens under one softmax. Prefill, shorter caches, attention-weight requests, and other ports use the ordinary attention implementation with transiently reconstructed K/V. See the [SealKV paper](https://arxiv.org/abs/2612.02036) and [reference benchmarks](https://github.com/ModelCloud/GPTQModel/blob/9e09b7898613283ed4f196b878a3248236507000/docs/turboquant.md#sealkv-quality-versus-bf16).
+Native Llama and Qwen3 with eager or SDPA attention can read the packed cache directly during eligible single-token CUDA decode. The fused attention combines compressed blocks with the dense first and recent tokens under one softmax. Prefill, shorter caches, attention-weight requests, and other ports use the ordinary attention implementation with transiently reconstructed K/V. See the [SealKV paper](https://arxiv.org/abs/2612.02036) and [reference benchmarks](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/docs/turboquant.md#sealkv-quality-versus-bf16).
+
+On the packed CUDA path, the kernel adjusts the number of tiles per attention split to the batch and context size. Batch-one decode can reuse scratch buffers across layers on the same CUDA stream outside graph capture. Sealing runs the Hadamard rotation in one CUDA kernel for each of K and V, and appending a single sealed block copies it directly into the packed cache arena. [CUDA implementation](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/gptqmodel/utils/sealkv_cuda.py) · [PR #8235](https://github.com/ModelCloud/GPTQModel/pull/8235)
+
+From a source checkout, time attention and cache updates separately on a supported NVIDIA GPU.
+
+```bash
+python scripts/benchmark_sealkv_attention.py --batch 1 8 --context 16384 65536
+python scripts/benchmark_sealkv_attention.py --seal-latency --batch 1 8 --bits 2 4
+```
+
+The attention benchmark compares packed CUDA decode with PyTorch BF16 SDPA and excludes cache updates. Use `--all-pairs` to test every combination of widths selected by `--bits`, `--strip 1 2 4 8` to compare the number of packed tiles per split, or `--cuda-graph` to time graph replay. The sealing benchmark reports append-only latency, the first append that seals a block, and a later seal that can reuse the allocated arena. [Benchmark script](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/scripts/benchmark_sealkv_attention.py)
 
 ## Apple Silicon MLX generation
 
@@ -99,11 +110,11 @@ text = model.generate(prompt="Explain grouped-query attention.", max_new_tokens=
 
 You can also use `TurboQuantConfig` in the `kv` argument. GPT-QModel creates one MLX cache per decoder layer. Both policies reject sliding-window models. SealKV's packed encoder accepts power-of-two head widths from 8 to 256. TurboQuant requires a power-of-two head width of at least 8.
 
-Use one prompt per call. The MLX adapter creates the cache before its prompt loop and shares it across that call's prompts. Omit `prompt_cache` and `max_kv_size` when a policy is active, since either non-`None` value causes an error. The packed caches support ordinary full-attention generation and reconstruct K/V transiently for attention. They cannot be trimmed or restored from saved cache state. [MLX generation adapter](https://github.com/ModelCloud/GPTQModel/blob/9e09b7898613283ed4f196b878a3248236507000/gptqmodel/utils/mlx.py) · [SealKV cache](https://github.com/ModelCloud/GPTQModel/blob/9e09b7898613283ed4f196b878a3248236507000/gptqmodel/utils/sealkv_mlx_cache.py) · [TurboQuant cache](https://github.com/ModelCloud/GPTQModel/blob/9e09b7898613283ed4f196b878a3248236507000/gptqmodel/utils/turboquant_mlx.py)
+Use one prompt per call. The MLX adapter creates the cache before its prompt loop and shares it across that call's prompts. Omit `prompt_cache` and `max_kv_size` when a policy is active, since either non-`None` value causes an error. The packed caches support ordinary full-attention generation and reconstruct K/V transiently for attention. They cannot be trimmed or restored from saved cache state. [MLX generation adapter](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/gptqmodel/utils/mlx.py) · [SealKV cache](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/gptqmodel/utils/sealkv_mlx_cache.py) · [TurboQuant cache](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/gptqmodel/utils/turboquant_mlx.py)
 
 ## Source and further reading
 
-- [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/9e09b7898613283ed4f196b878a3248236507000/docs/turboquant.md)
-- [Runtime cache implementation](https://github.com/ModelCloud/GPTQModel/blob/9e09b7898613283ed4f196b878a3248236507000/gptqmodel/utils/turboquant.py)
-- [SealKV runtime cache](https://github.com/ModelCloud/GPTQModel/blob/9e09b7898613283ed4f196b878a3248236507000/gptqmodel/utils/sealkv.py) · [CUDA kernels](https://github.com/ModelCloud/GPTQModel/blob/9e09b7898613283ed4f196b878a3248236507000/gptqmodel/utils/sealkv_cuda.py)
-- [MLX/Metal codec](https://github.com/ModelCloud/GPTQModel/blob/9e09b7898613283ed4f196b878a3248236507000/gptqmodel/utils/sealkv_mlx.py)
+- [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/docs/turboquant.md)
+- [Runtime cache implementation](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/gptqmodel/utils/turboquant.py)
+- [SealKV runtime cache](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/gptqmodel/utils/sealkv.py) · [CUDA kernels](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/gptqmodel/utils/sealkv_cuda.py)
+- [MLX/Metal codec](https://github.com/ModelCloud/GPTQModel/blob/dc4e1e6543785c86afd17b7ec693ca3c1a083ae7/gptqmodel/utils/sealkv_mlx.py)
