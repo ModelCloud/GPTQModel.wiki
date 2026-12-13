@@ -15,7 +15,7 @@
 
 JointQ refines a calibrated GPTQ solution by optimizing each weight group's scale and integer codes together. It starts from GPTQ and clipping-based candidates, refits their scales, and searches for integer changes with the affected group's scale refit at each step. The solver uses the calibration Hessian to score reconstruction error.
 
-Source revision [`9ec8da22a`](https://github.com/ModelCloud/GPTQModel/tree/39559862ca29a770c9f36b82ead3c47470448275).
+Source revision [`9365d0cba`](https://github.com/ModelCloud/GPTQModel/tree/9365d0cba184181c19a57a9a9d3deb97439d593c).
 
 ## Enable JointQ
 
@@ -62,6 +62,8 @@ The GPTQ warm start inherits `damp_percent`, `mse`, `desc_act`, and `act_group_a
 - Saved checkpoints use the selected GPTQ layout with the usual `qweight`, `qzeros`, `scales`, and `g_idx` tensors. The run-level settings are saved as `meta.jointq` in the quantization config and `quant_method` remains `"gptq"`. Sequential quantization checkpoint continuation rejects JointQ, including when a dynamic rule enables it.
 - The refinement uses a wide Hessian and temporary reconstruction tensors. If these exceed device memory, try `JointQConfig(device="cpu")` or `JointQConfig(dtype="float32")`.
 
-Local search builds the layer reconstruction once and updates only the values accepted by each group proposal. When a scale refit is followed by another pass, the solver decodes the refitted rows directly from their updated scales. This reduces repeated full-layer decoding as group count grows and preserves small values after a large scale decrease. [Local search and validation](https://github.com/ModelCloud/GPTQModel/blob/39559862ca29a770c9f36b82ead3c47470448275/docs/jointq.md)
+JointQ keeps the configured solver precision under model autocast. When a per-row scale solve fails or exceeds the scale bound, the solver retries that row with diagonal damping and retains successful undamped solutions. With `regularization="paper"`, the compiled model plan's single declared projection role selects the regularization strength. Fused projections with multiple roles and projections without a declared role have zero paper regularization. [JointQ solver](https://github.com/ModelCloud/GPTQModel/blob/9365d0cba184181c19a57a9a9d3deb97439d593c/gptqmodel/quantization/jointq.py) · [Regularization and retries](https://github.com/ModelCloud/GPTQModel/blob/9365d0cba184181c19a57a9a9d3deb97439d593c/docs/jointq.md)
 
-See the [algorithm and validation notes](https://github.com/ModelCloud/GPTQModel/blob/39559862ca29a770c9f36b82ead3c47470448275/docs/jointq.md), [config source](https://github.com/ModelCloud/GPTQModel/blob/39559862ca29a770c9f36b82ead3c47470448275/gptqmodel/quantization/config.py), [solver source](https://github.com/ModelCloud/GPTQModel/blob/39559862ca29a770c9f36b82ead3c47470448275/gptqmodel/quantization/jointq.py), and [JointQ paper](https://arxiv.org/abs/2611.20384).
+Local search builds the layer reconstruction once and updates only the values accepted by each group proposal. When a scale refit is followed by another pass, the solver decodes the refitted rows directly from their updated scales. This reduces repeated full-layer decoding as group count grows and preserves small values after a large scale decrease. [Local search and validation](https://github.com/ModelCloud/GPTQModel/blob/9365d0cba184181c19a57a9a9d3deb97439d593c/docs/jointq.md)
+
+See the [algorithm and validation notes](https://github.com/ModelCloud/GPTQModel/blob/9365d0cba184181c19a57a9a9d3deb97439d593c/docs/jointq.md), [config source](https://github.com/ModelCloud/GPTQModel/blob/9365d0cba184181c19a57a9a9d3deb97439d593c/gptqmodel/quantization/config.py), [solver source](https://github.com/ModelCloud/GPTQModel/blob/9365d0cba184181c19a57a9a9d3deb97439d593c/gptqmodel/quantization/jointq.py), and [JointQ paper](https://arxiv.org/abs/2611.20384).
