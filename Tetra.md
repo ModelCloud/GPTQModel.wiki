@@ -48,6 +48,8 @@ During fitting, Tetra computes block norms in tiles of whole blocks, which limit
 
 Tetra keeps each row's RMS scale down to the smallest positive FP32 value and fits gains against that stored scale. An exactly zero row uses a positive placeholder scale and encodes zero. [Tetra scale fitting](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/gptqmodel/quantization/tetra.py)
 
+For projections with at least one full block, the reported reconstruction loss divides the squared error by the original weight energy. It compares against the source weights before zeroing columns with no calibration signal. Both reductions run in FP64, widening up to 256 output rows at a time to bound temporary memory during quantization. [Tetra quantizer](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/gptqmodel/quantization/tetra.py)
+
 ## Configuration
 
 Use `TetraConfig(...)` or `QuantizeConfig(method="tetra", ...)`. Tetra fixes `bits=2`, `group_size=-1`, `desc_act=False`, and `sym=True`. Each code covers 24 weights regardless of the `group_size` sentinel.
