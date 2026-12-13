@@ -97,7 +97,11 @@ For MusicGen and MusicGen Melody, the standalone converters also accept [codeboo
 
 #### Integrated loading and calibration
 
-Native Qwen2-Audio defaults to `ignore_index=-100` and masks labels at the audio slots when it expands a one-placeholder input. MiniCPM-V 4.6 supports projecting just the last logit row during generation prefill. Kimi K2.5 batches equal-length vision segments independently, and CohereCompass reuses the image prefix's rotary offsets during cached text continuation. [Qwen2-Audio port](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/gptqmodel/models/ports/native/qwen2_audio/modeling_qwen2_audio.py) · [Native multimodal ports](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/docs/transformers5-model-ports.md#minicpm-v-46-generation-logits)
+Native Qwen2-Audio counts placeholders only at positions enabled by the attention mask when expanding prompts with one placeholder per clip. It expands text and valid audio frames in batches and fills labels at the expanded audio slots with `ignore_index` (default `-100`). [Qwen2-Audio placeholder expansion](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/docs/transformers5-model-ports.md#qwen2-audio-placeholder-expansion)
+
+CohereCompass computes multimodal rotary positions during prefill from modality IDs, grid sizes, and the padding mask on the CPU. It sends the resulting positions and offsets back to the input device, avoiding per-segment GPU synchronization. Cached text continuation reuses the prefix's rotary offsets. [CohereCompass position metadata](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/docs/transformers5-model-ports.md#coherecompass-multimodal-position-metadata)
+
+MiniCPM-V 4.6 supports projecting just the last logit row during generation prefill. Kimi K2.5 batches equal-length vision segments independently. [Native multimodal ports](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/docs/transformers5-model-ports.md#minicpm-v-46-generation-logits)
 
 Extract the MusicGen, MusicGen Melody, or Moshi decoder from a downloaded composite safetensors checkpoint. Run this from the GPT-QModel source checkout and give it a destination directory that does not exist. [Extractor](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/scripts/extract_audio_decoder.py)
 

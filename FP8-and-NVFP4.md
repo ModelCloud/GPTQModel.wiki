@@ -843,6 +843,8 @@ Each entry in `boundaries` contains:
 
 The implementation calibrates producers in topological order using maximum calibration and each producer's runtime block-scale recipe. It caches one layer's sample state on CPU, then propagates calibrated carriers into the next layer. On failure it restores prior producer scales and policy/config metadata; the procedure does not update GPTQ weights.
 
+For samples observed on the same device, the running absolute maximum stays on that device. Calibration reads it back and checks that it is finite when it finalizes each producer's scale. A NaN or infinity in any observed sample causes calibration to fail before it installs that scale. [Producer maximum collector](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/gptqmodel/quantization/activation_calibration.py#L47-L85)
+
 ### Pitfalls and edge cases
 
 | Symptom or assumption | Explanation/action |
