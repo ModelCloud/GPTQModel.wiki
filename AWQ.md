@@ -250,6 +250,8 @@ With `duo_scaling=False`, it is `s = x_mean^r`. Both branches clamp the candidat
 
 When a previous-subset weight-scale hint is available, `_compute_best_scale()` first multiplies `w_mean` by that hint. Candidate products are rebuilt from pristine master weights rather than repeatedly multiplying and dividing the previous candidate. Selection uses strict `<`, so equal finite losses retain the first minimum.
 
+If the group's original weights total more than the processor's 1 GiB chunk budget, AWQ copies the originals directly to CPU. During candidate replay and final restoration, it copies those CPU weights into the existing projection buffers, avoiding an extra weight-sized device allocation per projection. Activation statistics accumulate each chunk's magnitudes in FP32 without widening the full chunk first. [Scale-search memory](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/docs/awq-scale-search-memory.md#3-scale-search-scratch-allocation)
+
 During scale folding, a zero, NaN, or infinite channel scale raises `ValueError` before the fold changes any parameters. The fold updates parameters in place and checks that the participating modules' parameters are finite afterward. This check also raises `ValueError`. [Scale folding](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/gptqmodel/quantization/awq/quantize/scale.py)
 
 ### Group quantization and zero points

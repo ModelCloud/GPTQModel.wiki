@@ -459,7 +459,7 @@ def __init__(
 
 The class discovers accelerator/CPU devices or accepts an explicit device iterable, establishes per-thread device contexts, and schedules callables with futures. Worker policies include `cpu`, `mps`, `cuda:per`, `xpu:per`, `npu:per`, and per-ordinal overrides such as `cuda:0`. Virtual aliases share parent-device locks. Unspecified devices default to one worker.
 
-The package-owned `gptqmodel.utils.triton_jit.jit` wrapper serializes cold compiles and rechecks the kernel cache under the lock. Concurrent calls for the same cache key can reuse the first compile. This includes the NVFP4 W4A16, MXFP8 W8A16, and Tenstorrent block-float Triton kernels, protecting concurrent first use under free-threaded Python. See [the JIT wrapper](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/gptqmodel/utils/triton_jit.py).
+The package-owned `gptqmodel.utils.triton_jit.jit` wrapper serializes cold compiles and rechecks the kernel cache under the lock. Concurrent calls for the same cache key can reuse the first compile. This protects concurrent first use under free-threaded Python for the NVFP4 W4A16, MXFP8 W8A16, and Tenstorrent block-float Triton kernels, as well as the LLVQ trellis walk and shortlist kernels. [JIT wrapper](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/gptqmodel/utils/triton_jit.py) · [LLVQ Triton kernels](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/gptqmodel/quantization/llvq_triton.py)
 
 | API / facility | Behavior |
 | --- | --- |
@@ -520,7 +520,7 @@ When a `cpu>` rule spans decoder blocks and its parent module owns no tensors di
 
 The Torch GPTQ and AWQ kernels reuse their scale-range checks when offload moves a layer between devices in the same dtype. This avoids repeating scale reductions during each round trip while preserving the decode precision. [Decode range cache](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/gptqmodel/nn_modules/qlinear/_runtime_cache.py)
 
-For quantized MoE reloads, the native loader parks recognized fused expert tensors on `meta` before the bundled expert defusing pass splits them. The packed checkpoint then fills the kernel buffers without making a full host copy of the original fused weights. See [fused-expert reload](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/docs/quantized-moe-reload-meta-shell.md).
+When building the model for a packed MoE reload or re-save, the loader places registered fused expert weights and their biases on `meta` before splitting them into per-expert linears. It recognizes both native names such as `down` and released names such as `down_proj`. This avoids copying dense expert values to CPU while creating the placeholders for the packed weights, including the fused down projections in OLMoE. [Fused expert projection parking](https://github.com/ModelCloud/GPTQModel/blob/c8e6dfe0eab369a68ea45a22e4c94f676331cf6d/docs/weight-loader.md#fused-expert-projection-parking)
 
 ### Checkpoint-backed source materialization
 
