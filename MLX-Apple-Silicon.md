@@ -788,6 +788,18 @@ The Qwen3 long-context results use nested prefixes of one stream per checkpoint.
 
 On Apple Silicon, `SealKVLayer` uses MLX Viterbi encoding and fused Metal replay for its Torch MPS cache. Encoding supports power-of-two head widths from 8 through 256. Replay unpacks the codes, reconstructs the scaled residual and block mean, and applies the signed Hadamard rotation. A model using the MLX runtime instead installs its own prompt cache. [MLX KV-cache setup](TurboQuant#apple-silicon-mlx-generation) · [MPS dispatch](https://github.com/ModelCloud/GPTQModel/blob/4f0d1ba78ede5f2e43233eba1bc0de122df99d3f/gptqmodel/utils/sealkv.py) · [Metal codec](https://github.com/ModelCloud/GPTQModel/blob/4f0d1ba78ede5f2e43233eba1bc0de122df99d3f/gptqmodel/utils/sealkv_mlx.py)
 
+#### Two-direction fit timing against native K2V2
+
+Warm per-layer medians on an Apple M5 Ultra, batch size 1. Cache build measures prompt encoding. Decode measures 128 subsequent one-token cache updates and attention calls, including incremental seals.
+
+| KV context | Cache build, native → fit (ms) | 128 decode steps, native → fit (ms) |
+|---|---:|---:|
+| 32K | 15.78 → 17.25 | 47.59 → 47.57 |
+| 64K | 31.31 → 34.66 | 72.68 → 73.53 |
+| 128K | 62.57 → 69.31 | 119.40 → 121.36 |
+
+The fit added about 10–11% to cache construction. Decode totals ranged from roughly even to 1.6% higher. These timings apply to the two-direction fit on one layer. [Benchmark setup and results](https://github.com/ModelCloud/GPTQModel/pull/9416)
+
 ### Executing MLX qlinear kernels
 
 The following are the actual MLX `nn.Module` classes, installed by `utils/mlx.py` rather than called as Torch checkpoint holders:
