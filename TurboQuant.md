@@ -153,7 +153,7 @@ kv = SealKVConfig(bits=KVBitsConfig(2, 2), codebook="cptc-rate2", dynamic={
 })
 ```
 
-[Checkpoint validation](https://github.com/ModelCloud/GPTQModel/blob/main/docs/sealkv-k2v2-research.md#validating-module-selection-on-checkpoints) · [Encode and decode timings](MLX-Apple-Silicon#two-direction-fit-timing-against-native-k2v2)
+[Checkpoint validation](https://github.com/ModelCloud/GPTQModel/blob/main/docs/sealkv-k2v2-research.md#validating-module-selection-on-checkpoints) · [Qwen4 long-context results](MLX-Apple-Silicon#qwen4-two-direction-fit-at-long-context) · [Encode and decode timings](MLX-Apple-Silicon#two-direction-fit-timing-against-native-k2v2)
 
 ## Source and further reading
 

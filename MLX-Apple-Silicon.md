@@ -780,10 +780,34 @@ Qubitium contributed **QK-Balanced Rate** and the **two-direction fit** (Value-C
 | Qwen3.6-35B-A3B | Two-direction fit, layers 3 and 7 | 768 / 32K / 64K / 128K | 13.1% / 14.3% / 18.1% / 14.3%. Output error fell in 31/40 short and 12/12 long comparisons. |
 | Qwen4-35B-A3B | QK-Balanced Rate-2 probe, layers 3 and 7 | 768 | 8.9% at layer 3 and 6.4% at layer 7. At each layer, 7/12 document/head pairs improved. |
 | Qwen4-35B-A3B | Two-direction fit, layers 3 and 7 | 768 | 22.8% at layer 3 and 20.7% at layer 7. At each layer, 10/12 document/head pairs improved. |
+| Qwen4-35B-A3B | Two-direction fit, layers 3 and 7, documentation stream | 32K / 64K / 128K | Layer 3 improved 20.0% / 10.7% / 13.7%. Layer 7 improved 18.7% / 15.7% / 8.6%. |
+| Qwen4-35B-A3B | Two-direction fit, layers 3 and 7, source-code stream | 32K | 18.5% at layer 3 and 9.7% at layer 7. |
 
-The Qwen3 long contexts are nested prefixes of one stream per checkpoint. The Qwen4 rows use the same six documents and both KV heads. The worst layer-7 pair had 37.1% higher output error than stock with balancing and 22.7% higher error with the fit. Qwen4 balancing used a research transform for 256-wide heads. The fit used the MLX cache on captured activations. Qwen4 generation quality and long-context gains remain unmeasured.
+The 768-token Qwen4 comparisons use the same six documents. The worst layer-7 pair had 37.1% higher output error with balancing and 22.7% higher error with the fit. Qwen4 balancing used a research transform for 256-wide heads.
 
 Use `SealKVConfig.dynamic` to reproduce the Qwen3 layer selections. The named presets enable their feature across eligible modules. [Configuration and module patterns](https://github.com/ModelCloud/GPTQModel/blob/main/docs/sealkv-k2v2-research.md#shared-tables-in-the-runtime) · [Checkpoint validation](https://github.com/ModelCloud/GPTQModel/blob/main/docs/sealkv-k2v2-research.md#validating-module-selection-on-checkpoints) · [Paired Qwen4 results](https://github.com/ModelCloud/GPTQModel/blob/main/research/sealkv_policy_q4.csv)
+
+#### Qwen4 two-direction fit at long context
+
+The BF16 Qwen4-35B-A3B checkpoint (`849378c`) processed continuous documentation and source-code streams through its first eight layers in 2,048-token chunks. Layers 3 and 7 are the two full-attention layers in that prefix. The forward retained recurrent state and indexed attention history. MLX handled the expert and attention matrix operations. Each stream's contexts are nested prefixes of that stream.
+
+For each checkpoint prefix, the replay scored the final 32 queries in both KV heads of each layer. Stock K2V2, shared rate-2, and the two-direction fit used the same captured activations and indexed token-selection mask. The table reports the median paired reduction in attention-output NMSE versus stock K2V2.
+
+| Stream | KV context | Layer 3 reduction | Layer 7 reduction | Head/layer pairs improved |
+|---|---:|---:|---:|---:|
+| Documentation | 4K | 11.9% | 16.3% | 4/4 |
+| Documentation | 8K | 5.0% | 11.4% | 4/4 |
+| Documentation | 16K | 18.1% | 10.7% | 4/4 |
+| Documentation | 32K | 20.0% | 18.7% | 4/4 |
+| Documentation | 64K | 10.7% | 15.7% | 4/4 |
+| Documentation | 128K | 13.7% | 8.6% | 4/4 |
+| Source code | 8K | 17.1% | 28.8% | 4/4 |
+| Source code | 16K | 18.9% | 18.6% | 4/4 |
+| Source code | 32K | 18.5% | 9.7% | 4/4 |
+
+All 36 head/layer/context pairs improved across the two streams. These measurements cover two full-attention layers on fixed activations. Full-model generation quality remains unmeasured.
+
+[Documentation stream CSV](https://github.com/ModelCloud/GPTQModel/blob/f26f3735dda42805a5016d1465cfaa49545ae3f9/research/sealkv_qwen4_long_docs.csv) · [Source-code stream CSV](https://github.com/ModelCloud/GPTQModel/blob/f26f3735dda42805a5016d1465cfaa49545ae3f9/research/sealkv_qwen4_long_code.csv)
 
 #### SealKV on Torch MPS
 
@@ -799,7 +823,7 @@ Warm per-layer medians on an Apple M5 Ultra, batch size 1. Cache build measures 
 | 64K | 31.31 → 34.66 | 72.68 → 73.53 |
 | 128K | 62.57 → 69.31 | 119.40 → 121.36 |
 
-The fit added about 10–11% to cache construction. Decode totals ranged from roughly even to 1.6% higher. These timings apply to the two-direction fit on one layer. [Benchmark setup and results](https://github.com/ModelCloud/GPTQModel/pull/9416)
+The fit added about 10–11% to cache construction. Decode totals ranged from roughly even to 1.6% higher in this single-layer benchmark. Run-to-run variation can be hard to distinguish from a difference that small. Longer continuations spread the one-time prompt encoding cost over more tokens. Further kernel fusion could reduce the work for prompt encoding and incremental seals. [Benchmark setup and results](https://github.com/ModelCloud/GPTQModel/pull/9416)
 
 ### Executing MLX qlinear kernels
 
