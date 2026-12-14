@@ -170,6 +170,10 @@ four_token = SealKVConfig.value_contrast_rate2(value_scales="four-token")
 
 [Qwen4 value-scale benchmark](MLX-Apple-Silicon#qwen4-value-scale-presets)
 
+### Qwen4 encoder comparisons
+
+The Qwen4 replay covers K2V2, K3V2, K3V3, K4V3, and K4V4. [Five-rate Qwen4 benchmark](MLX-Apple-Silicon#qwen4-encoder-comparison-across-five-rates)
+
 ## Source and further reading
 
 - [TurboQuant implementation guide and benchmark results](https://github.com/ModelCloud/GPTQModel/blob/a9a36366c65204f849048716993e4b13b7cde2c7/docs/turboquant.md)
