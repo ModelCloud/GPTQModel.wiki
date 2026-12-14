@@ -83,7 +83,7 @@ SealKV keeps the first 128 tokens and up to 256 recent tokens in the input dtype
 | `seed` | `0` | Integer controlling the signed rotation. |
 | `codebook` | `"cptc"` | One lookup table shared by keys and values. Choices are `"cptc"`, `"cptc-rate2"`, `"cptc-rate3"`, and `"1mad"`. |
 | `balance` | `False` | Enables QK balancing on MLX Qwen3 with head dimension 128. Requires matching bit widths and the table for that rate. |
-| `two_direction_fit` | `False` | Enables the MLX two-direction fit. Requires K2V2 and `"cptc-rate2"`. |
+| `two_direction_fit` | `False` | `True` selects the key-only MLX fit. `"per-token"` and `"four-token"` select the corresponding value-scale preset. Requires K2V2 and `"cptc-rate2"` when enabled. |
 
 Stock K2V2 uses `SealKVConfig(bits=KVBitsConfig(2, 2))`. [Preset reference](https://github.com/ModelCloud/GPTQModel/blob/a9a36366c65204f849048716993e4b13b7cde2c7/docs/sealkv-k2v2-research.md#shared-tables-in-the-runtime)
 
@@ -158,6 +158,17 @@ kv = SealKVConfig(bits=KVBitsConfig(2, 2), codebook="cptc-rate2", dynamic={
 ```
 
 [Checkpoint validation](https://github.com/ModelCloud/GPTQModel/blob/a9a36366c65204f849048716993e4b13b7cde2c7/docs/sealkv-k2v2-research.md#validating-module-selection-on-checkpoints) · [Qwen4 long-context results](MLX-Apple-Silicon#qwen4-two-direction-fit-at-long-context) · [Encode and decode timings](MLX-Apple-Silicon#two-direction-fit-timing-against-native-k2v2)
+
+The value-scale variants use the same K2V2 cache layout and improved all 60 comparisons against the key-only fit on Qwen4-35B-A3B layers 3 and 7. The results measure attention-output error on fixed activations.
+
+```python
+from gptqmodel import SealKVConfig
+
+per_token = SealKVConfig.value_contrast_rate2(value_scales="per-token")
+four_token = SealKVConfig.value_contrast_rate2(value_scales="four-token")
+```
+
+[Qwen4 value-scale benchmark](MLX-Apple-Silicon#qwen4-value-scale-presets)
 
 ## Source and further reading
 

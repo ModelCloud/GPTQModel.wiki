@@ -811,6 +811,17 @@ All 36 head/layer/context pairs improved across the two streams. These measureme
 
 [Documentation stream CSV](https://github.com/ModelCloud/GPTQModel/blob/d3fe957fa85378d7c80666c4f394098f74691639/research/sealkv_qwen4_long_docs.csv) · [Source-code stream CSV](https://github.com/ModelCloud/GPTQModel/blob/d3fe957fa85378d7c80666c4f394098f74691639/research/sealkv_qwen4_long_code.csv)
 
+#### Qwen4 value-scale presets
+
+Both presets improved all 60 head/layer/context comparisons against the key-only two-direction fit and against stock K2V2. The MLX replay used fixed Qwen4-35B-A3B activations in layers 3 and 7, with documentation and code through 128K and prose through 32K.
+
+| `value_scales` preset | Lower median output NMSE vs stock K2V2 | Lower median output NMSE vs key-only fit |
+|---|---:|---:|
+| `"per-token"` | 23.3% | 9.0% |
+| `"four-token"` | 23.2% | 9.2% |
+
+Select either preset with `SealKVConfig.value_contrast_rate2(value_scales=...)`. Both store one BF16 value scale per token in the existing K2V2 layout. [Configuration, method, and timing](https://github.com/ModelCloud/GPTQModel/blob/4532be3f6ed279c70e6f6e4dcdaaaace1cb044c7/docs/sealkv-k2v2-research.md#value-scale-presets) · [Raw results](https://github.com/ModelCloud/GPTQModel/blob/4532be3f6ed279c70e6f6e4dcdaaaace1cb044c7/research/sealkv_qwen4_value_scales.csv)
+
 #### SealKV packed attention on Metal
 
 Eligible Qwen3 FP16 single-token decode uses 48-token tiles with FP32 value scratch. This prevents overflow during value rotation when the final attention output still fits in FP16. BF16 spans with at least 32,384 packed tokens and four query heads per KV head can use the matrix tile with BF16 value staging and FP32 accumulation. The cache publishes the appended token only after MLX evaluates the attention output successfully. [Packed attention eligibility](TurboQuant#apple-silicon-mlx-generation) · [Metal implementation](https://github.com/ModelCloud/GPTQModel/blob/d3fe957fa85378d7c80666c4f394098f74691639/docs/mlx-runtime.md#sealkv-codec-on-metal)
