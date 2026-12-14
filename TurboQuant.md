@@ -67,23 +67,25 @@ In the reported 32K-token benchmark on Qwen2.5-0.5B with 4-bit keys and values, 
 SealKV can reuse a compatible complete CUDA prefill group as the packed decode arena. Batched decode also reuses compatible storage for the protected recent tokens while appending and sealing blocks. Batch reordering and repetition preserve the packed arena, so subsequent decode can continue to use it. [SealKV cache](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/gptqmodel/utils/sealkv.py)
 
 ```python
-from gptqmodel import GPTQModel, SealKVConfig
+from gptqmodel import GPTQModel, KVBitsConfig, SealKVConfig
 
-policy = SealKVConfig(key_bits=4, value_bits=2)
+policy = SealKVConfig(bits=KVBitsConfig(key=4, value=2))
 model = GPTQModel.load("Qwen/Qwen3-0.6B", kv=policy)
 output = model.generate("Explain grouped-query attention.", max_new_tokens=64)
 ```
 
 SealKV keeps the first 128 tokens and up to 256 recent tokens in the input dtype. It compresses the middle into 16-token blocks, with block means and per-token scales stored alongside the packed codes.
 
-| Field | Default | Behavior |
-| --- | --- | --- |
-| `key_bits`, `value_bits` | `4`, `4` | Independent packed payload widths per coordinate. Each accepts the integers `2`, `3`, and `4`. |
-| `seed` | `0` | Integer seed for the rotation signs. |
-| `codebook` | `"cptc"` | One codebook shared by keys and values. Choose `"cptc"`, `"cptc-rate2"`, `"cptc-rate3"`, or the QTIP variant `"1mad"`. |
-| `fit_value_contrast` | `False` | Experimental seal-time key-scale fit for MLX with `key_bits=2`, `value_bits=2`, and `codebook="cptc-rate2"`. Use `SealKVConfig.value_contrast_rate2()` to select these settings. |
+| Field | Default | Accepted values and effect |
+|---|---|---|
+| `bits` | `KVBitsConfig()` | Packed widths `key` and `value`, each independently 2, 3, or 4 (default 4). |
+| `dynamic` | `None` | Ordered GPT-QModel module patterns overriding `balance` and/or `two_direction_fit`. A negative match disables both features for that module. |
+| `seed` | `0` | Integer controlling the signed rotation. |
+| `codebook` | `"cptc"` | One lookup table shared by keys and values. Choices are `"cptc"`, `"cptc-rate2"`, `"cptc-rate3"`, and `"1mad"`. |
+| `balance` | `False` | Enables QK balancing on MLX Qwen3 with head dimension 128. Requires matching bit widths and the table for that rate. |
+| `two_direction_fit` | `False` | Enables the MLX two-direction fit. Requires K2V2 and `"cptc-rate2"`. |
 
-To try the rate-2 CPTC preset, use `SealKVConfig(key_bits=2, value_bits=2, codebook="cptc-rate2")`. For 3-bit keys and 2-bit values, try `key_bits=3, value_bits=2, codebook="cptc-rate3"`. The preset selects a lookup table independently of the two payload widths and requires no calibration. Budget separately for block means, scales, and the first and recent tokens kept in the input dtype. [Preset definitions](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/gptqmodel/utils/sealkv.py) · [SealKV experiments](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/docs/sealkv-k2v2-research.md)
+Stock K2V2 uses `SealKVConfig(bits=KVBitsConfig(2, 2))`. [Preset reference](https://github.com/ModelCloud/GPTQModel/blob/main/docs/sealkv-k2v2-research.md#shared-tables-in-the-runtime)
 
 SealKV uses the same full-attention and eager-generation cache requirements described above. With Triton on NVIDIA SM80+ and a power-of-two head width between 8 and 256, CUDA kernels accelerate Viterbi encoding and packed row replay. On Apple Silicon, MLX and Torch MPS caches use the Metal encoder, which updates two adjacent trellis states per thread. Other eligible CUDA configurations and CPU caches use the PyTorch codec. [Apple Silicon codec](MLX-Apple-Silicon#sealkv-on-torch-mps) · [Metal encoder](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/gptqmodel/utils/sealkv_mlx.py)
 
@@ -117,12 +119,12 @@ The attention benchmark compares packed CUDA decode with PyTorch BF16 SDPA and e
 Pass either policy when loading a compatible packed, full-attention decoder with `backend="mlx"`.
 
 ```python
-from gptqmodel import GPTQModel, SealKVConfig
+from gptqmodel import GPTQModel, KVBitsConfig, SealKVConfig
 
 model = GPTQModel.load(
     "./quantized-model",
     backend="mlx",
-    kv=SealKVConfig(key_bits=4, value_bits=2),
+    kv=SealKVConfig(bits=KVBitsConfig(key=4, value=2)),
 )
 text = model.generate(prompt="Explain grouped-query attention.", max_new_tokens=64)
 ```
@@ -133,15 +135,25 @@ Use one prompt per call. The MLX adapter creates the cache before its prompt loo
 
 With the MLX GPU active and head width 32, 64, 128, or 256, Metal fuses preparation of the packed block mean and residual during sealing. When using dense attention, eligible decode reconstructs both K and V directly into the attention inputs from up to four packed spans plus the protected first and recent tokens. Single-token decode compacts the packed spans as needed. [MLX cache dispatch](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/gptqmodel/utils/sealkv_mlx_cache.py) · [Metal preparation measurements](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/docs/sealkv-k2v2-research.md#fused-prefill-preparation-on-metal)
 
-On the MLX Qwen3 decoder, use `SealKVConfig(key_bits=2, value_bits=2)` or `SealKVConfig(key_bits=3, value_bits=2)` for direct packed Metal attention. It activates for unmasked single-token decode from 4,096 total tokens with head width 128, matching FP16 or BF16 query and cache dtypes, and 1, 2, or 4 query heads per KV head. It attends to packed blocks and the protected dense tokens under one softmax. A four-query-head group can use FP32 Metal matrix accumulation on long contiguous packed spans. Prefill, other cache settings, and unsupported decode inputs use standard MLX attention with transiently reconstructed K/V. [Qwen3 attention dispatch](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/gptqmodel/models/ports/qwen3/mlx_attention.py) · [Metal measurements](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/docs/sealkv-k2v2-research.md#packed-metal-attention-on-qwen3)
+On the MLX Qwen3 decoder, use `SealKVConfig(bits=KVBitsConfig(key=2, value=2))` or `SealKVConfig(bits=KVBitsConfig(key=3, value=2))` for direct packed Metal attention. It activates for unmasked single-token decode from 4,096 total tokens with head width 128, matching FP16 or BF16 query and cache dtypes, and 1, 2, or 4 query heads per KV head. It attends to packed blocks and the protected dense tokens under one softmax. A four-query-head group can use FP32 Metal matrix accumulation on long contiguous packed spans. Prefill, other cache settings, and unsupported decode inputs use standard MLX attention with transiently reconstructed K/V. [Qwen3 attention dispatch](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/gptqmodel/models/ports/qwen3/mlx_attention.py) · [Metal measurements](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/docs/sealkv-k2v2-research.md#packed-metal-attention-on-qwen3)
 
-For experimental QK balancing, pass `kv=SealKVConfig.qk_balanced_rate2()`, `kv=SealKVConfig.qk_balanced_rate3()`, or `kv=SealKVConfig.qk_balanced_rate4()` when loading a Qwen3 MLX decoder with head width 128. These select K2V2 with `cptc-rate2`, K3V3 with `cptc-rate3`, and K4V4 with `cptc`, respectively. Each takes an optional keyword-only `seed` that defaults to `0`. The presets balance the first layer’s paired query and key normalization gains for prefill and decode, with no calibration data required. Rate 2 can use the packed Metal attention path above. Rates 3 and 4 replay packed cache blocks to standard MLX attention. [Preset definitions](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/gptqmodel/utils/sealkv.py) · [Qubitium’s SealKV QK-Balanced Rate research](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/docs/sealkv-k2v2-research.md#checkpoint-only-balancing-of-rope-pairs)
+Qubitium’s QK-Balanced Rate presets (`qk_balanced_rate2()`, `qk_balanced_rate3()`, and `qk_balanced_rate4()`) enable balancing across eligible MLX Qwen3 attention modules with head dimension 128. The `value_contrast_rate2()` preset enables the two-direction fit across eligible full-attention layers. Use a dynamic rule to reproduce the measured layer selection. Hybrid linear-attention layers retain their recurrent caches.
 
-For experimental SealKV Value-Contrast Rate-2, pass `kv=SealKVConfig.value_contrast_rate2()` with `backend=BACKEND.MLX`. The preset uses 2-bit keys and values, the shared `cptc-rate2` codebook, and an optional keyword-only `seed` that defaults to `0`. It uses two directions from the current value block to refit the existing BF16 key scales at seal time. The packed format and decode path are the same as for shared rate-2, and the fit needs no calibration dataset. [Preset definition](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/gptqmodel/utils/sealkv.py) · [Value-Contrast Rate-2 measurements](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/docs/sealkv-k2v2-research.md#value-contrast-rate-2)
+```python
+from gptqmodel import GPTQModel, KVBitsConfig, SealKVConfig
 
-On Metal, MLX compiles the full sealing step. When sealing a single 16-token block, it encodes keys and values together before fitting the key scales. Multi-block seals encode the two streams separately. [MLX sealing code](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/gptqmodel/utils/sealkv_mlx_cache.py) · [Apple Silicon timings](MLX-Apple-Silicon#two-direction-fit-timing-against-native-k2v2)
+# Qwen3-0.6B: balance only the measured layer.
+kv = SealKVConfig(bits=KVBitsConfig(key=2, value=2), codebook="cptc-rate2",
+                  dynamic={r"+:model\.layers\.0\.self_attn$": {"balance": True}})
+model = GPTQModel.load(model_id, backend="mlx", kv=kv)
 
-For the mlx-lm Qwen3.5 MoE model class, which also loads Qwen3.6-35B-A3B, the preset fits full-attention layers 3 and 7 using zero-based layer indices. Other full-attention layers use shared rate-2, and linear-attention layers keep their recurrent caches. Supported non-hybrid MLX decoders apply the fit in every layer. [MLX cache selection](https://github.com/ModelCloud/GPTQModel/blob/30e3ff4631aff57ba2d090a130f493411c3e1372/gptqmodel/utils/sealkv_mlx_cache.py)
+# Qwen3.6 hybrid: fit only the measured full-attention modules.
+kv = SealKVConfig(bits=KVBitsConfig(2, 2), codebook="cptc-rate2", dynamic={
+    r"+:language_model\.model\.layers\.(3|7)\.self_attn$": {"two_direction_fit": True},
+})
+```
+
+[Checkpoint validation](https://github.com/ModelCloud/GPTQModel/blob/main/docs/sealkv-k2v2-research.md#validating-module-selection-on-checkpoints) · [Encode and decode timings](MLX-Apple-Silicon#two-direction-fit-timing-against-native-k2v2)
 
 ## Source and further reading
 
