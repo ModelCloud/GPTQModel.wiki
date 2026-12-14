@@ -770,6 +770,20 @@ The SINQ holder lists `group_size=8` because it uses the SINQ group-size list. T
 
 The internal packed converter can transfer VPTQ codebooks and indices, as well as Tenstorrent block-float linears, embeddings, and tied output heads. For a VPTQ checkpoint, use the [VPTQ Torch or CUDA backend](VPTQ#inference-backends). The public MLX converter's format allowlist excludes VPTQ. For a native `tt-blockfloat` checkpoint, use the [dedicated CPU loader](Tenstorrent#storage-and-portable-loading), which runs before MLX conversion. [Packed converter](https://github.com/ModelCloud/GPTQModel/blob/4f0d1ba78ede5f2e43233eba1bc0de122df99d3f/gptqmodel/utils/mlx.py)
 
+#### SealKV encoder quality on Qwen models
+
+Qubitium contributed **QK-Balanced Rate** and the **two-direction fit** (Value-Contrast Rate-2). The table reports median reductions in attention-output normalized mean squared error (NMSE) against **stock K2V2** on the same fixed activations. These measurements cover individual attention layers. End-to-end generation quality remains unmeasured.
+
+| Checkpoint | Encoder and layer | KV context | Output error reduction vs stock K2V2 |
+|---|---|---|---|
+| Qwen3-0.6B | QK-Balanced Rate-2, layer 0 | 32K / 64K / 128K | 85.8% / 81.0% / 88.4%. All eight KV heads improved at each length. |
+| Qwen3.6-35B-A3B | Two-direction fit, layers 3 and 7 | 768 / 32K / 64K / 128K | 13.1% / 14.3% / 18.1% / 14.3%. Output error fell in 31/40 short and 12/12 long comparisons. |
+| Qwen4-35B-A3B | QK-Balanced Rate-2 probe, layers 3 and 7 | 768 | 6.3% at layer 3 and 3.0% at layer 7. At each layer, 7/12 document/head pairs improved. |
+
+The Qwen3 long-context results use nested prefixes of one stream per checkpoint. The Qwen4 probe used six documents and both KV heads. Its worst pair at layer 7 had 37.1% higher output error than stock. It tested checkpoint-derived balancing with a 256-wide head in a research harness. The shipped QK-balanced generation preset targets MLX Qwen3 with 128-wide heads. Qwen4 two-direction fit quality and Qwen4 long-context gains remain unmeasured.
+
+[QK balancing measurements](https://github.com/ModelCloud/GPTQModel/blob/4ea895544a68256813979673c82d1842d887cbe0/docs/sealkv-k2v2-research.md#checkpoint-only-balancing-of-rope-pairs) · [Two-direction fit measurements](https://github.com/ModelCloud/GPTQModel/blob/4ea895544a68256813979673c82d1842d887cbe0/docs/sealkv-k2v2-research.md#metal-two-direction-scale-fit) · [Qwen4 paired results](https://github.com/ModelCloud/GPTQModel/blob/4ea895544a68256813979673c82d1842d887cbe0/research/sealkv_qwen4_balancing.csv)
+
 #### SealKV on Torch MPS
 
 On Apple Silicon, `SealKVLayer` uses MLX Viterbi encoding and fused Metal replay for its Torch MPS cache. Encoding supports power-of-two head widths from 8 through 256. Replay unpacks the codes, reconstructs the scaled residual and block mean, and applies the signed Hadamard rotation. A model using the MLX runtime instead installs its own prompt cache. [MLX KV-cache setup](TurboQuant#apple-silicon-mlx-generation) · [MPS dispatch](https://github.com/ModelCloud/GPTQModel/blob/4f0d1ba78ede5f2e43233eba1bc0de122df99d3f/gptqmodel/utils/sealkv.py) · [Metal codec](https://github.com/ModelCloud/GPTQModel/blob/4f0d1ba78ede5f2e43233eba1bc0de122df99d3f/gptqmodel/utils/sealkv_mlx.py)
