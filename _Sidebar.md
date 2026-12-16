@@ -31,6 +31,7 @@
 - [EXL3](EXL3)
 - [CPTC](CPTC)
 - [FITQ](FITQ)
+- [FTQ](FTQ)
 - [VPTQ](VPTQ)
 - [LLVQ](LLVQ)
 - [Tetra](Tetra)

@@ -55,6 +55,7 @@ Each linked method page has a practical example first, followed by mathematical 
 | **EXL3** | Trellis-coded weights with per-module codebooks and rates, including half-bit `mul1`, Q4NX, and R4NX | Calibration and solver resources. Packed rate excludes scales and other checkpoint tensors. Check backend support for the selected codebook and rate. | [EXL3](EXL3) |
 | **CPTC** | Trellis coding at integer rates from 1–6 bits; direct packing or optional [YAQA calibration](CPTC#optional-yaqa-calibration) | YAQA needs calibration data, and the dense teacher and sketches must fit on one device. Native GPU execution requires NVIDIA SM80+ or ROCm RDNA4. CPU uses Torch. | [CPTC](CPTC) |
 | **VPTQ** | Vector-codebook compression with optional residual codebooks | Calibration and codebook optimization; codebook/index/state overhead matters, especially for small matrices | [VPTQ](VPTQ) |
+| **FTQ** | Calibration-free trellis packing at 1–8 bits in 0.125-bit steps | Allow for padding and row scales. GB10 supports Triton acceleration. Other supported devices use Torch. | [FTQ](FTQ) |
 | **FITQ** | Calibrated trellis coding in 16 × 16 tiles at 2, 2.5, 3, 3.5, 4, 5, or 6 bits | Requires representative calibration and aligned linear dimensions. CPU supports native encoding and inference decoding. Native GPU inference supports Linux with NVIDIA SM80+ or AMD RDNA4, and compatible Apple Silicon models through MLX Metal. The portable Torch path decodes temporary tiles during inference. | [FITQ](FITQ) |
 | **LLVQ** | Fixed 2-bit Leech lattice shape–gain coding, with one 48-bit word per 24 weights | Uses calibration and Hessian error compensation. Runs on CPU, NVIDIA CUDA, and AMD ROCm. Both GPU platforms use Triton when available. | [LLVQ](LLVQ) |
 | **Tetra** | Fixed 2-bit block quantization, with one 48-bit code per 24 weights | Calibration supplies a Hessian for error compensation. Load the packed checkpoint with `GPTQModel.load`. | [Tetra](Tetra) |
@@ -83,14 +84,14 @@ These are **where to check**, not blanket compatibility claims.
 | **Tenstorrent cards** | [Vendor runtime and model route](Tenstorrent); distinguish XLA, TTNN, and native block-float execution | A standalone `ttbfp` CPU example proves card execution, or any Torch kernel accepts XLA |
 | **vLLM / SGLang / other engines** | Exact engine version, model support, serialized format, and [Serving](Serving) | A checkpoint GPT-QModel loads is automatically accepted by another engine |
 
-In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/d1521de1e6aaa335e6fa2de06b9de8dffe8eab1f/.agents/skills/gptqmodel-device-families/SKILL.md).
+In family-valued GPT-QModel configuration, keep NVIDIA `DEVICE.CUDA` and AMD `DEVICE.ROCM` explicit. At Torch execution boundaries, an AMD HIP build also spells devices `cuda:N`; that spelling does not declare NVIDIA support. See the [public device-family contract](https://github.com/ModelCloud/GPTQModel/blob/c5081f464935696cb99124705aa3c9a03afe5397/.agents/skills/gptqmodel-device-families/SKILL.md).
 
 ### Calibration-aware choices
 
 | What you have | A useful next step | What still needs checking |
 | --- | --- | --- |
 | Representative text and time to optimize | Compare calibrated GPTQ/GPTAQ, AWQ, QQQ, MACaQ, EXL3, VPTQ, or Paro on a bounded pilot | Their optimization costs, replay needs, model restrictions, and deployment contracts differ |
-| No representative activation corpus | Compare SINQ and RTN for scalar integer weights, or choose direct CPTC packing, bitsandbytes, normal GGUF packing, or BF16 NF12 storage for their respective layouts | Calibration-free does not mean lossless, except BF16 NF12's codec contract |
+| No representative activation corpus | Compare SINQ and RTN for scalar integer weights, or choose FTQ, direct CPTC packing, bitsandbytes, normal GGUF packing, or BF16 NF12 storage for their respective layouts | Calibration-free does not mean lossless, except BF16 NF12's codec contract |
 | Long-context, multilingual, code, multimodal, or MoE workloads | Match calibration length/content, modalities, masks, and routed-expert coverage to intended use | A few short generic strings cannot validate these behaviors |
 | Only a tiny test fixture | Use it as an **API demo**, then replace it before making a quality decision | Passing the call sequence is not an accuracy recipe |
 
@@ -168,6 +169,6 @@ A lower layer-reconstruction loss on calibration inputs does not guarantee bette
 
 ### Public source and next steps
 
-This guide is scoped to [source `d1521de1e`](https://github.com/ModelCloud/GPTQModel/tree/d1521de1e6aaa335e6fa2de06b9de8dffe8eab1f), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/d1521de1e6aaa335e6fa2de06b9de8dffe8eab1f/gptqmodel/version.py) is 7.15.0. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/d1521de1e6aaa335e6fa2de06b9de8dffe8eab1f/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/d1521de1e6aaa335e6fa2de06b9de8dffe8eab1f/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/d1521de1e6aaa335e6fa2de06b9de8dffe8eab1f/gptqmodel/utils/backend.py).
+This guide is scoped to [source `c5081f464`](https://github.com/ModelCloud/GPTQModel/tree/c5081f464935696cb99124705aa3c9a03afe5397), whose [package version](https://github.com/ModelCloud/GPTQModel/blob/c5081f464935696cb99124705aa3c9a03afe5397/gptqmodel/version.py) is 7.15.0. Method/config/layout contracts are in [config.py](https://github.com/ModelCloud/GPTQModel/blob/c5081f464935696cb99124705aa3c9a03afe5397/gptqmodel/quantization/config.py), public config exports in [quantization/__init__.py](https://github.com/ModelCloud/GPTQModel/blob/c5081f464935696cb99124705aa3c9a03afe5397/gptqmodel/quantization/__init__.py), and runtime identifiers in [backend.py](https://github.com/ModelCloud/GPTQModel/blob/c5081f464935696cb99124705aa3c9a03afe5397/gptqmodel/utils/backend.py).
 
 **Next:** understand [Dtypes and Formats](Dtypes-and-Formats), run the [Quickstart](Installation-and-Quickstart), or open the chosen method's full guide above.
