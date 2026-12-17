@@ -42,7 +42,7 @@ GPT-QModel has three distinct serving/inference integration paths:
 
 The external backends are in-process runtime integrations. Their engines' own HTTP servers are separate entry points. A checkpoint that loads with a native GPT-QModel kernel is not automatically supported by either external engine.
 
-This page follows source revision [`c8223e2ac`](https://github.com/ModelCloud/GPTQModel/tree/c8223e2ace06f2b04032f33db82a747c78121385). [Loading and Inference](Loading-and-Inference) covers the common load API. [Inference Backends](Inference-Backends) covers backend selection.
+This page follows source revision [`1afab9525`](https://github.com/ModelCloud/GPTQModel/tree/1afab9525d92c557bc73d9003cafd60dff5b52b4). [Loading and Inference](Loading-and-Inference) covers the common load API. [Inference Backends](Inference-Backends) covers backend selection.
 
 ## 🧭 Choose the service boundary
 
@@ -106,7 +106,7 @@ For a background application, use `async_mode=True`, wait with `serve_wait_until
 Next: [checkpoint compatibility](#external-runtime-checkpoint-compatibility), [quality validation](Evaluation), or the [built-in limitations](#response-schema-and-compatibility).
 
 
-Implementation references for the [built-in server](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/utils/openai_server.py), [vLLM adapter](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/utils/vllm.py), [SGLang adapter](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/utils/sglang.py), and [server exposure controls](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/docs/openai-server-exposure.md).
+Implementation references for the [built-in server](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/gptqmodel/utils/openai_server.py), [vLLM adapter](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/gptqmodel/utils/vllm.py), [SGLang adapter](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/gptqmodel/utils/sglang.py), and [server exposure controls](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/docs/openai-server-exposure.md).
 
 <!-- workflow:start -->
 ## Workflow at a glance
@@ -129,13 +129,13 @@ By default, the HTTP shim dispatches through `model.generate()` and can sit on a
 
 ## Installation and version boundaries
 
-Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/docs/engine-extras.md).
+Engine releases impose their own Torch and Transformers constraints. Use a dedicated environment for each engine and check that its requirements overlap those of the GPT-QModel release you install. See the [engine dependency matrix](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/docs/engine-extras.md).
 
 | Component | Declared extra/dependencies at this revision | Missing-package behavior |
 |---|---|---|
 | Built-in HTTP server | `openai`: `uvicorn>=0.54.0`, `fastapi>=0.161.1`, `pydantic>=2.14.1` | Import raises with `pip install gptqmodel[openai] --no-build-isolation`. |
-| vLLM | No `vllm` extra. A compatible engine release must support Python 3.11+, `torch>=2.15.0`, and `transformers>=5.26.0`. | Adapter raises `ValueError` with installation/import diagnostics. |
-| SGLang | No `sglang` extra. The adapter remains, but the SGLang releases checked at this revision pin Transformers below the GPT-QModel minimum. | Adapter raises `ValueError` with installation/import diagnostics. |
+| vLLM | No `vllm` extra. A compatible engine release must support Python 3.11+ and `torch>=2.15.0`. | Adapter raises `ValueError` with installation/import diagnostics. |
+| SGLang | No `sglang` extra. The adapter remains, but the SGLang releases checked at this revision pin Torch below the GPT-QModel minimum. | Adapter raises `ValueError` with installation/import diagnostics. |
 | GPT-QModel Python | `>=3.11` | Each engine can further restrict supported interpreters/platforms. |
 | Tokenizer normalization | Bundled with GPT-QModel | Checkpoint tokenizer construction routes through the [in-tree tokenizer](HuggingFace-Integration#tokenizer-normalization). |
 
@@ -283,7 +283,7 @@ The implementation supplies a UUID string ID and Unix timestamp. `finish_reason`
 
 ### Tokenizer and generation pipeline
 
-The built-in server accepts `messages[].content` as plain text or an array of OpenAI text parts such as `[{"type": "text", "text": "Hello"}]`. It concatenates the text in order without inserting separators before applying the chat template. The array can also contain plain strings, and a part object with a string `text` field can omit `type`. Missing or null content becomes an empty string. Malformed message objects or content parts and non-text parts such as `image_url` return HTTP 400. [Message normalization](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/utils/openai_server.py)
+The built-in server accepts `messages[].content` as plain text or an array of OpenAI text parts such as `[{"type": "text", "text": "Hello"}]`. It concatenates the text in order without inserting separators before applying the chat template. The array can also contain plain strings, and a part object with a string `text` field can omit `type`. Missing or null content becomes an empty string. Malformed message objects or content parts and non-text parts such as `image_url` return HTTP 400. [Message normalization](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/gptqmodel/utils/openai_server.py)
 
 The route passes the normalized messages to the tokenizer:
 
@@ -329,7 +329,7 @@ The server provides no rate limiting, TLS, or CORS policy beyond the bearer gate
 
 Use a supported native generation head in evaluation mode with unquantized KV. The model must be resident on a single CPU or GPU exposed as a PyTorch `cuda` device, with CPU-offload hooks absent. Support depends on the loaded generation head and its forward/cache interface. For example, Llama and Qwen3 support text decoding. The scheduler also supports eligible encoder-decoder, multimodal, recurrent, and diffusion heads.
 
-On a multi-GPU host, load with a concrete device such as `device="cuda:0"` to keep the entire model resident there. A bare `device="cuda"` can shard the model across all visible GPUs. The dispatcher reports the detected devices or CPU offload hooks when it rejects the model. [Residency check](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/models/base.py)
+On a multi-GPU host, load with a concrete device such as `device="cuda:0"` to keep the entire model resident there. A bare `device="cuda"` can shard the model across all visible GPUs. The dispatcher reports the detected devices or CPU offload hooks when it rejects the model. [Residency check](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/gptqmodel/models/base.py)
 
 ### Python API
 
@@ -353,11 +353,11 @@ Text submissions need a nonempty prompt of token IDs and a positive `max_new_tok
 
 For eligible text requests, matching prefixes can reuse completed pages, while each request owns its partial page. Some attention backends gather pages into temporary tensors. Models that require the whole prompt in one forward keep private state. BLT recomputes its growing prefix because new bytes can change earlier patch boundaries.
 
-Paged dispatch keeps the current convolution, recurrent, and compression-tail state on each live request. A reusable prefix page also stores a snapshot at the end of its token span. A request admitted from a shared prefix restores that state, and eviction releases the snapshot even if an active request still holds the page's KV tensors. [Paged dispatch](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel_torch/dispatch.py) · [Compressed cache](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel_torch/compressed_cache.py)
+Paged dispatch keeps the current convolution, recurrent, and compression-tail state on each live request. A reusable prefix page also stores a snapshot at the end of its token span. A request admitted from a shared prefix restores that state, and eviction releases the snapshot even if an active request still holds the page's KV tensors. [Paged dispatch](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/gptqmodel_torch/dispatch.py) · [Compressed cache](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/gptqmodel_torch/compressed_cache.py)
 
-Set the byte budget with `model.continuous_dispatch(max_prefix_state_bytes=...)` on standalone causal, recurrent, Mamba, DeepSeek V4, and DeepSeek V4.1 decoders. The bound applies to snapshots kept for future prefix reuse. Active requests retain their own state and KV pages. [Standalone dispatcher](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel_torch/dispatch.py)
+Set the byte budget with `model.continuous_dispatch(max_prefix_state_bytes=...)` on standalone causal, recurrent, Mamba, DeepSeek V4, and DeepSeek V4.1 decoders. The bound applies to snapshots kept for future prefix reuse. Active requests retain their own state and KV pages. [Standalone dispatcher](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/gptqmodel_torch/dispatch.py)
 
-On NVIDIA CUDA with BF16 activations, standalone Nemotron-H runs each text prompt in one prefill and uses single-request shapes for subsequent decode. It can reuse an identical complete prompt's KV pages, recurrent state, and final prefill logits. This preserves the projection shapes used when running a request alone. The snapshots count toward the same page and byte limits, and `max_prefix_state_bytes=0` disables this reuse. [Nemotron-H dispatch settings](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel_torch/nemotron_h.py) · [Exact prompt cache](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel_torch/dispatch.py)
+On NVIDIA CUDA with BF16 activations, standalone Nemotron-H runs each text prompt in one prefill and uses single-request shapes for subsequent decode. It can reuse an identical complete prompt's KV pages, recurrent state, and final prefill logits. This preserves the projection shapes used when running a request alone. The snapshots count toward the same page and byte limits, and `max_prefix_state_bytes=0` disables this reuse. [Nemotron-H dispatch settings](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/gptqmodel_torch/nemotron_h.py) · [Exact prompt cache](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/gptqmodel_torch/dispatch.py)
 
 ### Conditioned and model-specific requests
 
@@ -373,7 +373,7 @@ with model.continuous_batcher() as batcher:
 
 For an encoder-decoder model, submit the decoder prompt, typically `[decoder_start_token_id]`, and pass the encoder inputs in `processor_inputs`. Conditioned requests retain private pages, positional state, and encoder outputs. LocateAnything dispatch uses the greedy language head. Use the model's native generation method for multi-token localization.
 
-Diffusion dispatch emits committed tokens using the model's native refinement rules. Parakeet RNN-T and TDT return transcription tokens and durations. Standalone MusicGen and MusicGen Melody decoders return aligned codebook frames. These audio schedulers expose completion events through `step()`. [Dispatch model resolver](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/models/dispatch.py) · [Dispatcher selection](https://github.com/ModelCloud/GPTQModel/blob/c8223e2ace06f2b04032f33db82a747c78121385/gptqmodel/models/base.py)
+Diffusion dispatch emits committed tokens using the model's native refinement rules. Parakeet RNN-T and TDT return transcription tokens and durations. Standalone MusicGen and MusicGen Melody decoders return aligned codebook frames. These audio schedulers expose completion events through `step()`. [Dispatch model resolver](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/gptqmodel/models/dispatch.py) · [Dispatcher selection](https://github.com/ModelCloud/GPTQModel/blob/1afab9525d92c557bc73d9003cafd60dff5b52b4/gptqmodel/models/base.py)
 
 ### HTTP chat requests
 
