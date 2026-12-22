@@ -22,6 +22,8 @@ This Qwen2 example gives query projections a higher rate. Omit `dynamic` to use 
 
 The weight-only looper pads the input width to a multiple of 128, applies a signed Hadamard transform in 128-column blocks and encodes 16 × 16 tiles. Output rows are padded to a multiple of 16. Budget for padding, row scales, rotation signs and any bias in addition to the payload. The checkpoint uses `ftq` for both method and format, with `ftq_payload`, `ftq_scales` and `ftq_signs_in` in Safetensors.
 
+Both model quantization and `FTQLinear.from_linear` raise `ValueError: FTQ reconstructed weights exceed FP32 range` if decoding the selected codes and applying their row scales produces non-finite FP32 weights. This can happen even when the original weights and scales are finite.
+
 ## Inference backends
 
 Use `backend="ftq"` for automatic selection. On NVIDIA GB10 (SM 12.1) with Triton, FTQ can encode on the GPU and reconstruct weights inside the projection kernels. The portable Torch path decodes bands of output rows on CPU, CUDA, ROCm or XPU. Select it explicitly with `backend="ftq_torch"`. Model inference supports FP16, BF16 and FP32 in eager mode.
@@ -43,7 +45,7 @@ output = restored(torch.randn(2, 384))
 
 The standalone reader accepts FTQ v1 Safetensors with 16 × 16 tiles, including variable rates by row band, custom codebooks and input or output rotation. Assemble tensor-parallel fragments before loading. Standalone backend names are `"auto"`, `"torch"` and `"gb10"`. Forcing `"gb10"` requires GB10 and Triton.
 
-When a standalone checkpoint stores `fine_delta=0`, FTQ selects the fine quantization step from the coarse byte count and the number of fine bits for each rate. For example, at 3.125 bits per weight (`rate_q3=25`), the step is 0.775. Variable-rate layers resolve the step separately for each row band. An explicit positive step overrides the table. [FTQ rate table](https://github.com/ModelCloud/GPTQModel/blob/99c933a7725ab119669257c8226f49a941a780cf/gptqmodel/quantization/ftq.py)
+When a standalone checkpoint stores `fine_delta=0`, FTQ selects the fine quantization step from the coarse byte count and the number of fine bits for each rate. For example, at 3.125 bits per weight (`rate_q3=25`), the step is 0.775. Variable-rate layers resolve the step separately for each row band. An explicit positive step overrides the table. [FTQ rate table](https://github.com/ModelCloud/GPTQModel/blob/439a9e705a18bc248ecc35fc957686ad1f4bad9d/gptqmodel/quantization/ftq.py)
 
 Load a variable-rate `FTQLinear` state dict before the first forward pass. `load_state_dict()` rebuilds band offsets, rates and fine steps from `row_meta`, even when the total payload size stays the same. If the payload size changes, construct a new layer with `FTQLinear.from_safetensors()`.
 
@@ -51,4 +53,4 @@ For routed experts, pass a two-dimensional activation tensor sorted by expert to
 
 Use fixed-rate projections on one device. All experts, including both gate and up projections, must share the same logical and padded dimensions, rate, fine delta, scale dtype, codebook layout and input rotation. The constructor checks the packed buffers and rejects negative or non-finite scales or codebook magnitudes.
 
-[Format and attribution](https://github.com/ModelCloud/GPTQModel/blob/99c933a7725ab119669257c8226f49a941a780cf/docs/ftq.md) · [Configuration](https://github.com/ModelCloud/GPTQModel/blob/99c933a7725ab119669257c8226f49a941a780cf/gptqmodel/quantization/config.py) · [Linear implementations](https://github.com/ModelCloud/GPTQModel/blob/99c933a7725ab119669257c8226f49a941a780cf/gptqmodel/nn_modules/qlinear/ftq.py) · [Model round trip](https://github.com/ModelCloud/GPTQModel/blob/99c933a7725ab119669257c8226f49a941a780cf/tests/models/test_ftq_real_model.py)
+[Format and attribution](https://github.com/ModelCloud/GPTQModel/blob/439a9e705a18bc248ecc35fc957686ad1f4bad9d/docs/ftq.md) · [Configuration](https://github.com/ModelCloud/GPTQModel/blob/439a9e705a18bc248ecc35fc957686ad1f4bad9d/gptqmodel/quantization/config.py) · [Linear implementations](https://github.com/ModelCloud/GPTQModel/blob/439a9e705a18bc248ecc35fc957686ad1f4bad9d/gptqmodel/nn_modules/qlinear/ftq.py) · [Model round trip](https://github.com/ModelCloud/GPTQModel/blob/439a9e705a18bc248ecc35fc957686ad1f4bad9d/tests/models/test_ftq_real_model.py)
