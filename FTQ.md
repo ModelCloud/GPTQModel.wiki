@@ -26,6 +26,8 @@ The weight-only looper pads the input width to a multiple of 128, applies a sign
 
 Use `backend="ftq"` for automatic selection. On NVIDIA GB10 (SM 12.1) with Triton, FTQ can encode on the GPU and reconstruct weights inside the projection kernels. The portable Torch path decodes bands of output rows on CPU, CUDA, ROCm or XPU. Select it explicitly with `backend="ftq_torch"`. Model inference supports FP16, BF16 and FP32 in eager mode.
 
+The Torch path writes each decoded band into a single output tensor. Output rotation uses a padded intermediate, but the returned tensor occupies only the logical output width (`out_features`).
+
 ## Individual projections and grouped experts
 
 ```python
@@ -41,10 +43,12 @@ output = restored(torch.randn(2, 384))
 
 The standalone reader accepts FTQ v1 Safetensors with 16 × 16 tiles, including variable rates by row band, custom codebooks and input or output rotation. Assemble tensor-parallel fragments before loading. Standalone backend names are `"auto"`, `"torch"` and `"gb10"`. Forcing `"gb10"` requires GB10 and Triton.
 
-When a standalone checkpoint stores `fine_delta=0`, FTQ selects the fine quantization step from the coarse byte count and the number of fine bits for each rate. For example, at 3.125 bits per weight (`rate_q3=25`), the step is 0.775. Variable-rate layers resolve the step separately for each row band. An explicit positive step overrides the table. [FTQ rate table](https://github.com/ModelCloud/GPTQModel/blob/adc7c6c7379e6b9c39df0ce5ae155df500a4dcd4/gptqmodel/quantization/ftq.py)
+When a standalone checkpoint stores `fine_delta=0`, FTQ selects the fine quantization step from the coarse byte count and the number of fine bits for each rate. For example, at 3.125 bits per weight (`rate_q3=25`), the step is 0.775. Variable-rate layers resolve the step separately for each row band. An explicit positive step overrides the table. [FTQ rate table](https://github.com/ModelCloud/GPTQModel/blob/99c933a7725ab119669257c8226f49a941a780cf/gptqmodel/quantization/ftq.py)
+
+Load a variable-rate `FTQLinear` state dict before the first forward pass. `load_state_dict()` rebuilds band offsets, rates and fine steps from `row_meta`, even when the total payload size stays the same. If the payload size changes, construct a new layer with `FTQLinear.from_safetensors()`.
 
 For routed experts, pass a two-dimensional activation tensor sorted by expert to `FTQGroupedLinear(experts)(tokens, counts)`. Supply one nonnegative count per expert, including zeros. Counts must sum to the number of rows. With `FTQGroupedLinear(gates, up=ups)`, each expert computes `SiLU(gate(x)) * up(x)`.
 
 Use fixed-rate projections on one device. All experts, including both gate and up projections, must share the same logical and padded dimensions, rate, fine delta, scale dtype, codebook layout and input rotation. The constructor checks the packed buffers and rejects negative or non-finite scales or codebook magnitudes.
 
-[Format and attribution](https://github.com/ModelCloud/GPTQModel/blob/adc7c6c7379e6b9c39df0ce5ae155df500a4dcd4/docs/ftq.md) · [Configuration](https://github.com/ModelCloud/GPTQModel/blob/adc7c6c7379e6b9c39df0ce5ae155df500a4dcd4/gptqmodel/quantization/config.py) · [Linear implementations](https://github.com/ModelCloud/GPTQModel/blob/adc7c6c7379e6b9c39df0ce5ae155df500a4dcd4/gptqmodel/nn_modules/qlinear/ftq.py) · [Model round trip](https://github.com/ModelCloud/GPTQModel/blob/adc7c6c7379e6b9c39df0ce5ae155df500a4dcd4/tests/models/test_ftq_real_model.py)
+[Format and attribution](https://github.com/ModelCloud/GPTQModel/blob/99c933a7725ab119669257c8226f49a941a780cf/docs/ftq.md) · [Configuration](https://github.com/ModelCloud/GPTQModel/blob/99c933a7725ab119669257c8226f49a941a780cf/gptqmodel/quantization/config.py) · [Linear implementations](https://github.com/ModelCloud/GPTQModel/blob/99c933a7725ab119669257c8226f49a941a780cf/gptqmodel/nn_modules/qlinear/ftq.py) · [Model round trip](https://github.com/ModelCloud/GPTQModel/blob/99c933a7725ab119669257c8226f49a941a780cf/tests/models/test_ftq_real_model.py)
